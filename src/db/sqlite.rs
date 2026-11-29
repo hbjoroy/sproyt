@@ -3303,6 +3303,16 @@ impl ProcessRepository for SqliteChatRepository {
 }
 
 impl AgentRepository for SqliteChatRepository {
+    fn owned_access(&self, owner: UserId) -> AgentFuture<'_, Vec<crate::agent::OwnedAgentAccess>> {
+        Box::pin(async move {
+            sqlx::query_as(super::OWNED_AGENT_ACCESS)
+                .bind(owner.to_string())
+                .fetch_all(&self.pool)
+                .await
+                .map_err(sql_error)
+        })
+    }
+
     fn create_agent<'a>(&'a self, command: CreateAgent) -> AgentFuture<'a, CreatedAgent> {
         Box::pin(async move {
             if command.provider == crate::agent::CIRCLE_CHAT_PROVIDER

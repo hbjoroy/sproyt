@@ -19,6 +19,18 @@ use crate::domain::{ChatRepository, MediaId, MessageBody, ProfileRepository, Rep
 use crate::integration::{IntegrationRepository, SharedIntegrationRepository};
 use crate::process::{ProcessRepository, SharedProcessRepository};
 
+// Keep profiles with no grants visible so the owner can clean up interrupted setup.
+const OWNED_AGENT_ACCESS: &str = "
+    select cast(p.agent_id as text) as agent_id, u.display_name, p.expires_at as profile_expires_at,
+           (select max(c.expires_at) from agent_credentials c
+            where c.agent_id=p.agent_id and c.revoked_at is null) as credential_expires_at,
+           cast(g.channel_id as text) as channel_id, g.scope, g.expires_at as grant_expires_at
+    from agent_profiles p join users u on u.id=p.agent_id
+    left join agent_grants g on g.agent_id=p.agent_id and g.channel_id is not null
+                            and g.circle_id is null and g.revoked_at is null
+    where p.owner_id=$1 and p.provider='sproyt-owner-ui' and p.revoked_at is null
+    order by p.created_at desc, p.agent_id, g.channel_id, g.scope";
+
 pub struct Repositories {
     pub chat: Arc<dyn ChatRepository>,
     pub profiles: Arc<dyn ProfileRepository>,

@@ -182,8 +182,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
     }
   } else if (active?.kind === "advanced") {
     const channel = snapshot.channels.find(channel => channel.id === active.channelId);
-    available = capabilities[active.feature] && Boolean(channel)
-      && (active.feature !== "agent" || administrator(channel!.role));
+    available = capabilities[active.feature] && (active.feature === "agent" || Boolean(channel));
   }
   const isDirectory = active?.kind === "community" && (active.destination.kind === "circles" || active.destination.kind === "accept-invitation");
   const groups: { title: string; rows: SettingsRow[] }[] = [
@@ -214,7 +213,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
       ...(snapshot.activeChannel ? [{ label: "Kanaldetaljar, medlemmer og integrasjonar", detail: `${snapshot.activeChannel.circle_id ? snapshot.circles.find(circle => circle.id === snapshot.activeChannel!.circle_id)?.name ?? "Krets" : "Felles"} / ${snapshot.activeChannel.name}`, target: { kind: "community", destination: { kind: "channel", channelId: snapshot.activeChannel.id } } } as SettingsRow] : [])
     ] },
     { title: "Integrasjonar og prosessar", rows: [
-      ...(capabilities.agent && snapshot.activeChannel && administrator(snapshot.activeChannel.role) ? [{ label: "Mellombels tilgang for ekstern agent", detail: `Kortliva tilgang til ${snapshot.activeChannel.name}`, target: { kind: "advanced", feature: "agent", channelId: snapshot.activeChannel.id }, aliases: "agenttilgang credential" } as SettingsRow] : []),
+      ...(capabilities.agent ? [{ label: "Tilgang for eksterne agentar", detail: "Kanalrettar og nøklar for MCP-klientar", target: { kind: "advanced", feature: "agent", channelId: snapshot.activeChannel?.id }, aliases: "agenttilgang credential" } as SettingsRow] : []),
       ...(capabilities.heart && snapshot.activeChannel ? [{ label: "Heart og planlegging", detail: `Prosessar i ${snapshot.activeChannel.name}`, target: { kind: "advanced", feature: "heart", channelId: snapshot.activeChannel.id }, aliases: "prosess event" } as SettingsRow] : [])
     ] },
     { title: "Snarvegar", rows: [
@@ -314,7 +313,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
       onNavigate={destination => navigate({ kind: "community", destination })} onClose={close} />}
     {active?.kind === "advanced" && available && <PreviewAdvanced key={`${selfId}:${activeKey}`} kind={active.feature} host={advanced}
       snapshot={{ ...snapshot, activeChannel: snapshot.channels.find(channel => channel.id === active.channelId) ?? null,
-        circles: snapshot.circles.filter(circle => circle.id === snapshot.channels.find(channel => channel.id === active.channelId)?.circle_id) }} onClose={close} />}
+        circles: active.feature === "agent" ? snapshot.circles : snapshot.circles.filter(circle => circle.id === snapshot.channels.find(channel => channel.id === active.channelId)?.circle_id) }} onClose={close} />}
     {active?.kind === "memory" && available && circle && community.agentMemory && <AgentMemoryDialog key={`${selfId}:${circle.id}`} api={community.agentMemory} circleId={circle.id} circleName={circle.name}
       channels={snapshot.channels.filter(channel => channel.circle_id === circle.id)} onClose={close} />}
     {active?.kind === "chat-agents" && available && circle && <CircleChatAgentsDialog key={`${selfId}:${circle.id}:${accessEpoch}`} api={chatAgents} circleId={circle.id} circleName={circle.name}

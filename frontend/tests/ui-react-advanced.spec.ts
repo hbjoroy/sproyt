@@ -1,14 +1,16 @@
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-async function enter(page: Page, enabled = true) {
+async function enter(page: Page, enabled = true, participant = `advanced-${Date.now()}`) {
   // Expose the server-rendered feature flags for this fixture, preserving real
   // application capabilities and real user/channel memberships underneath.
   if (enabled) await page.route(/\/\?participant=/, async route => {
     const response = await route.fetch();
     await route.fulfill({ response, body: (await response.text()).replace(/(<meta name="sproyt-capabilities" content=")[^"]*(")/, "$1agent heart$2").replace('class="agent-access" hidden', 'class="agent-access"').replace('class="advanced-tools" hidden', 'class="advanced-tools"') });
   });
-  await page.goto(`/?participant=advanced-${Date.now()}&ui=react`);
+  await page.goto(`/?participant=${participant}&ui=react`);
   const preview = page.locator("#sproyt-react-preview");
   await expect(preview.getByRole("textbox", { name: "Skriv melding" })).toBeEnabled();
   return preview;
@@ -75,7 +77,7 @@ test("feature flags hide agent/Heart and member role hides Grafana", async ({ pa
   const preview = await enter(page, false);
 
   await preview.getByRole("button", { name: "Innstillingar", exact: true }).click();
-  await expect(preview.getByRole("button", { name: "Mellombels tilgang for ekstern agent", exact: true })).toHaveCount(0);
+  await expect(preview.getByRole("button", { name: "Tilgang for eksterne agentar", exact: true })).toHaveCount(0);
   await expect(preview.getByRole("button", { name: "Heart og planlegging", exact: true })).toHaveCount(0);
   await menu(preview, "Kanaldetaljar, medlemmer og integrasjonar");
   await expect(preview.getByRole("button", { name: "Lag Grafana-nøkkel" })).toHaveCount(0);
@@ -90,12 +92,13 @@ test("real short-lived agent grants both scopes, clears secret on close and reta
   await menu(preview, "Kanaldetaljar, medlemmer og integrasjonar");
   await expect(preview.getByRole("button", { name: "Lag kortliva tilgang" })).toHaveCount(0);
   await closeManagedDialog(page);
-  await expect(preview.getByRole("button", { name: "Mellombels tilgang for ekstern agent", exact: true })).toHaveCount(0);
+  await expect(preview.getByRole("button", { name: "Tilgang for eksterne agentar", exact: true })).toHaveCount(0);
   const agent = destinationSurface(preview, "Agenttilgang", true);
   await owner(preview);
   await closeManagedDialog(page);
   await preview.getByRole("textbox", { name: "Skriv melding" }).fill("agentutkast");
-  await menu(preview, "Mellombels tilgang for ekstern agent");
+  await menu(preview, "Tilgang for eksterne agentar");
+  await agent.getByLabel("Kanalrettar").selectOption("send");
   await agent.getByRole("button", { name: "Lag kortliva tilgang" }).click();
   await expect(agent.getByLabel("Agentcredential", { exact: true })).not.toHaveValue("");
   const credential = await agent.getByLabel("Agentcredential", { exact: true }).inputValue();
@@ -103,7 +106,7 @@ test("real short-lived agent grants both scopes, clears secret on close and reta
   expect(grants[0].channel_id).toBe(grants[1].channel_id);
   expect(await page.evaluate(() => JSON.stringify({ local: localStorage, session: sessionStorage }))).not.toContain(credential);
   await closeManagedDialog(page);
-  await menu(preview, "Mellombels tilgang for ekstern agent");
+  await menu(preview, "Tilgang for eksterne agentar");
   await expect(agent.getByLabel("Agentcredential", { exact: true })).toHaveCount(0);
   await agent.getByRole("button", { name: "Trekk tilbake", exact: true }).click();
   await expect(agent).toContainText("Agenttilgangen er trekt tilbake.");
@@ -111,6 +114,101 @@ test("real short-lived agent grants both scopes, clears secret on close and reta
   await closeManagedDialog(page); await closeManagedDialog(page);
   await expect(preview.getByRole("textbox", { name: "Skriv melding" })).toHaveValue("agentutkast");
   expect(sockets).toBe(1);
+});
+
+test("scheduled MCP access survives owner closure, respects each deadline and rotates by owner", async ({ page, request, browser, baseURL }) => {
+  test.slow(); // Two complete browser sessions and a scheduled job against the real HTTP server.
+  const participant = `scheduled-${Date.now()}`;
+  const preview = await enter(page, true, participant);
+  await owner(preview);
+  await menu(preview, "Tilgang for eksterne agentar");
+  const agent = destinationSurface(preview, "Agenttilgang", true);
+  await agent.getByLabel("Namn på agenten").fill("Vekerapport");
+  await agent.getByLabel("Varigheit").selectOption("scheduled");
+  await agent.getByLabel("Kanalrettar").selectOption("send");
+  const channelId = await agent.getByRole("combobox", { name: "Kanal", exact: true }).inputValue();
+  await agent.getByRole("button", { name: "Lag tilgang for planlagd jobb" }).click();
+  const keyField = agent.getByLabel("Agentcredential", { exact: true });
+  await expect(keyField).toBeVisible();
+  const key = await keyField.inputValue();
+  const writer = agent.locator("article").filter({ hasText: "Vekerapport" });
+  await expect(writer).toContainText("Gjeld til");
+  const id = await writer.locator("code").innerText();
+
+  await agent.getByLabel("Namn på agenten").fill("Vekelesar");
+  await agent.getByLabel("Kanalrettar").selectOption("read");
+  await agent.getByRole("button", { name: "Lag tilgang for planlagd jobb" }).click();
+  await expect(agent.getByRole("heading", { name: "Nøkkel for Vekelesar" })).toBeVisible();
+  const readerKey = await keyField.inputValue();
+  const readerId = await agent.locator("article").filter({ hasText: "Vekelesar" }).locator("code").innerText();
+  await page.context().close();
+
+  // Advance only these agents' persisted timestamps in the runner's disposable SQLite database.
+  const db = new DatabaseSync(join(process.env.SPROYT_E2E_RUN_DIRECTORY!, "sproyt.sqlite"));
+  const age = (agentId: string, days: number) => {
+    db.exec("begin");
+    for (const table of ["agent_profiles", "agent_credentials", "agent_grants"]) {
+      db.prepare(`update ${table} set created_at=strftime('%Y-%m-%dT%H:%M:%f+00:00',created_at,?),
+        expires_at=strftime('%Y-%m-%dT%H:%M:%f+00:00',expires_at,?) where agent_id=?`)
+        .run(`-${days} days`, `-${days} days`, agentId);
+    }
+    db.exec("commit");
+  };
+  const call = (token: string, name: string, args: Record<string, unknown>) => request.post("/mcp", {
+    headers: { authorization: `Bearer ${token}`, accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" },
+    data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }
+  });
+  const target = { channel_id: channelId };
+  const message = { ...target, body: "## Vekerapport\n\n**Ferdig**", request_id: "veke-48" };
+  try {
+    age(id, 7);
+    age(readerId, 7);
+    const first = (await (await call(key, "send_message", message)).json()).result.structuredContent.message;
+    const repeat = (await (await call(key, "send_message", message)).json()).result.structuredContent.message;
+    expect(first.id).toBe(repeat.id);
+    for (const token of [key, readerKey]) {
+      const history = (await (await call(token, "read_messages", target)).json()).result.structuredContent;
+      expect(history.filter((item: { body: string }) => item.body === message.body)).toHaveLength(1);
+    }
+    expect((await (await call(readerKey, "send_message", message)).json()).error).toBeDefined();
+    const other = db.prepare("select id from channels where id<>? limit 1").get(channelId)!.id;
+    for (const tool of ["read_messages", "send_message"]) {
+      expect((await (await call(key, tool, { ...message, channel_id: other })).json()).error).toBeDefined();
+    }
+
+    // The read grant can expire while both profile and key are valid.
+    db.prepare("update agent_grants set expires_at=created_at where agent_id=?").run(readerId);
+    expect((await (await call(readerKey, "read_messages", target)).json()).error).toBeDefined();
+    db.prepare("update agent_profiles set expires_at=created_at where agent_id=?").run(readerId);
+    expect((await call(readerKey, "list_channels", {})).status()).toBe(401);
+    age(id, 84);
+    expect((await call(key, "read_messages", target)).status()).toBe(401);
+
+    const stranger = `?participant=${participant}-other`;
+    expect(await (await request.get(`/api/v1/agents${stranger}`)).json()).toEqual([]);
+    expect((await request.post(`/api/v1/agents/${id}/rotate${stranger}`)).status()).toBe(403);
+    const reopened = await browser.newPage({ baseURL, serviceWorkers: "block" });
+    try {
+      const next = await enter(reopened, true, participant);
+      await menu(next, "Tilgang for eksterne agentar");
+      const management = destinationSurface(next, "Agenttilgang", true);
+      const row = management.locator("article").filter({ hasText: "Vekerapport" });
+      await expect(management.getByLabel("Agentcredential", { exact: true })).toHaveCount(0);
+      await row.getByRole("button", { name: "Roter nøkkel" }).click();
+      const rotated = management.getByLabel("Agentcredential", { exact: true });
+      await expect(rotated).toBeVisible();
+      const replacement = await rotated.inputValue();
+      expect((await (await call(replacement, "read_messages", target)).json()).result).toBeDefined();
+      await row.getByRole("button", { name: "Roter nøkkel" }).click();
+      await expect(rotated).not.toHaveValue(replacement);
+      const currentKey = await rotated.inputValue();
+      expect((await call(replacement, "read_messages", target)).status()).toBe(401);
+      expect((await (await call(currentKey, "read_messages", target)).json()).result).toBeDefined();
+      await row.getByRole("button", { name: "Trekk tilbake" }).click();
+      await expect(row).toHaveCount(0);
+      expect((await call(currentKey, "read_messages", target)).status()).toBe(401);
+    } finally { await reopened.context().close(); }
+  } finally { db.close(); }
 });
 
 test("failed agent grant rolls back and failed rollback keeps explicit revoke and retry", async ({ page }) => {
@@ -122,7 +220,7 @@ test("failed agent grant rolls back and failed rollback keeps explicit revoke an
     if (failRevoke) { failRevoke = false; return route.fulfill({ status: 503, body: "Tilbakekalling feila" }); }
     return route.continue();
   });
-  const preview = await enter(page); await owner(preview); await menu(preview, "Mellombels tilgang for ekstern agent");
+  const preview = await enter(page); await owner(preview); await menu(preview, "Tilgang for eksterne agentar");
   const agent = destinationSurface(preview, "Agenttilgang", true);
   await agent.getByRole("button", { name: "Lag kortliva tilgang" }).click();
   await expect(agent).toContainText("tilbakekalling feila");

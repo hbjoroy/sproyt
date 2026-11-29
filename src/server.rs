@@ -35,7 +35,8 @@ use crate::{
     },
     web::account_export::export_my_data,
     web::agents::{
-        approve_agent_message, create_agent, grant_agent, revoke_agent, revoke_agent_grant,
+        approve_agent_message, create_agent, grant_agent, list_owned_agents, revoke_agent,
+        revoke_agent_grant, rotate_agent_credential,
     },
     web::assets::{
         app_bundle, client_core_wasm, client_store, client_store_legacy, dice_sprite, offline_page,
@@ -46,10 +47,7 @@ use crate::{
     },
     web::browser::index,
     web::enrollment::{create_enrollment_invitation, create_global_enrollment_invitation},
-    web::integrations::{
-        create_grafana_integration, receive_grafana_alerts, receive_report,
-        rotate_integration_credential,
-    },
+    web::integrations::{create_grafana_integration, receive_grafana_alerts, receive_report},
     web::mcp::mcp_handler,
     web::media::{download_media, download_media_attachment, download_media_preview, upload_media},
     web::processes::{
@@ -616,7 +614,7 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
             "/api/v1/circles/{id}/features/heart-event-planning",
             post(set_heart_feature),
         )
-        .route("/api/v1/agents", post(create_agent))
+        .route("/api/v1/agents", get(list_owned_agents).post(create_agent))
         .route(
             "/api/v1/channels/{id}/chat-agents",
             get(crate::web::chatbot::list_channel),
@@ -674,6 +672,7 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
             get(crate::web::chatbot::handoff_get).put(crate::web::chatbot::handoff_put),
         )
         .route("/api/v1/agents/{id}/grants", post(grant_agent))
+        .route("/api/v1/agents/{id}/rotate", post(rotate_agent_credential))
         .route("/api/v1/agents/{id}/revoke", post(revoke_agent))
         .route(
             "/api/v1/channels/{id}/integrations/grafana",
@@ -681,7 +680,7 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
         )
         .route(
             "/api/v1/integrations/{id}/rotate",
-            post(rotate_integration_credential),
+            post(rotate_agent_credential),
         )
         .route(
             "/api/v1/integrations/grafana/alerts",

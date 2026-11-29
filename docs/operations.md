@@ -410,14 +410,36 @@ requires exactly one durable `process.started` event. A release still needs the
 target-cluster rolling-update and end-to-end pilot observations in the release
 checklist.
 
-For the write portion of the target MCP/agent exercise, use a quiet channel
-where the authenticated user is owner or moderator. Open that channel, expand
-**Agenttilgang**, and choose **Lag kortliva tilgang**. Sproyt creates a
-30-minute, channel-bounded agent with only `read_history` and `send_messages`,
-shows the credential once, and marks the credential response `Cache-Control:
-no-store`. Record the non-secret agent ID shown in the status, choose **Kopier
-credential**, then run Node.js 24 or newer and paste the clipboard value only
-into the silent prompt:
+## External MCP clients and scheduled jobs
+
+With `SPROYT_UI_AGENT_ENABLED=true`, open **Innstillingar → Tilgang for eksterne agentar**.
+Choose a channel you own or moderate, name the agent, and select history only or history
+and sending. Use **30 minutt** for a short test. For a weekly job choose **180 dagar**.
+The initial key lasts 90 days. Each permission ends at the earliest of its channel grant,
+agent profile and key expiry. **Dine agenttilgangar** shows that date for each permission.
+
+Configure the external client's Streamable HTTP transport with the instance's HTTPS
+`/mcp` endpoint. Supply the key as an `Authorization: Bearer` header from the job's
+secret store. Copy it at creation and restrict access to the job's service account.
+Keep it out of command arguments, source control, chat, URLs and logs. The job can run
+with the owner's browser closed. The MCP client negotiates the protocol on `initialize`
+and sends `Accept: application/json, text/event-stream`.
+
+Use `list_channels` to obtain the granted channel ID. Call `read_messages` with
+`channel_id` and optional `limit`. To publish, call `send_message` with that
+`channel_id`, the Markdown text in `body`, and a stable `request_id` per report
+(for example `weekly-report-2026-W48`). Reuse the ID and payload for retries.
+The external client owns the schedule.
+
+Return to **Dine agenttilgangar** under the same account to rotate the key and
+replace it in the job's secret store. Rotation immediately invalidates the old key
+and issues a new 90-day key within the existing profile and grant deadlines.
+At the end of the 180 days, create a new bounded access. **Trekk tilbake** stops
+the agent immediately.
+
+For the load exercise, choose a quiet test channel, **Les historikk og send meldingar**
+and **Lag kortliva tilgang**. Copy the key, then run Node.js 24 or newer and paste it
+only into the silent prompt.
 
 ```sh
 export SPROYT_MCP_URL=https://sproyt.bjoroy.me/mcp
@@ -434,7 +456,7 @@ uses stable idempotency keys, replays one request, requires unique contiguous
 sequences and enforces the 750 ms p99 objective. It emits
 `sproyt.mcp-load-evidence.v1` JSON for the release record. Use an otherwise
 quiet channel because unrelated concurrent sends intentionally make the
-contiguity check fail. Immediately choose **Trekk tilbake** in the same browser
+contiguity check fail. Immediately choose **Trekk tilbake** in the owner interface
 after the run. This atomically revokes the profile, credential and both grants,
 and writes an `agent.revoked` audit event. The 30-minute expiry independently
 bounds all three if explicit revocation is interrupted. Never retain the

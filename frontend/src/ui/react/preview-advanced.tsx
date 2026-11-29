@@ -3,7 +3,7 @@ import { Button, Status, TextField } from "@sproyt/ui/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AdvancedHost } from "../../application/advanced-host";
 import type { ConversationSnapshot } from "../../application/conversation-snapshot";
-import type { CreatedGrafanaIntegration, ProcessView } from "../../api";
+import type { CreatedGrafanaIntegration, OwnedAgent, ProcessView } from "../../api";
 
 function useOperation() {
   const [busy, setBusy] = useState(false);
@@ -11,7 +11,7 @@ function useOperation() {
   const [notice, setNotice] = useState("");
   const pending = useRef(false);
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const run = async (action: () => Promise<void>, message = "") => {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError(""); setNotice("");
@@ -35,25 +35,76 @@ function Secret({ label, value }: { label: string; value: string }) {
 }
 
 function Agent({ host, snapshot }: { host: AdvancedHost; snapshot: ConversationSnapshot }) {
-  useSyncExternalStore(host.subscribe, host.revision, host.revision);
-  const [credential, setCredential] = useState("");
+  const revision = useSyncExternalStore(host.subscribe, host.revision, host.revision);
+  const channels = snapshot.channels.filter(item => ["owner", "moderator"].includes(item.role));
+  const [channelId, setChannelId] = useState(channels.find(item => item.id === snapshot.activeChannel?.id)?.id ?? "");
+  const [name, setName] = useState("MCP-agent");
+  const [scheduled, setScheduled] = useState(false);
+  const [send, setSend] = useState(false);
+  const [key, setKey] = useState<{ id: string; name: string; value: string } | null>(null);
+  const [agents, setAgents] = useState<OwnedAgent[] | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [refresh, setRefresh] = useState(0);
   const op = useOperation();
-  const access = host.agent();
-  const channel = snapshot.activeChannel;
-  const canCreate = channel && ["owner", "moderator"].includes(channel.role);
-  return <>
-    <p>Tilgangen varer i 30 minutt og gir agenten rett til å lese historikk og sende meldingar i {channel?.name ?? "vald samtale"}.</p>
-    {!canCreate && <Status>Berre eigarar og moderatorar kan gi agenttilgang til denne samtalen.</Status>}
-    <Button busy={op.busy} disabled={!canCreate || Boolean(access) || host.agentBusy()} onClick={() => void op.run(async () => {
-      const secret = await host.createAgent(channel!.id);
-      if (op.mounted.current) setCredential(secret);
-    }, "Tilgangen er klar. Kopier credentialen no; han blir ikkje vist igjen etter lukking.")}>Lag kortliva tilgang</Button>
-    {access && <>
-      <p>Tilgang til {snapshot.channels.find(item => item.id === access.channelId)?.name ?? access.channelId}, gyldig til {new Date(access.expiresAt).toLocaleString("nn-NO")}.</p>
-      {credential && <Secret label="Agentcredential" value={credential} />}
-      <Button variant="danger" busy={op.busy} onClick={() => void op.run(async () => { await host.revokeAgent(); setCredential(""); }, "Agenttilgangen er trekt tilbake.")}>Trekk tilbake</Button>
-    </>}{op.feedback}
-  </>;
+  const busy = host.agentBusy() || op.busy;
+  useEffect(() => {
+    let current = true;
+    if (!host.agentBusy()) host.listAgents().then(result => {
+      if (current) { setAgents(result); setLoadError(""); }
+    }).catch(() => { if (current) setLoadError("Kunne ikkje hente agenttilgangane."); });
+    return () => { current = false; };
+  }, [host, revision, refresh]);
+  return <div className="sp-settings-page">
+    {channels.length > 0 && <form className="sp-agent-access-form" onSubmit={event => {
+      event.preventDefault();
+      void op.run(async () => {
+        const result = await host.createAgent(channelId, name, scheduled, send);
+        if (op.mounted.current) setKey({ id: result.agentId, name: name.trim(), value: result.credential });
+      }, "Tilgangen er klar.");
+    }}>
+      <h3>Ny agenttilgang</h3>
+      <label>Kanal <select value={channelId} onChange={event => setChannelId(event.target.value)} required>
+        <option value="">Vel kanal</option>
+        {channels.map(item => <option key={item.id} value={item.id}>{item.name} · {snapshot.circles.find(circle => circle.id === item.circle_id)?.name ?? item.slug}</option>)}
+      </select></label>
+      <TextField label="Namn på agenten" value={name} required onChange={event => setName(event.target.value)} />
+      <label>Kanalrettar <select value={send ? "send" : "read"} onChange={event => setSend(event.target.value === "send")}>
+        <option value="read">Les historikk</option><option value="send">Les historikk og send meldingar</option>
+      </select></label>
+      <label>Varigheit <select value={scheduled ? "scheduled" : "short"} onChange={event => setScheduled(event.target.value === "scheduled")}>
+        <option value="short">30 minutt</option><option value="scheduled">180 dagar · planlagde jobbar</option>
+      </select></label>
+      {scheduled && <p>Nøkkelen varer i 90 dagar. Roter han før utløp for å halde jobben i gang.</p>}
+      <Button type="submit" disabled={busy || !name.trim() || !channels.some(item => item.id === channelId)}>
+        {scheduled ? "Lag tilgang for planlagd jobb" : "Lag kortliva tilgang"}
+      </Button>
+    </form>}
+    {op.feedback}
+    {key && <section><h3>Nøkkel for {key.name}</h3><p>Kopier nøkkelen no. Han blir berre vist denne gongen.</p>
+      <Secret label="Agentcredential" value={key.value} /></section>}
+    <section><h3>Dine agenttilgangar</h3>
+      {loadError && <><Status tone="error">{loadError}</Status><Button onClick={() => setRefresh(n => n + 1)}>Prøv igjen</Button></>}
+      {!loadError && !agents?.length && <p>{agents ? "Du har ingen agenttilgangar." : "Hentar agenttilgangar …"}</p>}
+      {agents?.map(agent => <article key={agent.id}>
+        <h4>{agent.name}</h4><p>Agent-ID <code>{agent.id}</code></p>
+        {agent.grants.length === 0 && <p>Ingen kanalrettar.</p>}
+        {agent.grants.map(grant => <p key={`${grant.channelId}:${grant.scope}`}>
+          {snapshot.channels.find(item => item.id === grant.channelId)?.name ?? grant.channelId} ·
+          {" "}{grant.scope === "read_history" ? "Les historikk" : grant.scope === "send_messages" ? "Send meldingar" : grant.scope} ·
+          {" "}{grant.effectiveUntil ? `Gjeld til ${new Date(grant.effectiveUntil).toLocaleString("nn-NO")}` : "Ingen gyldig nøkkel"}
+        </p>)}
+        <Button disabled={busy || (agent.profileExpiresAt !== null && Date.parse(agent.profileExpiresAt) <= Date.now())}
+          onClick={() => void op.run(async () => {
+            const value = await host.rotateAgent(agent.id);
+            if (op.mounted.current) { setKey({ id: agent.id, name: agent.name, value }); setRefresh(n => n + 1); }
+          }, "Ny nøkkel er klar. Den gamle er trekt tilbake.")}>Roter nøkkel</Button>
+        <Button variant="danger" disabled={busy} onClick={() => void op.run(async () => {
+          await host.revokeAgent(agent.id);
+          if (op.mounted.current) { setKey(previous => previous?.id === agent.id ? null : previous); setRefresh(n => n + 1); }
+        }, "Agenttilgangen er trekt tilbake.")}>Trekk tilbake</Button>
+      </article>)}
+    </section>
+  </div>;
 }
 
 export function PreviewGrafana({ host, channelId }: { host: AdvancedHost; channelId: string }) {

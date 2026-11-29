@@ -772,6 +772,22 @@ test("typed HTTP endpoints decode Rust-shaped responses and keep participant plu
   assert.match(calls[8]?.init?.body?.toString() ?? "", /ny@example.com/);
 });
 
+test("agent overview uses the earliest deadline for each permission and keeps incomplete setups revocable", async () => {
+  const grant = {
+    agent_id: "weekly", display_name: "Vekerapport", profile_expires_at: "2027-04-01T00:00:00Z",
+    credential_expires_at: "2027-02-01T00:00:00Z", channel_id: "prat", scope: "read_history",
+    grant_expires_at: "2027-03-01T00:00:00Z"
+  };
+  const rows = [grant, { ...grant, scope: "send_messages", grant_expires_at: "2027-01-01T00:00:00Z" },
+    { ...grant, agent_id: "short", profile_expires_at: "2026-12-01T00:00:00Z" },
+    { ...grant, agent_id: "unfinished", channel_id: null, scope: null, grant_expires_at: null }];
+  const agents = new AgentApi(new HttpClient({ fetch: async () => Response.json(rows) }));
+  const [weekly, short, unfinished] = await agents.list();
+  assert.deepEqual(weekly?.grants.map(g => g.effectiveUntil), ["2027-02-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z"]);
+  assert.equal(short?.grants[0]?.effectiveUntil, "2026-12-01T00:00:00.000Z");
+  assert.deepEqual(unfinished?.grants, []);
+});
+
 test("typed HTTP endpoints reject malformed and empty bodies before they reach UI", async () => {
   const malformed = new HttpClient({ fetch: async () => new Response(JSON.stringify({ enabled: true, preferences: { mode: "wrong" } })) });
   await assert.rejects(new NotificationApi(malformed).get(), /Ugyldige varselinnstillingar/);
