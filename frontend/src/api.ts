@@ -29,6 +29,12 @@ export type ProcessView = Readonly<{
 }>;
 
 export type CreatedAgent = Readonly<{ agentId: string; credential: string }>;
+export type OwnedAgent = {
+  id: string;
+  name: string;
+  profileExpiresAt: string | null;
+  grants: { channelId: string; scope: string; effectiveUntil: string | null }[];
+};
 export type CreatedGrafanaIntegration = Readonly<{
   agentId: string;
   credential: string;
@@ -131,6 +137,15 @@ export class ProcessApi {
 
 export class AgentApi {
   constructor(private readonly http: HttpClient) {}
+  list(): Promise<OwnedAgent[]> {
+    return this.http.json("/api/v1/agents", decodeOwnedAgents);
+  }
+  rotate(agentId: string): Promise<string> {
+    return this.http.json(`/api/v1/agents/${encodeURIComponent(agentId)}/rotate`, value => {
+      if (!isRecord(value) || typeof value.credential !== "string" || !value.credential) throw new Error("Ugyldig agentnøkkel.");
+      return value.credential;
+    }, { method: "POST", headers: jsonHeaders() });
+  }
   create(input: Readonly<{ displayName: string; provider: string; serviceIdentity: string; purpose: string; rateLimitPerMinute: number; expiresAt: string }>): Promise<CreatedAgent> {
     return this.http.json("/api/v1/agents", decodeCreatedAgent, jsonPost({ display_name: input.displayName, provider: input.provider, service_identity: input.serviceIdentity, purpose: input.purpose, rate_limit_per_minute: input.rateLimitPerMinute, expires_at: input.expiresAt }));
   }
@@ -200,6 +215,31 @@ export function decodeProcessView(value: unknown): ProcessView {
     return { eventType: event.event_type, actorId: event.actor_id, payload: event.payload };
   });
   return { process: { definitionName: value.process.definition_name, status: value.process.status }, events };
+}
+
+function nullableDate(value: unknown): value is string | null {
+  return value === null || (typeof value === "string" && Number.isFinite(Date.parse(value)));
+}
+
+function decodeOwnedAgents(value: unknown): OwnedAgent[] {
+  if (!Array.isArray(value)) throw new Error("Ugyldig liste over agenttilgangar.");
+  const agents = new Map<string, OwnedAgent>();
+  for (const row of value) {
+    if (!isRecord(row) || typeof row.agent_id !== "string" || typeof row.display_name !== "string"
+      || !nullableDate(row.profile_expires_at) || !nullableDate(row.credential_expires_at)
+      || !nullableDate(row.grant_expires_at)) throw new Error("Ugyldig agenttilgang.");
+    const agent: OwnedAgent = agents.get(row.agent_id) ?? {
+      id: row.agent_id, name: row.display_name, profileExpiresAt: row.profile_expires_at, grants: []
+    };
+    agents.set(agent.id, agent);
+    if (row.channel_id === null && row.scope === null) continue;
+    if (typeof row.channel_id !== "string" || typeof row.scope !== "string") throw new Error("Ugyldig kanalrett.");
+    const deadlines = [row.credential_expires_at, row.profile_expires_at, row.grant_expires_at]
+      .filter((date): date is string => date !== null).map(date => Date.parse(date));
+    agent.grants.push({ channelId: row.channel_id, scope: row.scope,
+      effectiveUntil: row.credential_expires_at && new Date(Math.min(...deadlines)).toISOString() });
+  }
+  return [...agents.values()];
 }
 
 export function decodeCreatedAgent(value: unknown): CreatedAgent {

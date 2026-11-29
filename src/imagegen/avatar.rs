@@ -13,130 +13,6 @@ impl Job {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::domain::ChannelId;
-    use crate::imagegen::PromptMode;
-    use uuid::Uuid;
-
-    #[tokio::test]
-    async fn retry_replaces_one_preview_and_reuses_the_original_reference() {
-        let service = ImageGeneration::test("http://unused").await;
-        let owner = UserId::from_uuid(Uuid::now_v7());
-        let mut old = service
-            .enqueue_with_mode(
-                owner.clone(),
-                ChannelId::generate(),
-                Uuid::now_v7(),
-                "old prompt".into(),
-                vec![(format!("{REFERENCE_PREFIX}test"), "original".into())],
-                PromptMode::Literal,
-            )
-            .await
-            .unwrap();
-        old.transition("ready");
-        old.image = Some("old preview".into());
-        assert!(service.save(&mut old).await.unwrap());
-
-        let next = service
-            .retry_avatar(old.clone(), "new pose".into())
-            .await
-            .unwrap()
-            .unwrap();
-        assert_ne!(next.created_at, old.created_at);
-        assert_eq!(next.reference_images, ["original"]);
-        assert_eq!(next.prompt, "new pose");
-        assert_eq!(next.state, "queued");
-        assert!(next.image.is_none());
-        let retired = service.get(&old.id).await.unwrap().unwrap();
-        assert_eq!(retired.state, "declined");
-        assert!(retired.reference_images.is_empty() && retired.image.is_none());
-        let replay = service
-            .retry_avatar(retired, "new pose".into())
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(replay.id, next.id);
-        assert_eq!(
-            service.avatar_job(owner).await.unwrap().unwrap().id,
-            next.id
-        );
-    }
-
-    #[tokio::test]
-    async fn approval_publishes_only_the_ready_revision_and_retires_its_preview() {
-        let service = ImageGeneration::test("http://unused").await;
-        let Store::Sqlite(pool) = &service.store else {
-            unreachable!()
-        };
-        sqlx::query("create table users(id text primary key)")
-            .execute(pool)
-            .await
-            .unwrap();
-        sqlx::raw_sql(include_str!(
-            "../../migrations/sqlite/0084_profile_avatars.sql"
-        ))
-        .execute(pool)
-        .await
-        .unwrap();
-        let owner = UserId::from_uuid(Uuid::now_v7());
-        sqlx::query("insert into users(id) values(?)")
-            .bind(owner.to_string())
-            .execute(pool)
-            .await
-            .unwrap();
-        let mut job = service
-            .enqueue_with_mode(
-                owner.clone(),
-                ChannelId::generate(),
-                Uuid::now_v7(),
-                "portrait".into(),
-                vec![(format!("{REFERENCE_PREFIX}test"), "private source".into())],
-                PromptMode::Literal,
-            )
-            .await
-            .unwrap();
-        assert!(!service.approve_avatar(job.clone(), vec![1]).await.unwrap());
-        assert!(
-            service
-                .avatar_job(UserId::from_uuid(Uuid::now_v7()))
-                .await
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            service
-                .avatar_job(owner.clone())
-                .await
-                .unwrap()
-                .unwrap()
-                .reference_images
-                .is_empty()
-        );
-        job.image = Some("private preview".into());
-        job.transition("ready");
-        assert!(service.save(&mut job).await.unwrap());
-        assert!(
-            service
-                .approve_avatar(job.clone(), vec![1, 2])
-                .await
-                .unwrap()
-        );
-        assert!(!service.approve_avatar(job.clone(), vec![3]).await.unwrap());
-        assert!(service.avatar_job(owner).await.unwrap().is_none());
-        let saved = service.get(&job.id).await.unwrap().unwrap();
-        assert!(saved.image.is_none() && saved.reference_images.is_empty());
-        assert_eq!(
-            sqlx::query_scalar::<_, Vec<u8>>("select jpeg from profile_avatars")
-                .fetch_one(pool)
-                .await
-                .unwrap(),
-            vec![1, 2]
-        );
-    }
-}
-
 impl ImageGeneration {
     pub(crate) async fn avatar_job(&self, owner: UserId) -> Result<Option<Job>, Error> {
         let projection = match &self.store {
@@ -288,5 +164,129 @@ impl ImageGeneration {
             Store::Postgres(p) => approve!(p, *job.owner_id.as_uuid()),
             Store::Sqlite(p) => approve!(p, job.owner_id.to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::ChannelId;
+    use crate::imagegen::PromptMode;
+    use uuid::Uuid;
+
+    #[tokio::test]
+    async fn retry_replaces_one_preview_and_reuses_the_original_reference() {
+        let service = ImageGeneration::test("http://unused").await;
+        let owner = UserId::from_uuid(Uuid::now_v7());
+        let mut old = service
+            .enqueue_with_mode(
+                owner.clone(),
+                ChannelId::generate(),
+                Uuid::now_v7(),
+                "old prompt".into(),
+                vec![(format!("{REFERENCE_PREFIX}test"), "original".into())],
+                PromptMode::Literal,
+            )
+            .await
+            .unwrap();
+        old.transition("ready");
+        old.image = Some("old preview".into());
+        assert!(service.save(&mut old).await.unwrap());
+
+        let next = service
+            .retry_avatar(old.clone(), "new pose".into())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(next.created_at, old.created_at);
+        assert_eq!(next.reference_images, ["original"]);
+        assert_eq!(next.prompt, "new pose");
+        assert_eq!(next.state, "queued");
+        assert!(next.image.is_none());
+        let retired = service.get(&old.id).await.unwrap().unwrap();
+        assert_eq!(retired.state, "declined");
+        assert!(retired.reference_images.is_empty() && retired.image.is_none());
+        let replay = service
+            .retry_avatar(retired, "new pose".into())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(replay.id, next.id);
+        assert_eq!(
+            service.avatar_job(owner).await.unwrap().unwrap().id,
+            next.id
+        );
+    }
+
+    #[tokio::test]
+    async fn approval_publishes_only_the_ready_revision_and_retires_its_preview() {
+        let service = ImageGeneration::test("http://unused").await;
+        let Store::Sqlite(pool) = &service.store else {
+            unreachable!()
+        };
+        sqlx::query("create table users(id text primary key)")
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/sqlite/0084_profile_avatars.sql"
+        ))
+        .execute(pool)
+        .await
+        .unwrap();
+        let owner = UserId::from_uuid(Uuid::now_v7());
+        sqlx::query("insert into users(id) values(?)")
+            .bind(owner.to_string())
+            .execute(pool)
+            .await
+            .unwrap();
+        let mut job = service
+            .enqueue_with_mode(
+                owner.clone(),
+                ChannelId::generate(),
+                Uuid::now_v7(),
+                "portrait".into(),
+                vec![(format!("{REFERENCE_PREFIX}test"), "private source".into())],
+                PromptMode::Literal,
+            )
+            .await
+            .unwrap();
+        assert!(!service.approve_avatar(job.clone(), vec![1]).await.unwrap());
+        assert!(
+            service
+                .avatar_job(UserId::from_uuid(Uuid::now_v7()))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            service
+                .avatar_job(owner.clone())
+                .await
+                .unwrap()
+                .unwrap()
+                .reference_images
+                .is_empty()
+        );
+        job.image = Some("private preview".into());
+        job.transition("ready");
+        assert!(service.save(&mut job).await.unwrap());
+        assert!(
+            service
+                .approve_avatar(job.clone(), vec![1, 2])
+                .await
+                .unwrap()
+        );
+        assert!(!service.approve_avatar(job.clone(), vec![3]).await.unwrap());
+        assert!(service.avatar_job(owner).await.unwrap().is_none());
+        let saved = service.get(&job.id).await.unwrap().unwrap();
+        assert!(saved.image.is_none() && saved.reference_images.is_empty());
+        assert_eq!(
+            sqlx::query_scalar::<_, Vec<u8>>("select jpeg from profile_avatars")
+                .fetch_one(pool)
+                .await
+                .unwrap(),
+            vec![1, 2]
+        );
     }
 }

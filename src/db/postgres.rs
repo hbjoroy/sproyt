@@ -3658,6 +3658,16 @@ impl ProcessRepository for PostgresChatRepository {
 }
 
 impl AgentRepository for PostgresChatRepository {
+    fn owned_access(&self, owner: UserId) -> AgentFuture<'_, Vec<crate::agent::OwnedAgentAccess>> {
+        Box::pin(async move {
+            sqlx::query_as(super::OWNED_AGENT_ACCESS)
+                .bind(*owner.as_uuid())
+                .fetch_all(&self.pool)
+                .await
+                .map_err(sql_error)
+        })
+    }
+
     fn create_agent<'a>(&'a self, command: CreateAgent) -> AgentFuture<'a, CreatedAgent> {
         Box::pin(async move {
             if command.provider == crate::agent::CIRCLE_CHAT_PROVIDER
@@ -3797,7 +3807,7 @@ impl AgentRepository for PostgresChatRepository {
             let credential = URL_SAFE_NO_PAD.encode(secret);
             let hash = Sha256::digest(credential.as_bytes()).to_vec();
             let mut tx = self.pool.begin().await.map_err(sql_error)?;
-            let allowed: Option<i32> = sqlx::query_scalar("select 1 from agent_profiles where provider<>'sproyt-circle-chat' and agent_id=$1 and owner_id=$2 and revoked_at is null and (expires_at is null or expires_at>$3)")
+            let allowed: Option<i32> = sqlx::query_scalar("select 1 from agent_profiles where provider<>'sproyt-circle-chat' and agent_id=$1 and owner_id=$2 and revoked_at is null and (expires_at is null or expires_at>$3) for update")
                 .bind(*agent_id.as_uuid()).bind(*actor.as_uuid()).bind(now)
                 .fetch_optional(&mut *tx).await.map_err(sql_error)?;
             if allowed.is_none() {

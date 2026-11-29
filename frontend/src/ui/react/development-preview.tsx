@@ -363,7 +363,7 @@ function ChannelActions({ snapshot, host, compact = false, inlineOpen, onInlineC
         api={host.processPilot} channelId={channel.id} onOpen={() => { dismiss(); setProcessOpen(true); }} />}
       {host.managementCapabilities().agent && ["owner", "moderator"].includes(channel.role) && <Button variant="quiet" onClick={() => {
         dismiss(); host.navigateView({ kind: "management", page: { kind: "advanced", feature: "agent", channelId: channel.id } });
-      }}>Mellombels tilgang for ekstern agent</Button>}
+      }}>Tilgang for eksterne agentar</Button>}
       {host.managementCapabilities().heart && <Button variant="quiet" onClick={() => {
         dismiss(); host.navigateView({ kind: "management", page: { kind: "advanced", feature: "heart", channelId: channel.id } });
       }}>Prosessoppsett</Button>}

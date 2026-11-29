@@ -26,6 +26,12 @@ struct ActiveTask {
     task: String,
 }
 
+impl ActiveTask {
+    fn operation(&self) -> &str {
+        self.stage.strip_prefix("retry-").unwrap_or(&self.stage)
+    }
+}
+
 impl WorkItems {
     pub(super) async fn handle_intake_task(
         &self,
@@ -63,7 +69,7 @@ impl WorkItems {
             }
             return Ok(4);
         };
-        let operation = task.stage.strip_prefix("retry-").unwrap_or(&task.stage);
+        let operation = task.operation();
         if matches!(
             operation,
             "qualify" | "match" | "create" | "link" | "comment"
@@ -221,7 +227,7 @@ impl WorkItems {
                 if job.status != "pending" {
                     return Err(RepositoryError::Conflict);
                 }
-                self.publish_intake_draft(job, lease, &task, operation, agents, &target, &token)
+                self.publish_intake_draft(job, lease, &task, agents, &target, &token)
                     .await
             }
             "review" | "await-github" => {
@@ -305,11 +311,11 @@ impl WorkItems {
         job: &Job,
         lease: &str,
         task: &ActiveTask,
-        operation: &str,
         agents: &CircleChatAgents,
         target: &Destination,
         token: &str,
     ) -> Result<i64> {
+        let operation = task.operation();
         let github = self.github.as_ref().ok_or(RepositoryError::Conflict)?;
         // A retry always uses this owner's recovery decision. An ordinary
         // publication uses the initial owner decision if Heart took that branch.

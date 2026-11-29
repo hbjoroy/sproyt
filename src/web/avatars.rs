@@ -29,9 +29,6 @@ fn unavailable() -> Response {
         "Avatartenesta er utilgjengeleg. Prøv igjen om litt.",
     )
 }
-fn service(state: &AppState) -> Result<&ImageGeneration, Response> {
-    state.imagegen.as_ref().ok_or_else(unavailable)
-}
 fn draft(job: &Job) -> serde_json::Value {
     json!({"id":job.id,"state":job.state})
 }
@@ -45,7 +42,10 @@ pub(crate) async fn current(
     headers: HeaderMap,
 ) -> Result<Response, Response> {
     let user = authenticated_user(&state, query, &headers).await?;
-    let job = service(&state)?
+    let job = state
+        .imagegen
+        .as_ref()
+        .ok_or_else(unavailable)?
         .avatar_job(user.id)
         .await
         .map_err(|_| unavailable())?;
@@ -86,7 +86,7 @@ pub(crate) async fn generate(
     photo: Bytes,
 ) -> Result<Response, Response> {
     let user = authenticated_user(&state, query, &headers).await?;
-    let svc = service(&state)?;
+    let svc = state.imagegen.as_ref().ok_or_else(unavailable)?;
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let _slot = SLOTS.try_acquire().map_err(|_| {
         error(
@@ -159,7 +159,7 @@ pub(crate) async fn retry(
     headers: HeaderMap,
 ) -> Result<Response, Response> {
     let user = authenticated_user(&state, query, &headers).await?;
-    let svc = service(&state)?;
+    let svc = state.imagegen.as_ref().ok_or_else(unavailable)?;
     let prior = owned(svc, user.id, id).await?;
     // The material is present in prompts written by both avatar versions.
     let style = [Style::Pencil, Style::Comic, Style::Oil]
@@ -209,7 +209,12 @@ pub(crate) async fn preview(
     if user.kind != PrincipalKind::Human {
         return Err(StatusCode::FORBIDDEN.into_response());
     }
-    let job = owned(service(&state)?, user.id, id).await?;
+    let job = owned(
+        state.imagegen.as_ref().ok_or_else(unavailable)?,
+        user.id,
+        id,
+    )
+    .await?;
     if job.state != "ready" {
         return Err(StatusCode::NOT_FOUND.into_response());
     }
@@ -237,7 +242,7 @@ pub(crate) async fn review(
     Json(body): Json<Review>,
 ) -> Result<Response, Response> {
     let user = authenticated_user(&state, query, &headers).await?;
-    let svc = service(&state)?;
+    let svc = state.imagegen.as_ref().ok_or_else(unavailable)?;
     let mut job = owned(svc, user.id, id).await?;
     let changed = if body.approve && job.state == "ready" {
         let jpeg = thumbnail(&job).await?;
