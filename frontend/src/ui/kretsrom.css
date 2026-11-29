@@ -62,10 +62,10 @@
 .kr-directory-heading button { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; cursor: pointer; }
 /* Keep the scope switcher outside the scrolling conversation list. */
 .kr-directory .sp-product-nav-layout { grid-template-rows: auto minmax(0, 1fr) auto; }
-.kr-directory-controls { min-width: 0; padding-inline: 8px; }
+.kr-directory-controls { min-width: 0; padding-inline: 4px; }
 .kr-directory-switcher { display: grid; grid-template-columns: minmax(0, 1fr) 44px; border-bottom: 1px solid var(--sp-line); }
 .kr-directory-switcher .sp-product-nav-tabs { grid-template-columns: max-content minmax(0, 1fr); border: 0; }
-.kr-directory-switcher .sp-product-nav-tabs > button { flex-wrap: nowrap; padding-inline: 6px; }
+.kr-directory-switcher .sp-product-nav-tabs > button { flex-wrap: nowrap; padding-inline: 2px; }
 .kr-directory-switcher [role=tab] > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kr-directory-search { display: grid; place-items: center; min-height: 44px; border: 0; background: transparent; color: var(--sp-text); cursor: pointer; }
 .kr-directory-search:is(:hover,[aria-expanded=true]) { background: var(--sp-wash); }
