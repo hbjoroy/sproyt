@@ -598,19 +598,40 @@ impl FamilyApps {
             .authorize(&mut tx, principal, id, AppScope::ResponsesRead)
             .await?;
         let current = self.exported(&mut tx, &b).await?;
-        let events=tx.rows("select event_id,CAST(sequence AS text),kind,subject_id,CAST(revision AS text) from app_binding_events where binding_id=$1 and sequence>CAST($2 AS bigint) order by app_binding_events.sequence limit CAST($3 AS bigint)",&[id,&cursor.to_string(),&limit.to_string()]).await?;
+        let events = tx
+            .rows(
+                "select e.event_id,CAST(e.sequence AS text),e.kind,e.subject_id,CAST(e.revision AS text),
+                        case when exists (
+                            select 1 from app_binding_events later
+                            where later.binding_id=e.binding_id and later.subject_id=e.subject_id
+                              and later.revision>e.revision and later.kind='response.upserted'
+                        ) then '1' else '0' end
+                 from app_binding_events e where e.binding_id=$1 and e.sequence>CAST($2 AS bigint)
+                 order by e.sequence limit CAST($3 AS bigint)",
+                &[id, &cursor.to_string(), &limit.to_string()],
+            )
+            .await?;
         let mut result = vec![];
         for r in events {
-            let member = current.iter().find(|m| m.subject_id == r[3]).cloned();
-            let kind = if member.is_none() {
+            let mut member = current.iter().find(|m| m.subject_id == r[3]).cloned();
+            let historical_revision = r[4].parse().map_err(|_| FamilyError::Unavailable)?;
+            let kind = if member.is_none() || r[2] == "response.revoked" {
+                // Revocations never disclose a payload, even after reconsent.
+                // Keep their historical revision so the later upsert can win.
+                member = None;
                 "response.revoked".into()
+            } else if r[2] == "attributes.updated" && r[5] == "1" {
+                // The current payload includes a later user response. Apply it
+                // completely before acknowledging its revision. App-only
+                // backlogs retain attributes.updated and cannot create a loop.
+                "response.upserted".into()
             } else {
                 r[2].clone()
             };
             let revision = member
                 .as_ref()
                 .map(|m| m.revision)
-                .unwrap_or(r[4].parse().map_err(|_| FamilyError::Unavailable)?);
+                .unwrap_or(historical_revision);
             result.push(Change {
                 event_id: r[0].clone(),
                 sequence: r[1].parse().map_err(|_| FamilyError::Unavailable)?,

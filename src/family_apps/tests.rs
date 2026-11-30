@@ -685,3 +685,200 @@ async fn moderator_must_still_have_private_channel_access_at_confirmation() {
         Some(FamilyError::Forbidden)
     );
 }
+
+async fn changes_one_at_a_time(f: &Fixture, binding: &Binding, initial: &Snapshot) -> Vec<Change> {
+    let mut cursor = initial.changes_cursor;
+    let mut changes = Vec::new();
+    loop {
+        let page = f
+            .apps
+            .changes(&f.principal, &binding.binding_id, cursor, 1)
+            .await
+            .unwrap();
+        if page.is_empty() {
+            return changes;
+        }
+        assert_eq!(page.len(), 1);
+        assert!(page[0].sequence > cursor);
+        cursor = page[0].sequence;
+        changes.extend(page);
+        assert!(
+            changes.len() <= 16,
+            "polling failed to make bounded progress"
+        );
+    }
+}
+
+fn verify_example_consumer(initial: &Snapshot, changes: &[Change], expected: &Snapshot) {
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+    let script = r#"
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("family_client", sys.argv[1])
+client = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(client)
+data = json.load(sys.stdin)
+state = client.empty_state()
+state["members"] = {row["subject_id"]: row for row in data["initial"]["items"]}
+state["revisions"] = {key: row["revision"] for key, row in state["members"].items()}
+for change in data["changes"]:
+    client.apply_change(state, change)
+expected = {row["subject_id"]: row for row in data["expected"]["items"]}
+assert state["members"] == expected, "polling consumer diverged from authoritative snapshot"
+"#;
+    let mut child = Command::new(if cfg!(windows) { "python" } else { "python3" })
+        .args(["-c", script])
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tools/family-app-example-client.py"
+        ))
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("family consumer contract requires Python 3.10+");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            serde_json::to_vec(&json!({"initial":initial,"changes":changes,"expected":expected}))
+                .unwrap()
+                .as_slice(),
+        )
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "example consumer failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+async fn verify_change_backlogs(f: Fixture) {
+    let binding = f.binding(ScopeRef::Channel(f.channel.clone())).await;
+    f.apps
+        .respond(&f.member, &binding.binding_id, Participation::Yes, 1)
+        .await
+        .unwrap();
+    let initial = f
+        .apps
+        .snapshot(&f.principal, &binding.binding_id)
+        .await
+        .unwrap();
+    f.apps.revoke(&f.member, &binding.binding_id).await.unwrap();
+    f.apps
+        .respond(&f.member, &binding.binding_id, Participation::No, 1)
+        .await
+        .unwrap();
+    let changes = changes_one_at_a_time(&f, &binding, &initial).await;
+    assert_eq!(changes.len(), 2);
+    assert_eq!(changes[0].kind, "response.revoked");
+    assert!(changes[0].member.is_none());
+    assert!(changes[0].revision < changes[1].revision);
+    let expected = f
+        .apps
+        .snapshot(&f.principal, &binding.binding_id)
+        .await
+        .unwrap();
+    verify_example_consumer(&initial, &changes, &expected);
+
+    f.apps
+        .respond(&f.member, &binding.binding_id, Participation::Yes, 1)
+        .await
+        .unwrap();
+    let initial = f
+        .apps
+        .snapshot(&f.principal, &binding.binding_id)
+        .await
+        .unwrap();
+    let member = &initial.items[0];
+    f.apps
+        .replace_attributes(
+            &f.principal,
+            &binding.binding_id,
+            &member.subject_id,
+            member.revision,
+            "before-answer",
+            json!({"participant_ref":"before-answer"}),
+        )
+        .await
+        .unwrap();
+    f.apps
+        .respond(&f.member, &binding.binding_id, Participation::No, 1)
+        .await
+        .unwrap();
+    let changes = changes_one_at_a_time(&f, &binding, &initial).await;
+    assert_eq!(changes.len(), 2);
+    assert_eq!(changes[0].kind, "response.upserted");
+    let expected = f
+        .apps
+        .snapshot(&f.principal, &binding.binding_id)
+        .await
+        .unwrap();
+    assert_eq!(expected.items[0].response, json!({"participation":"no"}));
+    verify_example_consumer(&initial, &changes, &expected);
+
+    let initial = expected;
+    let member = &initial.items[0];
+    let updated = f
+        .apps
+        .replace_attributes(
+            &f.principal,
+            &binding.binding_id,
+            &member.subject_id,
+            member.revision,
+            "attributes-one",
+            json!({"participant_ref":"one"}),
+        )
+        .await
+        .unwrap();
+    f.apps
+        .replace_attributes(
+            &f.principal,
+            &binding.binding_id,
+            &member.subject_id,
+            updated.revision,
+            "attributes-two",
+            json!({"participant_ref":"two"}),
+        )
+        .await
+        .unwrap();
+    let changes = changes_one_at_a_time(&f, &binding, &initial).await;
+    assert_eq!(changes.len(), 2);
+    assert!(
+        changes
+            .iter()
+            .all(|change| change.kind == "attributes.updated")
+    );
+    let expected = f
+        .apps
+        .snapshot(&f.principal, &binding.binding_id)
+        .await
+        .unwrap();
+    verify_example_consumer(&initial, &changes, &expected);
+}
+
+#[tokio::test]
+async fn sqlite_change_backlogs_match_the_polling_consumer() {
+    verify_change_backlogs(Fixture::new(None).await).await;
+}
+
+#[tokio::test]
+async fn postgres_change_backlogs_match_the_polling_consumer() {
+    let Ok(url) = std::env::var("SPROYT_POSTGRES_TEST_URL") else {
+        eprintln!(
+            "skipping family app PostgreSQL consumer contract: SPROYT_POSTGRES_TEST_URL unset"
+        );
+        return;
+    };
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(4)
+        .connect(&url)
+        .await
+        .unwrap();
+    verify_change_backlogs(Fixture::new(Some(pool)).await).await;
+}

@@ -94,6 +94,14 @@ Endringslesing må kontrollere gjeldande deling: historiske upsert-hendingar for
 ein tilbakekalt respondent skal ikkje utlevere dei gamle dataa. Lever minimal
 tilbakekallingsstatus i staden. Appattributtendringar får eiga hendingstype,
 `attributes.updated`, slik at dei ikkje utløyser ei løkke med nye brukarsvar.
+
+Ved forseinka polling blir historiske response.revoked alltid leverte utan
+payload og med si opphavlege revisjon, også om brukaren har delt på nytt.
+Eit historisk attributes.updated kan bere nyaste delte attributt, men blir
+full response.upserted dersom eit seinare brukarsvar finst for same person
+og binding. Då får mottakaren heile det nyaste svaret før han stadfestar
+revisjonen. Fleire reine appskrivingar held typen attributes.updated;
+dei skaper ikkje nye brukarsvar. Dette gjeld også med éi hending per side.
 Visingsnamnendring må òg oppdatere eksportrevisjonen. Levering er minst éin gong;
 lagre ny cursor først etter lokal commit. Ikkje reaktiver frå ei eldre revisjon.
 Ved utgått cursor: `410 cursor_expired`, deretter nytt fullstendig snapshot.
