@@ -66,7 +66,8 @@ for (const width of [1280,390]) {
     await server.preview.getByRole("button",{name:"Medlemmer og roller i Testkrets",exact:true}).click();
     const dialog=destinationSurface(server.preview, "Kretsmedlemmer og roller", true);
     await expect(dialog).toContainText("Eigaren");
-    await expect(dialog.getByRole("button",{name:/Eigaren/})).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Vis personkort for Eigaren", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /moderator.*Eigaren|Eigaren.*moderator/i })).toHaveCount(0);
     await dialog.getByRole("button",{name:"Gjer Kari til moderator",exact:true}).click();
     await expect(dialog.getByRole("button",{name:"Fjern moderatorrolla frå Kari",exact:true})).toBeEnabled();
     await dialog.getByRole("button",{name:"Fjern moderatorrolla frå Kari",exact:true}).click();
@@ -152,6 +153,7 @@ for (const width of [1280, 390]) test(`moderator sends scoped email invitations 
 for (const hasReplies of [false, true]) test(`ordinary members have useful overflow menus without mutation powers (${hasReplies ? "existing thread" : "new thread"})`, async ({ page }) => {
   await page.route(/\/work-items\/applications(?:\?|$)/, route => route.fulfill({ json: [] }));
   await page.route(/\/work-items\/source\//, route => route.fulfill({ json: [] }));
+  await page.route(/\/feedback-issue(?:\/(?:intake|activation))?(?:\?|$)/, route => route.fulfill({ json: null }));
   const server = await fixture(page, "member", "peer-message", hasReplies);
   const message = server.preview.locator('[data-message-id="peer-message"]');
   await expect(message.getByRole("button", { name: "Legg til reaksjon", exact: true })).toBeVisible();
@@ -159,11 +161,12 @@ for (const hasReplies of [false, true]) test(`ordinary members have useful overf
     await entry.getByRole("button", { name: "Fleire meldingsval", exact: true }).click();
     const menu = entry.getByRole("dialog", { name: "Meldingsval", exact: true });
     await expect(menu.getByRole("button", { name: "Kopier lenkje til meldinga", exact: true })).toBeVisible();
+    await expect(menu.getByRole("button", { name: "Ta vare på", exact: true })).toBeVisible();
     await expect(menu.getByRole("button", { name: "Rediger", exact: true })).toHaveCount(0);
     await expect(menu.getByRole("button", { name: "Slett", exact: true })).toHaveCount(0);
     await expect(menu.getByRole("button", { name: "Arbeidssaker", exact: true })).toHaveCount(0);
     const buttons = menu.locator(".sp-message-menu-dialog").getByRole("button");
-    await expect(buttons).toHaveCount(threadAction ? 2 : 1);
+    await expect(buttons).toHaveCount(threadAction ? 3 : 2);
     if (threadAction) await expect(menu.getByRole("button", { name: threadAction, exact: true })).toBeVisible();
     else {
       await expect(menu.getByRole("button", { name: "Start tråd", exact: true })).toHaveCount(0);

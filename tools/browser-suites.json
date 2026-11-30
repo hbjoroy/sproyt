@@ -1,5 +1,13 @@
 {
   "webkit": [
+    "ui-react-channel-work-navigation.spec.ts",
+    "ui-react-channel-work-completion.spec.ts",
+    "ui-react-channel-events.spec.ts",
+    "ui-react-event-composer.spec.ts",
+    "ui-react-channel-governance.spec.ts",
+    "ui-react-circle-processes.spec.ts",
+    "ui-react-channel-references.spec.ts",
+    "ui-react-felles-discovery.spec.ts",
     "ui-react-layout-refinement.spec.ts",
     "ui-react-panel-resize.spec.ts",
     "ui-react-badge.spec.ts",
@@ -25,6 +33,7 @@
     "ui-react-work-item-supplements.spec.ts",
     "ui-native-download-return.spec.ts",
     "ui-react-work-item-github.spec.ts",
+    "ui-react-feedback-issue.spec.ts",
     "ui-react-work-item-status.spec.ts",
     "ui-react-history.spec.ts",
     "ui-react-reading.spec.ts",
@@ -38,9 +47,14 @@
     "ui-react-weather-agent.spec.ts",
     "ui-react-app-update.spec.ts",
     "ui-react-share-target.spec.ts",
-    "ui-react-agent-location.spec.ts"
+    "ui-react-agent-location.spec.ts",
+    "ui-react-channel-topics.spec.ts"
   ],
   "layout": [
+    "ui-react-channel-events.spec.ts",
+    "ui-react-event-composer.spec.ts",
+    "ui-react-channel-governance.spec.ts",
+    "ui-react-circle-processes.spec.ts",
     "ui-react-layout-refinement.spec.ts",
     "ui-react-panel-resize.spec.ts",
     "ui-react-visual-restoration.spec.ts",
@@ -53,7 +67,8 @@
     "ui-react-reactions.spec.ts",
     "ui-react-composer.spec.ts",
     "ui-react-markdown.spec.ts",
-    "ui-react-media.spec.ts"
+    "ui-react-media.spec.ts",
+    "ui-react-channel-topics.spec.ts"
   ],
   "imagegen": [
     "imagegen.spec.ts",

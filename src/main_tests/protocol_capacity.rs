@@ -5,7 +5,7 @@ use crate::{
     process::{ProcessRepository, ProcessService, StartedProcess},
     web::assets::{CONNECTION_SOURCE, NAVIGATION_SOURCE, SESSION_SOURCE},
 };
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{FutureExt, SinkExt, StreamExt};
 use std::{
     sync::{
         Arc,
@@ -18,6 +18,9 @@ use tokio_tungstenite::{
 };
 
 type TestSocket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+
+#[path = "circle_process_overview.rs"]
+mod circle_process_overview_tests;
 
 #[tokio::test]
 async fn chunk_upload_http_preserves_large_video_and_enforces_admission() {
@@ -103,7 +106,7 @@ async fn chunk_upload_http_preserves_large_video_and_enforces_admission() {
             .put(format!(
                 "{upload_url}/chunks/{index}?participant=chunk-owner"
             ))
-            .header("x-chunk-sha256", format!("{:x}", Sha256::digest(chunk)))
+            .header("x-chunk-sha256", hex::encode(Sha256::digest(chunk)))
             .body(chunk.to_vec())
             .send()
             .await
@@ -120,7 +123,7 @@ async fn chunk_upload_http_preserves_large_video_and_enforces_admission() {
     assert_eq!(completed["media"]["size_bytes"], bytes.len());
     assert_eq!(
         completed["media"]["sha256"],
-        format!("{:x}", Sha256::digest(&bytes))
+        hex::encode(Sha256::digest(&bytes))
     );
     let media_id = completed["media"]["id"].as_str().unwrap();
     let repeated: serde_json::Value = client
@@ -140,8 +143,8 @@ async fn chunk_upload_http_preserves_large_video_and_enforces_admission() {
         hash.update(&chunk);
     }
     assert_eq!(
-        format!("{:x}", hash.finalize()),
-        format!("{:x}", Sha256::digest(&bytes))
+        hex::encode(hash.finalize()),
+        hex::encode(Sha256::digest(&bytes))
     );
     let response = client
         .get(&media_url)
@@ -186,7 +189,7 @@ async fn chunk_upload_http_preserves_large_video_and_enforces_admission() {
             staged.id,
             0,
             &jpeg,
-            &format!("{:x}", Sha256::digest(&jpeg)),
+            &hex::encode(Sha256::digest(&jpeg)),
         )
         .await
         .unwrap();
@@ -485,6 +488,14 @@ impl BrowserClient {
             || APP_BUNDLE.contains(needle)
             || NAVIGATION_SOURCE.contains(needle)
             || INDEX_HTML.contains(needle)
+    }
+
+    fn contains_with_normalized_newlines(&self, needle: &str) -> bool {
+        // include_str! preserves a Windows checkout's CRLF line endings.
+        // Keep multiline source assertions independent of that checkout detail.
+        [APP_SOURCE, APP_BUNDLE, NAVIGATION_SOURCE, INDEX_HTML]
+            .iter()
+            .any(|source| source.replace("\r\n", "\n").contains(needle))
     }
 }
 
@@ -954,7 +965,9 @@ fn browser_uses_a_compact_composer_with_safe_keyboard_semantics() {
     assert!(BROWSER_CLIENT.contains("height: 44px; min-width: 44px; min-height: 44px"));
     assert!(BROWSER_CLIENT.contains("resize: none; overflow-y: hidden"));
     assert!(BROWSER_CLIENT.contains("function resizeComposer()"));
-    assert!(BROWSER_CLIENT.contains("channelComposer.draft.length === 0\n          ? minimum"));
+    assert!(BROWSER_CLIENT.contains_with_normalized_newlines(
+        "channelComposer.draft.length === 0\n          ? minimum"
+    ));
     assert!(
         BROWSER_CLIENT
             .contains("channelComposer.draft.length > 0 && bodyInput.scrollHeight > maximum")
@@ -1379,10 +1392,10 @@ fn browser_exposes_author_owned_soft_deletion() {
     assert!(BROWSER_CLIENT.contains("event.type === \"message_deleted\""));
     assert!(BROWSER_CLIENT.contains("Meldinga er sletta."));
     assert!(BROWSER_CLIENT.contains("window.confirm(\"Vil du slette meldinga?"));
-    assert!(BROWSER_CLIENT.contains(
+    assert!(BROWSER_CLIENT.contains_with_normalized_newlines(
         "if (!message.deleted_at) {\n          footer = renderMessageReactions(message, (open) => {"
     ));
-    assert!(BROWSER_CLIENT.contains(
+    assert!(BROWSER_CLIENT.contains_with_normalized_newlines(
         "if (!message.deleted_at) {\n          const menu = document.createElement(\"details\");"
     ));
 }
@@ -1636,14 +1649,25 @@ fn browser_uses_one_complete_theme_contract_for_dark_mode_controls() {
 
 #[test]
 fn browser_refreshes_unread_summaries_when_a_background_tab_returns() {
-    assert!(BROWSER_CLIENT.contains(
+    assert!(BROWSER_CLIENT.contains_with_normalized_newlines(
             "if (document.visibilityState !== \"visible\") { hiddenSince = Date.now(); return; }\n        resumeAfterBackground(false);\n        hiddenSince = null;\n        sendCommand(\"list_my_channels\");"
         ));
 }
 
 #[test]
 fn browser_linkifies_safe_web_urls_without_expanding_messages() {
-    assert!(APP_BUNDLE.contains("remarkPlugins: [remarkGfm]"));
+    // Inspect this property's first array entry, independent of esbuild's
+    // whitespace, rather than accepting an unrelated GFM symbol elsewhere.
+    assert!(APP_BUNDLE.split("remarkPlugins:").skip(1).any(|value| {
+        let Some(plugins) = value.trim_start().strip_prefix('[') else {
+            return false;
+        };
+        let Some(rest) = plugins.trim_start().strip_prefix("remarkGfm") else {
+            return false;
+        };
+        let rest = rest.trim_start();
+        rest.starts_with(',') || rest.starts_with(']')
+    }));
     assert!(APP_BUNDLE.contains("target: \"_blank\""));
     assert!(APP_BUNDLE.contains("rel: \"noopener noreferrer\""));
     assert!(APP_BUNDLE.contains("referrerPolicy: \"no-referrer\""));
@@ -1669,10 +1693,14 @@ async fn start_test_server_with_state(
     let chat_repository: Arc<dyn crate::domain::ChatRepository> = repository.clone();
     let process_repository: Arc<dyn ProcessRepository> = repository.clone();
     let agent_repository: Arc<dyn AgentRepository> = repository.clone();
+    let account_data =
+        crate::account_data::AccountDataService::new(repository.clone(), repository.clone());
     let integration_repository: Arc<dyn crate::integration::IntegrationRepository> = repository;
     let operations = OperationalState::default();
     operations.set_ready(true);
     let state = AppState {
+        account_data,
+        topics: None,
         native_sessions: None,
         media_store: None,
         imagegen: None,
@@ -1707,10 +1735,14 @@ async fn start_postgres_test_server(
     let chat_repository: Arc<dyn crate::domain::ChatRepository> = repository.clone();
     let process_repository: Arc<dyn ProcessRepository> = repository.clone();
     let agent_repository: Arc<dyn AgentRepository> = repository.clone();
+    let account_data =
+        crate::account_data::AccountDataService::new(repository.clone(), repository.clone());
     let integration_repository: Arc<dyn crate::integration::IntegrationRepository> = repository;
     let operations = OperationalState::default();
     operations.set_ready(true);
     let state = AppState {
+        account_data,
+        topics: None,
         native_sessions: None,
         media_store: None,
         imagegen: None,
@@ -1745,10 +1777,14 @@ async fn start_test_server_with_gateway(
     let chat_repository: Arc<dyn crate::domain::ChatRepository> = repository.clone();
     let process_repository: Arc<dyn ProcessRepository> = repository.clone();
     let agent_repository: Arc<dyn AgentRepository> = repository.clone();
+    let account_data =
+        crate::account_data::AccountDataService::new(repository.clone(), repository.clone());
     let integration_repository: Arc<dyn crate::integration::IntegrationRepository> = repository;
     let operations = OperationalState::default();
     operations.set_ready(true);
     let state = AppState {
+        account_data,
+        topics: None,
         native_sessions: None,
         media_store: None,
         imagegen: None,
@@ -2109,7 +2145,7 @@ async fn browser_entrypoint_uses_per_response_csp_and_security_headers() {
     assert!(BROWSER_CLIENT.contains("message?.channel_id !== pending.channelId"));
     assert!(BROWSER_CLIENT.contains("message?.body !== pending.body"));
     assert!(BROWSER_CLIENT.contains("failPendingMessage(event.request_id"));
-    assert!(BROWSER_CLIENT.contains(
+    assert!(BROWSER_CLIENT.contains_with_normalized_newlines(
             "const channelId = activeChannelId;\n        const scopeGeneration = composerScopeGeneration;"
         ));
     assert!(BROWSER_CLIENT.contains(
@@ -2130,10 +2166,10 @@ async fn browser_entrypoint_uses_per_response_csp_and_security_headers() {
     assert!(BROWSER_CLIENT.contains("function restoreActiveDraft()"));
     assert!(NAVIGATION_SOURCE.contains("this.write(key, draft)"));
     assert!(NAVIGATION_SOURCE.contains("bindOwner(ownerId: string)"));
-    assert!(BROWSER_CLIENT.contains(
+    assert!(BROWSER_CLIENT.contains_with_normalized_newlines(
             "if (pendingMessageLink && pendingMessageLink.channelId !== channel.id) pendingMessageLink = null;\n        messageLinkHistoryRequestId = null;\n        composerScopeGeneration += 1;\n        persistActiveDraft();"
         ));
-    assert!(BROWSER_CLIENT.contains(
+    assert!(BROWSER_CLIENT.contains_with_normalized_newlines(
         "navigation.setActiveChannel(channel);\n        syncRenderedNavigation();\n        restoreActiveDraft();"
     ));
     assert!(body.contains("class=\"advanced-tools\" hidden"));
@@ -2151,7 +2187,7 @@ async fn browser_entrypoint_uses_per_response_csp_and_security_headers() {
     assert!(BROWSER_CLIENT.contains(
             "agentAccessNotice.textContent = \"Klar til å lage kortliva agenttilgang for denne samtalen.\""
         ));
-    assert!(BROWSER_CLIENT.contains(
+    assert!(BROWSER_CLIENT.contains_with_normalized_newlines(
             "updateAgentAccessControls();\n          agentAccessNotice.textContent = \"Agenttilgangen er trekt tilbake.\";"
         ));
     assert!(CONNECTION_SOURCE.contains("start: (): void => connectSocket()"));
@@ -2246,10 +2282,9 @@ async fn browser_entrypoint_uses_per_response_csp_and_security_headers() {
     assert!(BROWSER_CLIENT.contains("restoreConversationScrollOffset(scrollOffset)"));
     assert!(CONNECTION_SOURCE.contains("previousSocket.close(4000, \"session refreshed\")"));
     assert!(!BROWSER_CLIENT.contains("sessionRefreshReconnect"));
-    assert!(
-        !BROWSER_CLIENT
-            .contains("if (response.status === 401) {\n          window.location.assign")
-    );
+    assert!(!BROWSER_CLIENT.contains_with_normalized_newlines(
+        "if (response.status === 401) {\n          window.location.assign"
+    ));
     assert!(!BROWSER_CLIENT.contains("window.location.reload()"));
     assert!(CONNECTION_SOURCE.contains("Fråkopla (${detail})"));
     // Visible read acknowledgement and opening/return priorities are verified
@@ -2333,7 +2368,10 @@ async fn browser_entrypoint_uses_per_response_csp_and_security_headers() {
         BROWSER_CLIENT
             .contains("class=\"bottom-navigation\" aria-label=\"Område- og kanalveljar\"")
     );
-    assert!(BROWSER_CLIENT.contains("</form>\n        <nav class=\"bottom-navigation\""));
+    assert!(
+        BROWSER_CLIENT
+            .contains_with_normalized_newlines("</form>\n        <nav class=\"bottom-navigation\"")
+    );
     assert!(BROWSER_CLIENT.contains("id=\"bottom-channel-panel\""));
     assert!(BROWSER_CLIENT.contains("id=\"bottom-circle-panel\""));
     assert!(
@@ -2343,10 +2381,9 @@ async fn browser_entrypoint_uses_per_response_csp_and_security_headers() {
     assert!(BROWSER_CLIENT.contains(
         "if (event.target instanceof Node && bottomNavigation.contains(event.target)) return;"
     ));
-    assert!(
-        BROWSER_CLIENT
-            .contains("bottomChannelPanel.open = false;\n        bottomCirclePanel.open = false;")
-    );
+    assert!(BROWSER_CLIENT.contains_with_normalized_newlines(
+        "bottomChannelPanel.open = false;\n        bottomCirclePanel.open = false;"
+    ));
     assert!(APP_SOURCE.contains(
         "function pendingMessageToReveal(message: ChatMessage, requestId: string | null = null): PendingMessage | null"
     ));
@@ -2367,7 +2404,9 @@ async fn browser_entrypoint_uses_per_response_csp_and_security_headers() {
     assert!(BROWSER_CLIENT.contains(
         "aria-label=\"Vel område\"><span class=\"bottom-navigation-label\">◎ Felles</span>"
     ));
-    assert!(BROWSER_CLIENT.contains("height: 40px;\n        min-height: 40px"));
+    assert!(
+        BROWSER_CLIENT.contains_with_normalized_newlines("height: 40px;\n        min-height: 40px")
+    );
     assert!(BROWSER_CLIENT.contains("function renderBottomNavigation()"));
     assert!(BROWSER_CLIENT.contains("const channelLabel = activeChannel"));
     assert!(BROWSER_CLIENT.contains(
@@ -2743,6 +2782,242 @@ async fn portable_export_is_private_complete_and_not_cacheable() {
     );
     assert!(!export.to_string().contains("must not leak"));
     server.abort();
+}
+
+#[tokio::test]
+async fn postgres_portable_export_bounds_replicas_and_keeps_its_authorized_snapshot() {
+    let Ok(url) = std::env::var("SPROYT_POSTGRES_TEST_URL") else {
+        return;
+    };
+    let suffix = uuid::Uuid::now_v7().simple().to_string();
+    let database = format!("sproyt_export_{suffix}");
+    let admin = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&url)
+        .await
+        .unwrap();
+    sqlx::query(&format!("create database {database}"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    let mut isolated_url = reqwest::Url::parse(&url).unwrap();
+    isolated_url.set_path(&format!("/{database}"));
+    let result =
+        std::panic::AssertUnwindSafe(exercise_postgres_export(isolated_url.as_str(), &suffix))
+            .catch_unwind()
+            .await;
+    sqlx::query(&format!("drop database {database} with (force)"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    if let Err(error) = result {
+        std::panic::resume_unwind(error);
+    }
+}
+
+async fn exercise_postgres_export(url: &str, suffix: &str) {
+    const MESSAGES: u64 = 2048;
+    let owner = format!("export-owner-{suffix}");
+    let peer = format!("export-peer-{suffix}");
+    let third = format!("export-third-{suffix}");
+    let first_repository = Arc::new(PostgresChatRepository::connect(url).await.unwrap());
+    first_repository.migrate().await.unwrap();
+    let (first, first_server) =
+        start_postgres_test_server(first_repository, Duration::from_secs(60)).await;
+    let second_repository = Arc::new(PostgresChatRepository::connect(url).await.unwrap());
+    let (second, second_server) =
+        start_postgres_test_server(second_repository, Duration::from_secs(60)).await;
+    let third_repository = Arc::new(PostgresChatRepository::connect(url).await.unwrap());
+    let (last, last_server) =
+        start_postgres_test_server(third_repository, Duration::from_secs(60)).await;
+    let mut owner_socket = connect_as(first, &owner).await;
+    let mut peer_socket = connect_as(second, &peer).await;
+    let own_channel = command(
+        &mut owner_socket,
+        "own-export-channel",
+        "create_channel",
+        serde_json::json!({"slug":format!("own-{suffix}"),"name":"Export history","kind":"private"}),
+    )
+    .await["payload"]["channel"]["id"]
+        .clone();
+    let peer_channel = command(
+        &mut peer_socket,
+        "peer-export-channel",
+        "create_channel",
+        serde_json::json!({"slug":format!("peer-{suffix}"),"name":"Shared history","kind":"public"}),
+    )
+    .await["payload"]["channel"]["id"]
+        .clone();
+    command(
+        &mut owner_socket,
+        "share-channel-for-export",
+        "join_channel",
+        serde_json::json!({"channel":{"type":"id","value":peer_channel}}),
+    )
+    .await;
+
+    // Keep both responses above local TCP buffers so leaving the bodies unread
+    // deterministically holds the admission slots on distinct replicas.
+    let seed = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(url)
+        .await
+        .unwrap();
+    for channel in [&own_channel, &peer_channel] {
+        let id = uuid::Uuid::parse_str(channel.as_str().unwrap()).unwrap();
+        sqlx::query("insert into messages (id,channel_id,sender_id,sender_display_name,sequence,body) select gen_random_uuid(),c.id,c.created_by,'Export fixture',seq,repeat('synthetic export data ',512) from channels c cross join generate_series(1,$2::bigint) seq where c.id=$1")
+            .bind(id)
+            .bind(MESSAGES as i64)
+            .execute(&seed)
+            .await
+            .unwrap();
+        sqlx::query("update channel_sequences set next_sequence=$2 where channel_id=$1")
+            .bind(id)
+            .bind(MESSAGES as i64 + 1)
+            .execute(&seed)
+            .await
+            .unwrap();
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()
+        .unwrap();
+    let export = |address, participant: &str| {
+        client.get(format!(
+            "http://{address}/api/v1/me/export?participant={participant}"
+        ))
+    };
+    let first_export = export(first, &owner).send().await.unwrap();
+    assert_eq!(first_export.status(), reqwest::StatusCode::OK);
+    for address in [first, second] {
+        let busy = export(address, &owner).send().await.unwrap();
+        assert_eq!(busy.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(busy.headers()["retry-after"], "5");
+    }
+    let second_export = export(second, &peer).send().await.unwrap();
+    assert_eq!(second_export.status(), reqwest::StatusCode::OK);
+    let busy = export(last, &third).send().await.unwrap();
+    assert_eq!(busy.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(busy.headers()["retry-after"], "5");
+
+    let accepted = command(
+        &mut owner_socket,
+        "post-snapshot-chat",
+        "send_message",
+        serde_json::json!({"channel_id":own_channel,"body":"sent while both exports are open"}),
+    )
+    .await;
+    assert_eq!(accepted["payload"]["message"]["sequence"], MESSAGES + 1);
+    command(
+        &mut owner_socket,
+        "leave-after-export-admission",
+        "leave_channel",
+        serde_json::json!({"channel_id":peer_channel}),
+    )
+    .await;
+
+    drop(second_export);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let response = export(last, &third).send().await.unwrap();
+            if response.status() == reqwest::StatusCode::OK {
+                let _: serde_json::Value = response.json().await.unwrap();
+                break;
+            }
+            assert_eq!(response.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("dropping an unread export must release its global slot");
+
+    let snapshot: serde_json::Value = first_export.json().await.unwrap();
+    for channel in [&own_channel, &peer_channel] {
+        let entry = snapshot["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| &entry["channel"]["id"] == channel)
+            .expect("snapshot membership must remain consistent");
+        let messages = entry["messages"].as_array().unwrap();
+        assert_eq!(messages.len() as u64, MESSAGES);
+        for (sequence, message) in (1..=MESSAGES).zip(messages) {
+            assert_eq!(message["sequence"], sequence);
+        }
+    }
+    let fresh: serde_json::Value = export(first, &owner)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let channels = fresh["channels"].as_array().unwrap();
+    assert!(
+        channels
+            .iter()
+            .all(|entry| entry["channel"]["id"] != peer_channel)
+    );
+    let latest = channels
+        .iter()
+        .find(|entry| entry["channel"]["id"] == own_channel)
+        .unwrap()["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(latest["sequence"], MESSAGES + 1);
+    assert_eq!(latest["body"], "sent while both exports are open");
+
+    let latest_id = uuid::Uuid::parse_str(latest["id"].as_str().unwrap()).unwrap();
+    sqlx::query("update messages set body=repeat('x',65537) where id=$1")
+        .bind(latest_id)
+        .execute(&seed)
+        .await
+        .unwrap();
+    let interrupted = export(first, &owner).send().await.unwrap();
+    let status = interrupted.status();
+    let received = interrupted.bytes().await;
+    sqlx::query("update messages set body=$2 where id=$1")
+        .bind(latest_id)
+        .bind("sent while both exports are open")
+        .execute(&seed)
+        .await
+        .unwrap();
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let error = received.expect_err("an error after headers must fail the body transfer");
+    assert!(
+        !error.is_timeout(),
+        "transfer must fail rather than hang: {error}"
+    );
+
+    let single_connection = Arc::new(
+        PostgresChatRepository::connect_with_pool(url, seed)
+            .await
+            .unwrap(),
+    );
+    let (scarce, scarce_server) =
+        start_postgres_test_server(single_connection, Duration::from_secs(60)).await;
+    let unavailable = export(scarce, &owner).send().await.unwrap();
+    assert_eq!(
+        unavailable.status(),
+        reqwest::StatusCode::SERVICE_UNAVAILABLE
+    );
+    let mut scarce_chat = connect_as(scarce, &owner).await;
+    command(
+        &mut scarce_chat,
+        "still-available",
+        "list_my_channels",
+        serde_json::Value::Null,
+    )
+    .await;
+    scarce_server.abort();
+    first_server.abort();
+    second_server.abort();
+    last_server.abort();
 }
 
 async fn command(

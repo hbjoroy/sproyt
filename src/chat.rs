@@ -24,6 +24,8 @@ use crate::domain::{
 };
 
 const MAILBOX_CAPACITY: usize = 1024;
+mod mailbox;
+use mailbox::Mailbox;
 const CHANNEL_EVENT_CAPACITY: usize = 256;
 const PUBLISHED_MESSAGE_CACHE: usize = 4096;
 const PRESENCE_LEASE_TTL: std::time::Duration = std::time::Duration::from_secs(75);
@@ -57,7 +59,7 @@ fn is_reaction_emoji(value: &str) -> bool {
 
 #[derive(Clone)]
 pub struct ChatEngine {
-    mailbox: mpsc::Sender<Command>,
+    mailbox: Mailbox,
     repository: Arc<dyn ChatRepository>,
 }
 
@@ -68,8 +70,46 @@ impl fmt::Debug for ChatEngine {
 }
 
 impl ChatEngine {
+    pub(crate) async fn channel_governance(
+        &self,
+        actor: crate::domain::UserId,
+        channel: crate::domain::ChannelId,
+    ) -> Result<crate::domain::ChannelGovernance, crate::domain::RepositoryError> {
+        self.repository.channel_governance(actor, channel).await
+    }
+    pub(crate) async fn set_channel_events_enabled(
+        &self,
+        actor: crate::domain::UserId,
+        channel: crate::domain::ChannelId,
+        enabled: bool,
+    ) -> Result<(), crate::domain::RepositoryError> {
+        self.repository
+            .set_channel_events_enabled(actor, channel, enabled)
+            .await
+    }
+    pub(crate) async fn set_channel_hidden(
+        &self,
+        actor: crate::domain::UserId,
+        channel: crate::domain::ChannelId,
+        hidden: bool,
+    ) -> Result<(), crate::domain::RepositoryError> {
+        self.repository
+            .set_channel_hidden(actor, channel, hidden)
+            .await
+    }
+    pub(crate) async fn set_channel_member_role(
+        &self,
+        actor: crate::domain::UserId,
+        channel: crate::domain::ChannelId,
+        user: crate::domain::UserId,
+        role: crate::domain::MembershipRole,
+    ) -> Result<(), crate::domain::RepositoryError> {
+        self.repository
+            .set_channel_member_role(actor, channel, user, role)
+            .await
+    }
     pub fn start(repository: Arc<dyn ChatRepository>) -> Self {
-        let (mailbox, receiver) = mpsc::channel(MAILBOX_CAPACITY);
+        let (mailbox, receiver) = Mailbox::channel(MAILBOX_CAPACITY);
         if let Some(mut notifications) = repository.subscribe_messages() {
             let notification_mailbox = mailbox.clone();
             tokio::spawn(async move {
@@ -202,6 +242,21 @@ impl ChatEngine {
     pub async fn ensure_user(&self, user: User) -> Result<(), ChatError> {
         self.repository.upsert_user(user).await?;
         Ok(())
+    }
+
+    pub async fn profile_avatar(&self, person: UserId) -> Result<Option<Vec<u8>>, ChatError> {
+        Ok(self.repository.profile_avatar(person).await?)
+    }
+
+    pub async fn person_card(
+        &self,
+        viewer: UserId,
+        person: UserId,
+    ) -> Result<crate::domain::PersonCard, ChatError> {
+        self.repository
+            .person_card(viewer, person)
+            .await
+            .map_err(ChatError::from)
     }
 
     pub async fn signup_ordinal(&self, actor: UserId) -> Result<Option<u64>, ChatError> {
@@ -338,7 +393,7 @@ impl ChatEngine {
 
     pub async fn store_media(&self, upload: MediaUpload) -> Result<MediaObject, ChatError> {
         use sha2::{Digest, Sha256};
-        let sha256 = format!("{:x}", Sha256::digest(&upload.content));
+        let sha256 = hex::encode(Sha256::digest(&upload.content));
         self.repository
             .store_media(upload, sha256)
             .await
@@ -426,12 +481,47 @@ impl ChatEngine {
         Ok(channel)
     }
 
-    pub async fn export_user_data(
+    pub async fn open_personal_space(
+        &self,
+        owner: UserId,
+    ) -> Result<crate::domain::Channel, ChatError> {
+        Ok(self.repository.open_personal_space(owner).await?)
+    }
+
+    pub async fn personal_note(
+        &self,
+        owner: UserId,
+    ) -> Result<crate::domain::PersonalNote, ChatError> {
+        Ok(self.repository.personal_note(owner).await?)
+    }
+
+    pub async fn save_personal_note(
+        &self,
+        owner: UserId,
+        note: crate::domain::PersonalNote,
+    ) -> Result<crate::domain::PersonalNote, ChatError> {
+        Ok(self.repository.save_personal_note(owner, note).await?)
+    }
+
+    pub async fn save_personal_link(
+        &self,
+        owner: UserId,
+        source: MessageId,
+    ) -> Result<bool, ChatError> {
+        let Some(message_id) = self.repository.save_personal_link(owner, source).await? else {
+            return Ok(false);
+        };
+        self.announce_persisted_message(message_id).await?;
+        Ok(true)
+    }
+
+    pub async fn mark_all_read(
         &self,
         actor: UserId,
-    ) -> Result<crate::domain::PortableUserExport, ChatError> {
+        through: std::collections::BTreeMap<uuid::Uuid, i64>,
+    ) -> Result<(), ChatError> {
         self.repository
-            .export_user_data(actor)
+            .mark_all_read(actor, through)
             .await
             .map_err(ChatError::from)
     }
@@ -790,10 +880,25 @@ impl ChatEngine {
     pub async fn list_joinable_channels(
         &self,
         actor: UserId,
-        circle_id: crate::domain::CircleId,
+        circle_id: Option<crate::domain::CircleId>,
     ) -> Result<Vec<crate::domain::DiscoverableChannel>, ChatError> {
         self.repository
             .list_joinable_channels(actor, circle_id)
+            .await
+            .map_err(ChatError::from)
+    }
+
+    pub async fn resolve_channel_references(
+        &self,
+        actor: UserId,
+        source: ChannelId,
+        slugs: Vec<ChannelSlug>,
+    ) -> Result<Vec<crate::domain::ResolvedChannelReference>, ChatError> {
+        if slugs.len() > crate::domain::CHANNEL_REFERENCE_BATCH_MAX {
+            return Err(RepositoryError::Conflict.into());
+        }
+        self.repository
+            .resolve_channel_references(actor, source, slugs)
             .await
             .map_err(ChatError::from)
     }
@@ -1022,6 +1127,18 @@ impl ChatEngine {
     pub async fn announce_persisted_message(&self, message_id: MessageId) -> Result<(), ChatError> {
         self.mailbox
             .send(Command::ExternalMessage { message_id })
+            .await
+            .map_err(|_| ChatError::EngineStopped)
+    }
+
+    pub(crate) async fn announce_persisted_reaction(
+        &self,
+        change: MessageReactionChange,
+    ) -> Result<(), ChatError> {
+        self.mailbox
+            .send(Command::ExternalReaction {
+                event: ChatEvent::MessageReactionChanged { change },
+            })
             .await
             .map_err(|_| ChatError::EngineStopped)
     }
@@ -1320,8 +1437,9 @@ impl ChatActor {
         }
     }
 
-    async fn run(mut self, mut receiver: mpsc::Receiver<Command>) {
-        while let Some(command) = receiver.recv().await {
+    async fn run(mut self, mut receiver: mpsc::Receiver<mailbox::Envelope>) {
+        while let Some(envelope) = receiver.recv().await {
+            let (command, execution) = envelope.begin();
             match command {
                 Command::ChannelCreated {
                     source_channel_id,
@@ -1468,6 +1586,7 @@ impl ChatActor {
                     }
                 }
             }
+            execution.finish();
         }
     }
 
@@ -1701,6 +1820,31 @@ mod tests {
         assert_eq!(
             next_message_event(&mut bob_subscription.receiver).await,
             message
+        );
+    }
+
+    #[tokio::test]
+    async fn accepted_send_persists_when_reply_receiver_is_dropped() {
+        let (chat, channel, alice, _) = chat_fixture().await;
+        let (reply, response) = oneshot::channel();
+        chat.mailbox
+            .send(Command::SendMessage {
+                channel_id: channel.clone(),
+                sender_id: alice.clone(),
+                parent_message_id: None,
+                body: MessageBody::new("Accepted before caller left").unwrap(),
+                request_id: Some("dropped-reply-fixture".into()),
+                reply,
+            })
+            .await
+            .unwrap();
+        drop(response);
+        // A subsequent subscription is behind the send in the same FIFO.
+        let subscription = chat.subscribe(channel, alice).await.unwrap();
+        assert_eq!(subscription.history.len(), 1);
+        assert_eq!(
+            subscription.history[0].body.as_str(),
+            "Accepted before caller left"
         );
     }
 
