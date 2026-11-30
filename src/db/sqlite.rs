@@ -152,9 +152,11 @@ impl ProfileRepository for SqliteChatRepository {
             // Take the SQLite write reservation before checking a candidate
             // handle.  Deferred read transactions deadlock under parallel
             // first logins (read-lock followed by write-lock promotion).
-            let mut transaction = self.pool.acquire().await.map_err(sql_error)?;
-            sqlx::query("begin immediate")
-                .execute(&mut *transaction)
+            // The guard rolls back errors and cancellation before this
+            // connection can return to the pool with an open write reservation.
+            let mut transaction = self
+                .pool
+                .begin_with("BEGIN IMMEDIATE")
                 .await
                 .map_err(sql_error)?;
             let mut user = user;
@@ -231,10 +233,7 @@ impl ProfileRepository for SqliteChatRepository {
                 .execute(&mut *transaction)
                 .await
                 .map_err(sql_error)?;
-            sqlx::query("commit")
-                .execute(&mut *transaction)
-                .await
-                .map_err(sql_error)?;
+            transaction.commit().await.map_err(sql_error)?;
             Ok(user)
         })
     }
@@ -4359,6 +4358,76 @@ mod tests {
     use super::*;
     use crate::domain::{MessageLimit, PrincipalKind, User};
     use tokio::sync::Barrier;
+
+    #[tokio::test]
+    async fn sqlite_failed_user_bootstrap_rolls_back_and_releases_the_connection() {
+        let path = std::env::temp_dir().join(format!("sproyt-bootstrap-{}.sqlite", Uuid::now_v7()));
+        let url = format!("sqlite://{}", path.to_string_lossy().replace('\\', "/"));
+        let options = SqliteConnectOptions::from_str(&url)
+            .unwrap()
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .busy_timeout(std::time::Duration::from_millis(250));
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options.clone())
+            .await
+            .unwrap();
+        let repository = SqliteChatRepository {
+            pool,
+            circle_updates: tokio::sync::broadcast::channel(128).0,
+        };
+        repository.migrate().await.unwrap();
+        // A separate physical connection must observe committed state and
+        // obtain the write reservation after the failed bootstrap returns.
+        let observer = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        sqlx::query(
+            "create trigger fail_signup before insert on signup_ordinals
+             begin select raise(abort,'injected signup failure'); end",
+        )
+        .execute(&repository.pool)
+        .await
+        .unwrap();
+        let user = User {
+            id: UserId::named("failed-bootstrap"),
+            kind: PrincipalKind::Human,
+            display_name: DisplayName::new("Failed bootstrap").unwrap(),
+            handle: Some(Handle::new("failed-bootstrap").unwrap()),
+            external_provider: None,
+            external_subject: None,
+            created_at: Utc::now(),
+        };
+        assert!(repository.upsert_user(user.clone()).await.is_err());
+        let partial: i64 = sqlx::query_scalar("select count(*) from users where id=?")
+            .bind(user.id.to_string())
+            .fetch_one(&observer)
+            .await
+            .unwrap();
+        assert_eq!(partial, 0, "failed bootstrap committed a partial user");
+        let writable = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            sqlx::query(
+                "update signup_ordinal_counter set next_ordinal=next_ordinal where singleton=1",
+            )
+            .execute(&observer),
+        )
+        .await
+        .expect("failed bootstrap retained the write reservation");
+        assert!(writable.is_ok(), "next writer failed: {writable:?}");
+        sqlx::query("drop trigger fail_signup")
+            .execute(&repository.pool)
+            .await
+            .unwrap();
+        repository.upsert_user(user.clone()).await.unwrap();
+        assert_eq!(repository.signup_ordinal(user.id).await.unwrap(), Some(1));
+        observer.close().await;
+        repository.pool.close().await;
+        remove_temporary_sqlite_file(&path).await.unwrap();
+    }
 
     #[tokio::test]
     async fn bundled_sqlite_contains_the_wal_page_size_security_fix() {
