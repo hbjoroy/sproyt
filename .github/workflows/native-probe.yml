@@ -26,6 +26,10 @@ on:
       - '.github/workflows/native-probe.yml'
   workflow_dispatch:
 
+concurrency:
+  group: native-probe-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
