@@ -49,7 +49,7 @@ pub struct UserProfile {
     #[serde(flatten)]
     pub user: User,
     /// Whether this human account was among the first 50 private sign-ups.
-    /// The ordinal itself remains private.
+    /// The exact ordinal is available separately on the authenticated person card.
     #[serde(default)]
     pub early_adopter: bool,
     pub status_text: String,
@@ -245,6 +245,21 @@ impl Eq for DirectActivity {}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ChannelSummary {
+    /// Includes replies by other senders beyond this member's per-thread marker.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_unread_thread_replies: bool,
+    /// Latest visible top-level message from another sender, for independent channel and thread indicators.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_incoming_root_sequence: Option<ChannelSequence>,
+    /// Latest undeleted top-level message in this membership's channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_excerpt: Option<String>,
+    /// Effective channel event availability; absent on older servers.
+    #[serde(default)]
+    pub events_enabled: bool,
+    /// Globally hidden from the ordinary directory, without changing access.
+    #[serde(default)]
+    pub hidden: bool,
     pub id: ChannelId,
     pub slug: ChannelSlug,
     pub name: DisplayName,
@@ -256,6 +271,8 @@ pub struct ChannelSummary {
     /// remains populated only for one-to-one conversations.
     #[serde(default)]
     pub is_direct: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_personal: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direct_activity: Option<DirectActivity>,
     #[serde(default)]
@@ -265,6 +282,20 @@ pub struct ChannelSummary {
     pub last_read_sequence: ChannelSequence,
     #[serde(default)]
     pub latest_sequence: ChannelSequence,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ChannelGovernance {
+    #[serde(default)]
+    pub events_enabled: bool,
+    pub hidden: bool,
+    pub members: Vec<ChannelMemberRole>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ChannelMemberRole {
+    pub user_id: UserId,
+    pub role: MembershipRole,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -393,6 +424,12 @@ pub struct SavedStatus {
     pub last_used_at: DateTime<Utc>,
 }
 
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PersonalNote {
+    pub markdown: String,
+    pub revision: i64,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PortableUserExport {
     pub format: String,
@@ -408,12 +445,20 @@ pub struct PortableUserExport {
     /// Private account preference; membership deletion removes the favorite.
     #[serde(default)]
     pub favorite_circles: Vec<CircleId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personal_note: Option<PersonalNote>,
     pub circles: Vec<ExportedCircle>,
     pub channels: Vec<ExportedChannel>,
     /// Own agent memory, filtered by current source-channel access in the same
     /// snapshot as the rest of the account export.
     #[serde(default)]
     pub agent_memories: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub events_created: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub event_responses: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub event_image_contributions: Vec<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

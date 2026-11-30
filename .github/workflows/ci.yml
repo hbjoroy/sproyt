@@ -24,7 +24,12 @@ on:
         required: false
         type: string
       force_full:
-        description: Run full browser and backup/restore regression checks
+        description: Run full application regression (recovery is selected separately)
+        required: false
+        default: false
+        type: boolean
+      force_recovery:
+        description: Rehearse backup/restore for a concrete recovery risk
         required: false
         default: false
         type: boolean
@@ -62,11 +67,14 @@ jobs:
       browser: ${{ steps.scope.outputs.browser }}
       recovery: ${{ steps.scope.outputs.recovery }}
       backend: ${{ steps.scope.outputs.backend }}
+      postgres: ${{ steps.scope.outputs.postgres }}
       frontend: ${{ steps.scope.outputs.frontend }}
       codec: ${{ steps.scope.outputs.codec }}
+      auth: ${{ steps.scope.outputs.auth }}
+      operations: ${{ steps.scope.outputs.operations }}
       browser_matrix: ${{ steps.scope.outputs.browser_matrix }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Reject publication from unreviewed branches
@@ -83,6 +91,7 @@ jobs:
         env:
           CI_BASE_REVISION: ${{ inputs.base_revision }}
           CI_FORCE_FULL: ${{ inputs.force_full }}
+          CI_FORCE_RECOVERY: ${{ inputs.force_recovery }}
         run: python3 tools/ci-scope.py --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
 
   quality:
@@ -90,11 +99,11 @@ jobs:
     needs: changes
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install pinned Node.js
-        if: needs.changes.outputs.frontend == 'true'
-        uses: actions/setup-node@v5
+        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.operations == 'true'
+        uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           cache: npm
@@ -157,7 +166,7 @@ jobs:
 
       - name: Share same-revision browser server
         if: needs.changes.outputs.browser != 'none'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: browser-server-${{ github.sha }}
           path: browser-server.tar.gz
@@ -180,20 +189,33 @@ jobs:
           python3 tools/test-invitation-canary-v2.py
           python3 tools/test-signup-recovery.py
 
+      - name: Validate OIDC verifier contract
+        if: needs.changes.outputs.auth == 'true'
+        run: bash tools/test-oidc-provider-verifier.sh
+
+      - name: Install Helm for delivery contracts
+        if: needs.changes.outputs.operations == 'true'
+        uses: azure/setup-helm@v5
+
       - name: Validate operational contracts
-        if: needs.changes.outputs.backend == 'true'
+        if: needs.changes.outputs.operations == 'true'
         run: |
           docker compose config --quiet
-          bash tools/test-oidc-provider-verifier.sh
           bash tools/test-production-rollout-verifier.sh
           node tools/test-mcp-load.mjs
+          node --test tools/test-capacity-probe.mjs
+          bash tools/test-capacity-admission.sh
+          python3 -m pip install -r tools/requirements-heart-rollout-tests.txt
+          python3 tools/test-heart-rollout-budget.py
+          node --check tools/heart-rollout-probe.mjs
 
   browser:
     name: Browser ${{ matrix.project }} ${{ matrix.shard }}
     needs: [changes, quality]
     if: needs.changes.outputs.browser != 'none'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # WebKit installs additional Ubuntu packages before running the shard.
+    timeout-minutes: ${{ matrix.engine == 'webkit' && 55 || 25 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.browser_matrix) }}
@@ -205,14 +227,14 @@ jobs:
       SPROYT_E2E_WEBKIT: "1"
       SPROYT_E2E_SERVER_BINARY: ${{ github.workspace }}/.ci-browser-server/sproyt
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm --prefix frontend ci
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: browser-server-${{ github.sha }}
       - name: Unpack tested server
@@ -224,7 +246,7 @@ jobs:
         id: playwright-version
         run: node -e "const fs=require('node:fs'); const {version}=require('./frontend/node_modules/playwright-core/package.json'); fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version='+version+'\n');"
       - name: Cache requested browser binary
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ matrix.engine }}-${{ steps.playwright-version.outputs.version }}
@@ -238,7 +260,7 @@ jobs:
         run: python3 tools/summarize-browser-tests.py frontend/test-results/results.json
       - name: Retain browser evidence
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: browser-${{ matrix.project }}-${{ matrix.index }}-${{ github.run_attempt }}
           path: |
@@ -271,7 +293,7 @@ jobs:
   postgres-schema:
     name: PostgreSQL repository contract
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.postgres == 'true'
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -292,10 +314,10 @@ jobs:
       SPROYT_POSTGRES_TEST_URL: postgres://sproyt:sproyt-ci@127.0.0.1:5432/sproyt
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Install pinned Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           cache: npm
@@ -324,8 +346,14 @@ jobs:
         run: |
           cargo test db::postgres::tests --locked
           cargo test family_apps::tests::postgres_ --locked -- --test-threads=1
+          cargo test postgres_family_foundation_from_current_schema --locked -- --ignored --test-threads=1
+          cargo test operations::capacity::tests::postgres_acquire_records_wait_timeout_cancellation_and_closed_pool --locked
           TEST_DATABASE_URL="$SPROYT_POSTGRES_TEST_URL" cargo test native_sessions::tests::postgres_ --locked -- --test-threads=1
           cargo test media_store::tests::postgres_ --locked -- --test-threads=1
+          cargo test topics::tests::postgres_ --locked -- --test-threads=1
+          cargo test events::database_tests::postgres_channel_events_contract --locked -- --test-threads=1
+          cargo test release_news::tests::postgres_ --locked -- --test-threads=1
+          cargo test process::overview::tests::postgres_circle_processes_contract --locked -- --test-threads=1
           cargo test postgres_saved_status_history_contract --locked
           cargo test postgres_notifications_share_the_repository_connection_budget --locked
           cargo test postgres_imagegen_uses_the_shared_connection_budget --locked
@@ -337,6 +365,7 @@ jobs:
           cargo test postgres_agent_image_publication_contract --locked
           cargo test postgres_geoapify_roll_contract --locked -- --test-threads=1
           cargo test postgres_two_replica_realtime_and_restart_catch_up_gate --locked
+          cargo test postgres_portable_export_bounds_replicas_and_keeps_its_authorized_snapshot --locked
           cargo test chatbot::tests::postgres_ --locked -- --test-threads=1
           cargo test postgres_handoff_admission_contract --locked -- --test-threads=1
           SPROYT_SEA_TEMPERATURE_AGENTS_ENABLED=true cargo test chatbot::sea_temperature_publication_tests --locked -- --test-threads=1
@@ -344,11 +373,24 @@ jobs:
           cargo test chatbot::location:: --locked -- --test-threads=1 --nocapture
           cargo test postgres_work_item_registration_and_task_projection --locked
           cargo test work_items::github_export::tests::postgres_ --locked -- --test-threads=1
+          cargo test postgres_felles_feedback_admission_and_delivery --locked -- --test-threads=1
           cargo test work_items::status_change::tests::postgres_ --locked -- --test-threads=1
           SPROYT_TEST_DATABASE_URL="$SPROYT_POSTGRES_TEST_URL" cargo test postgres_projection_permissions_and_completion_receipts --locked -- --ignored --test-threads=1
           SPROYT_TEST_DATABASE_URL="$SPROYT_POSTGRES_TEST_URL" cargo test postgres_v2_projection_terminal_actions --locked -- --ignored --test-threads=1
           psql --host 127.0.0.1 --username sproyt --dbname sproyt --command 'create database sproyt_pilot_upgrade;'
           SPROYT_TEST_UPGRADE_DATABASE_URL=postgres://sproyt:sproyt-ci@127.0.0.1:5432/sproyt_pilot_upgrade cargo test postgres_upgrade_preserves_v1_receipts --locked -- --ignored --test-threads=1
+
+      - name: Verify operator SQL against migrated synthetic fixtures
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: sproyt
+        run: bash tools/test-operator-sql.sh
+
+      - name: Verify privacy replay after synthetic backup and restore
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: sproyt
+        run: bash tools/test-privacy-restore.sh
 
       - name: Measure synthetic memory backup footprint
         run: |
@@ -371,34 +413,35 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     env:
-      # Remove the pin after RustSec replaces e11d6b3, which accidentally
-      # published crates/gettext-rs/RUSTSEC-0000-0000.md on 2026-08-09.
-      RUSTSEC_ADVISORY_DB_REVISION: 309ad29d8fe448bf986019e05d47b9e0e29a2218
+      CARGO_AUDIT_VERSION: 0.22.2
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Cache Cargo tools and registry
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/bin/cargo-audit
             ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-audit-v1
+          key: ${{ runner.os }}-cargo-audit-${{ env.CARGO_AUDIT_VERSION }}
 
       - name: Install cargo-audit
-        run: command -v cargo-audit || cargo install cargo-audit --locked
-
-      - name: Check out verified RustSec advisory database
         run: |
-          git init "$RUNNER_TEMP/rustsec-advisory-db"
-          git -C "$RUNNER_TEMP/rustsec-advisory-db" remote add origin https://github.com/RustSec/advisory-db.git
-          git -C "$RUNNER_TEMP/rustsec-advisory-db" fetch --depth=1 origin "$RUSTSEC_ADVISORY_DB_REVISION"
-          git -C "$RUNNER_TEMP/rustsec-advisory-db" checkout --detach FETCH_HEAD
+          if ! cargo audit --version 2>/dev/null | grep -Fx "cargo-audit $CARGO_AUDIT_VERSION"; then
+            cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked --force
+          fi
+          cargo audit --version
+
+      - name: Fetch current RustSec advisory database and record revision
+        run: |
+          git clone --depth=1 https://github.com/RustSec/advisory-db.git "$RUNNER_TEMP/rustsec-advisory-db"
+          git -C "$RUNNER_TEMP/rustsec-advisory-db" log -1 --format='%H %cI'
 
       - name: Audit locked dependencies
-        # No fixed release exists. Sproyt performs public-key verification only;
-        # see docs/security-exceptions.md for the bounded acceptance.
+        # The rsa exception covers public verification and test-only keys.
+        # GitHub private-key signing uses ring; all other vulnerability findings
+        # still block publication. See docs/security-exceptions.md.
         run: cargo audit --db "$RUNNER_TEMP/rustsec-advisory-db" --no-fetch --ignore RUSTSEC-2023-0071
 
   recovery-drill:
@@ -425,9 +468,9 @@ jobs:
       SPROYT_ENV: test
       SPROYT_AUTH_MODE: development
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install pinned Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           cache: npm
@@ -502,7 +545,7 @@ jobs:
           test "$(psql "$DATABASE_URL" --tuples-only --no-align --command "select count(*) from agent_location_shares")" = "0"
           test "$(psql "$DATABASE_URL" --tuples-only --no-align --command "select count(*) from circle_chat_agent_jobs where id='01900000-0000-7000-8000-000000000009' and status='skipped' and reply_body is null and error_code='location_restore_reset'")" = "1"
           test "$(psql "$DATABASE_URL" --tuples-only --no-align --command "select count(*) from messages where body='restore-evidence'")" = "1"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: recovery-drill-backup
           path: sproyt.dump
@@ -516,7 +559,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Install Helm
         uses: azure/setup-helm@v5
@@ -658,13 +701,13 @@ jobs:
 
       - name: Retain media worker vulnerability report even when the gate fails
         if: always() && steps.worker-scan.outputs.sarif != ''
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: media-worker-vulnerabilities
           path: ${{ steps.worker-scan.outputs.sarif }}
 
       - name: Upload delivery evidence
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: delivery-evidence
           path: |
@@ -680,7 +723,7 @@ jobs:
           docker save --output sproyt-media-worker-arm64.tar local/sproyt-media-worker-arm64:${{ github.sha }}
 
       - name: Upload tested ARM64 release image
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-image-${{ github.sha }}
           path: |
@@ -705,7 +748,7 @@ jobs:
       needs.quality.result == 'success' &&
       needs.browser-gate.result == 'success' &&
       (needs.postgres-schema.result == 'success' ||
-      (needs.changes.outputs.backend == 'false' && needs.postgres-schema.result == 'skipped')) &&
+      (needs.changes.outputs.postgres == 'false' && needs.postgres-schema.result == 'skipped')) &&
       needs.security-audit.result == 'success' &&
       needs.delivery-arm64.result == 'success' &&
       (needs.recovery-drill.result == 'success' ||
@@ -726,7 +769,7 @@ jobs:
       REGCTL_IMAGE: regclient/regctl:v0.11.5@sha256:dbe356c6cf9f8f85e302b9e47fed481ef3f1b04807350e99b02ab2cadee0a993
     steps:
       - name: Download tested ARM64 release image
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: release-image-${{ github.sha }}
 
@@ -804,7 +847,7 @@ jobs:
             '{image: $image, digest: $digest, revision: $revision}' > worker-registry-evidence.json
 
       - name: Upload registry evidence
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: registry-evidence-${{ github.sha }}
           path: |
@@ -815,8 +858,13 @@ jobs:
 
   publish-heart-image:
     name: Publish verified Heart image
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_heart_image
-    needs: [quality, browser-gate]
+    # The browser gate verifies either the selected shards or an intentional skip.
+    if: >-
+      always() && !cancelled() &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_heart_image &&
+      needs.quality.result == 'success' && needs.browser-gate.result == 'success' &&
+      needs.security-audit.result == 'success'
+    needs: [quality, browser-gate, security-audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -885,7 +933,7 @@ jobs:
             > heart-registry-evidence.json
 
       - name: Upload only non-secret registry evidence
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: heart-registry-evidence-${{ inputs.heart_revision }}
           path: heart-registry-evidence.json

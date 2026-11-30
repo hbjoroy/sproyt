@@ -7,20 +7,20 @@ use std::{fmt, future::Future, pin::Pin, time::Duration as StdDuration};
 
 use super::{
     AcceptCircleInvitation, AcceptEnrollmentInvitation, ActivateEnrollmentInvitation,
-    AddChannelMember, Channel, ChannelId, ChannelSequence, ChannelSummary, ChatEvent, ChatMessage,
-    Circle, CircleId, CircleMembership, CircleRole, CreateChannel, CreateCircle,
+    AddChannelMember, Channel, ChannelId, ChannelSequence, ChannelSlug, ChannelSummary, ChatEvent,
+    ChatMessage, Circle, CircleId, CircleMembership, CircleRole, CreateChannel, CreateCircle,
     CreateCircleInvitation, DeleteCircle, DeleteMessage, DiscoverableChannel, DisplayName,
     EditMessage, EnrollmentInvitation, InboxMention, IssuedEnrollmentInvitation, IssuedInvitation,
     JoinChannel, LeaveChannel, LoadRecentMessages, MarkRead, MediaId, MediaObject, MediaUpload,
-    MediaVariant, Membership, MessageId, PortableUserExport, PrepareEnrollmentInvitation,
-    RenameCircle, SavedStatus, SendMessage, SetCircleMemberRole, ThreadSummary,
-    UpdateChannelDescription, User, UserId, UserProfile, UserTask,
+    MediaVariant, Membership, MessageId, PersonalNote, PrepareEnrollmentInvitation, RenameCircle,
+    SavedStatus, SendMessage, SetCircleMemberRole, ThreadSummary, UpdateChannelDescription, User,
+    UserId, UserProfile, UserTask,
 };
 #[cfg(test)]
 use super::{
-    ChannelKind, ChannelRef, ChannelSlug, CircleInvitation, EnrollmentInvitationState,
-    ExportedChannel, ExportedCircle, InvitationId, MembershipRole, PORTABLE_USER_EXPORT_FORMAT,
-    Policy, RepositoryError::NotFound, enrollment_email_hash, enrollment_token_hash,
+    ChannelKind, ChannelRef, CircleInvitation, EnrollmentInvitationState, ExportedChannel,
+    ExportedCircle, InvitationId, MembershipRole, PORTABLE_USER_EXPORT_FORMAT, Policy,
+    PortableUserExport, RepositoryError::NotFound, enrollment_email_hash, enrollment_token_hash,
     generate_enrollment_token,
 };
 #[cfg(test)]
@@ -31,6 +31,40 @@ use chrono::{Duration, Utc};
 use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 use uuid::Uuid;
+
+#[cfg(test)]
+use crate::account_data::{AccountExportFuture, AccountExportRepository};
+
+pub(crate) fn personal_channel(owner: UserId) -> Channel {
+    let id = ChannelId::generate();
+    Channel {
+        slug: super::ChannelSlug::new(format!("personal-{}", id.as_uuid().simple()))
+            .expect("generated personal channel slug"),
+        name: DisplayName::new("Området mitt").expect("personal channel name"),
+        kind: super::ChannelKind::Private,
+        circle_id: None,
+        id,
+        created_by: owner,
+    }
+}
+
+pub(crate) fn personal_link_body(
+    channel_id: &ChannelId,
+    message_id: MessageId,
+    sequence: ChannelSequence,
+    parent_id: Option<MessageId>,
+) -> super::MessageBody {
+    let mut link = format!(
+        "/?channel={channel_id}&message={}&sequence={}",
+        message_id.as_uuid(),
+        u64::from(sequence)
+    );
+    if let Some(parent_id) = parent_id {
+        link.push_str(&format!("&thread={}", parent_id.as_uuid()));
+    }
+    // Keep a clickable link for clients that only render Markdown.
+    super::MessageBody::new(format!("[[[Lagra melding]({link})]]")).expect("canonical message link")
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PresenceLease {
@@ -44,6 +78,16 @@ pub type RepositoryFuture<'a, T> =
 
 /// Maximum bytes returned by one media read, regardless of original size.
 pub const MEDIA_READ_BLOCK_BYTES: usize = 1024 * 1024;
+
+pub const CHANNEL_REFERENCE_BATCH_MAX: usize = 64;
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+pub struct ResolvedChannelReference {
+    pub id: ChannelId,
+    pub slug: ChannelSlug,
+    pub name: DisplayName,
+    pub is_member: bool,
+}
 
 pub const THREAD_ROOT_PREVIEW_BATCH_MAX: usize = 30;
 
@@ -138,16 +182,24 @@ mod thread_root_preview_tests {
     }
 }
 
-pub trait ChatRepository: Send + Sync + 'static {
+/// Shared provisioning of an authenticated principal's persisted profile.
+pub trait ProfileRepository: Send + Sync + 'static {
+    fn upsert_user(&self, user: User) -> RepositoryFuture<'_, User>;
+}
+
+pub trait ChatRepository: ProfileRepository {
+    fn profile_avatar(&self, person: UserId) -> RepositoryFuture<'_, Option<Vec<u8>>>;
     fn health_check(&self) -> RepositoryFuture<'_, ()>;
-    fn upsert_user<'a>(&'a self, user: User) -> RepositoryFuture<'a, User>;
-    /// The private, never-reused position assigned to a human account.  This
-    /// deliberately is not part of `UserProfile`: other people must not be
-    /// able to enumerate early adopters through people lists.
+    /// Stable signup number. Shared through individual person cards, omitted from people lists.
     fn signup_ordinal<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Option<u64>>;
     #[allow(dead_code)] // Kept during the profile-protocol rollout for repository compatibility.
     fn list_human_users<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Vec<User>>;
     fn list_user_profiles<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Vec<UserProfile>>;
+    fn person_card<'a>(
+        &'a self,
+        viewer: UserId,
+        person: UserId,
+    ) -> RepositoryFuture<'a, super::PersonCard>;
     fn list_circle_user_profiles<'a>(
         &'a self,
         actor: UserId,
@@ -223,7 +275,19 @@ pub trait ChatRepository: Send + Sync + 'static {
         emoji: String,
         saved: bool,
     ) -> RepositoryFuture<'a, ()>;
-    fn export_user_data<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, PortableUserExport>;
+    fn open_personal_space(&self, owner: UserId) -> RepositoryFuture<'_, Channel>;
+    fn personal_note(&self, owner: UserId) -> RepositoryFuture<'_, PersonalNote>;
+    fn save_personal_note(
+        &self,
+        owner: UserId,
+        note: PersonalNote,
+    ) -> RepositoryFuture<'_, PersonalNote>;
+    /// Returns the ID of a new log message, or None when the link already exists.
+    fn save_personal_link(
+        &self,
+        owner: UserId,
+        source_id: MessageId,
+    ) -> RepositoryFuture<'_, Option<MessageId>>;
     fn favorite_circles<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Vec<CircleId>>;
     fn set_circle_favorite<'a>(
         &'a self,
@@ -300,13 +364,43 @@ pub trait ChatRepository: Send + Sync + 'static {
     fn list_joinable_channels<'a>(
         &'a self,
         actor: UserId,
-        circle_id: CircleId,
+        circle_id: Option<CircleId>,
     ) -> RepositoryFuture<'a, Vec<DiscoverableChannel>>;
+    fn resolve_channel_references(
+        &self,
+        actor: UserId,
+        source: ChannelId,
+        slugs: Vec<ChannelSlug>,
+    ) -> RepositoryFuture<'_, Vec<ResolvedChannelReference>>;
     fn add_channel_member<'a>(
         &'a self,
         command: AddChannelMember,
     ) -> RepositoryFuture<'a, Membership>;
     fn leave_channel<'a>(&'a self, command: LeaveChannel) -> RepositoryFuture<'a, ()>;
+    fn channel_governance(
+        &self,
+        actor: UserId,
+        channel: ChannelId,
+    ) -> RepositoryFuture<'_, super::ChannelGovernance>;
+    fn set_channel_events_enabled(
+        &self,
+        actor: UserId,
+        channel: ChannelId,
+        enabled: bool,
+    ) -> RepositoryFuture<'_, ()>;
+    fn set_channel_hidden(
+        &self,
+        actor: UserId,
+        channel: ChannelId,
+        hidden: bool,
+    ) -> RepositoryFuture<'_, ()>;
+    fn set_channel_member_role(
+        &self,
+        actor: UserId,
+        channel: ChannelId,
+        user: UserId,
+        role: super::MembershipRole,
+    ) -> RepositoryFuture<'_, ()>;
     fn list_channels_for_user<'a>(
         &'a self,
         actor: UserId,
@@ -349,6 +443,11 @@ pub trait ChatRepository: Send + Sync + 'static {
         channel_id: ChannelId,
         root_ids: Vec<MessageId>,
     ) -> RepositoryFuture<'a, Vec<ThreadRootPreview>>;
+    fn mark_all_read<'a>(
+        &'a self,
+        actor: UserId,
+        through: std::collections::BTreeMap<uuid::Uuid, i64>,
+    ) -> RepositoryFuture<'a, ()>;
     fn mark_thread_read<'a>(
         &'a self,
         actor: UserId,
@@ -442,6 +541,7 @@ pub trait ChatRepository: Send + Sync + 'static {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RepositoryError {
+    EventsDisabled,
     Quota,
     Conflict,
     NotFound,
@@ -452,6 +552,7 @@ pub enum RepositoryError {
 impl fmt::Display for RepositoryError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::EventsDisabled => formatter.write_str("channel events are disabled"),
             Self::Quota => formatter.write_str("media storage budget is full"),
             Self::Conflict => formatter.write_str("repository conflict"),
             Self::NotFound => formatter.write_str("repository resource not found"),
@@ -464,6 +565,7 @@ impl fmt::Display for RepositoryError {
 impl RepositoryError {
     pub const fn kind(&self) -> &'static str {
         match self {
+            Self::EventsDisabled => "events_disabled",
             Self::Quota => "quota",
             Self::Conflict => "conflict",
             Self::NotFound => "not_found",
@@ -474,6 +576,7 @@ impl RepositoryError {
 
     pub const fn public_message(&self) -> &'static str {
         match self {
+            Self::EventsDisabled => "events are disabled for this channel",
             Self::Quota => "media storage budget is full",
             Self::Conflict => "resource conflict",
             Self::NotFound => "resource not found",
@@ -503,11 +606,8 @@ impl Default for InMemoryChatRepository {
 }
 
 #[cfg(test)]
-impl ChatRepository for InMemoryChatRepository {
-    fn health_check(&self) -> RepositoryFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-    fn upsert_user<'a>(&'a self, user: User) -> RepositoryFuture<'a, User> {
+impl ProfileRepository for InMemoryChatRepository {
+    fn upsert_user(&self, user: User) -> RepositoryFuture<'_, User> {
         Box::pin(async move {
             let mut state = self.lock_state()?;
             let mut user = user;
@@ -544,6 +644,243 @@ impl ChatRepository for InMemoryChatRepository {
                     });
             }
             Ok(user)
+        })
+    }
+}
+
+#[cfg(test)]
+impl AccountExportRepository for InMemoryChatRepository {
+    fn start_user_export(
+        &self,
+        _actor: UserId,
+        _deadline: tokio::time::Instant,
+        _permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> AccountExportFuture<'_> {
+        Box::pin(async { Err(crate::account_data::AccountExportError::Unavailable) })
+    }
+
+    fn export_user_data<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, PortableUserExport> {
+        Box::pin(async move {
+            let state = self.lock_state()?;
+            let user = state
+                .users
+                .get(&actor)
+                .cloned()
+                .ok_or(RepositoryError::NotFound)?;
+            let mut circles = state
+                .circle_memberships
+                .values()
+                .filter(|membership| membership.user_id == actor)
+                .filter_map(|membership| {
+                    state
+                        .circles
+                        .get(&membership.circle_id)
+                        .cloned()
+                        .map(|circle| ExportedCircle {
+                            circle,
+                            role: membership.role.clone(),
+                        })
+                })
+                .collect::<Vec<_>>();
+            circles.sort_by(|left, right| left.circle.slug.cmp(&right.circle.slug));
+
+            let mut channels = state
+                .memberships
+                .values()
+                .filter(|membership| membership.user_id == actor)
+                .filter_map(|membership| {
+                    let channel = state.channels.get(&membership.channel_id)?;
+                    let messages = state.messages.get(&channel.id).cloned().unwrap_or_default();
+                    Some(ExportedChannel {
+                        channel: ChannelSummary {
+                            latest_incoming_root_sequence: Some(
+                                state.latest_incoming_root_sequence(&channel.id, &actor),
+                            ),
+                            has_unread_thread_replies: state
+                                .has_unread_thread_replies(&channel.id, &actor),
+                            latest_excerpt: None,
+                            events_enabled: state.events_enabled_channels.contains(&channel.id),
+                            hidden: state.hidden_channels.contains(&channel.id),
+                            is_personal: state
+                                .personal_spaces
+                                .get(&actor)
+                                .is_some_and(|(id, _)| id == &channel.id),
+                            direct_activity: None,
+                            id: channel.id.clone(),
+                            slug: channel.slug.clone(),
+                            name: channel.name.clone(),
+                            kind: channel.kind.clone(),
+                            circle_id: channel.circle_id.clone(),
+                            direct_user_id: state.direct_conversations.iter().find_map(
+                                |((left, right), direct_channel_id)| {
+                                    (direct_channel_id == &channel.id).then(|| {
+                                        if left == &actor {
+                                            right.clone()
+                                        } else {
+                                            left.clone()
+                                        }
+                                    })
+                                },
+                            ),
+                            is_direct: state
+                                .direct_conversations
+                                .values()
+                                .any(|id| id == &channel.id)
+                                || state.direct_group_conversations.contains_key(&channel.id),
+                            description: state
+                                .channel_descriptions
+                                .get(&channel.id)
+                                .cloned()
+                                .unwrap_or_default(),
+                            role: membership.role.clone(),
+                            last_read_sequence: membership.last_read_sequence,
+                            latest_sequence: messages
+                                .last()
+                                .map_or(ChannelSequence::new(0), |message| message.sequence),
+                        },
+                        messages,
+                    })
+                })
+                .collect::<Vec<_>>();
+            channels.sort_by(|left, right| left.channel.slug.cmp(&right.channel.slug));
+            let mut favorite_circles = state
+                .favorite_circles
+                .iter()
+                .filter(|(_, user)| user == &actor)
+                .map(|(circle, _)| circle.clone())
+                .collect::<Vec<_>>();
+            favorite_circles.sort_by_key(ToString::to_string);
+            Ok(PortableUserExport {
+                format: PORTABLE_USER_EXPORT_FORMAT.to_owned(),
+                exported_at: Utc::now(),
+                user,
+                signup_ordinal: state.signup_ordinals.get(&actor).copied(),
+                saved_emojis: state.saved_emojis.get(&actor).cloned().unwrap_or_default(),
+                favorite_circles,
+                personal_note: state
+                    .personal_spaces
+                    .get(&actor)
+                    .map(|(_, note)| note.clone()),
+                saved_statuses: state
+                    .saved_statuses
+                    .get(&actor)
+                    .cloned()
+                    .unwrap_or_default(),
+                circles,
+                channels,
+                agent_memories: Vec::new(),
+                events_created: Vec::new(),
+                event_responses: Vec::new(),
+                event_image_contributions: Vec::new(),
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+impl ChatRepository for InMemoryChatRepository {
+    fn profile_avatar(&self, _person: UserId) -> RepositoryFuture<'_, Option<Vec<u8>>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn health_check(&self) -> RepositoryFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn open_personal_space(&self, owner: UserId) -> RepositoryFuture<'_, Channel> {
+        Box::pin(async move { self.lock_state()?.open_personal_space(owner) })
+    }
+
+    fn personal_note(&self, owner: UserId) -> RepositoryFuture<'_, PersonalNote> {
+        Box::pin(async move {
+            self.lock_state()?
+                .personal_spaces
+                .get(&owner)
+                .map(|(_, note)| note.clone())
+                .ok_or(NotFound)
+        })
+    }
+
+    fn save_personal_note(
+        &self,
+        owner: UserId,
+        note: PersonalNote,
+    ) -> RepositoryFuture<'_, PersonalNote> {
+        Box::pin(async move {
+            let mut state = self.lock_state()?;
+            let (_, current) = state
+                .personal_spaces
+                .get_mut(&owner)
+                .ok_or(RepositoryError::Conflict)?;
+            if current.revision != note.revision {
+                return Err(RepositoryError::Conflict);
+            }
+            *current = PersonalNote {
+                revision: note.revision + 1,
+                ..note
+            };
+            Ok(current.clone())
+        })
+    }
+
+    fn save_personal_link(
+        &self,
+        owner: UserId,
+        source_id: MessageId,
+    ) -> RepositoryFuture<'_, Option<MessageId>> {
+        Box::pin(async move {
+            let mut state = self.lock_state()?;
+            let source = state
+                .messages
+                .values()
+                .flatten()
+                .find(|message| {
+                    message.id == source_id
+                        && message.deleted_at.is_none()
+                        && state
+                            .memberships
+                            .contains_key(&(message.channel_id.clone(), owner.clone()))
+                })
+                .cloned()
+                .ok_or(NotFound)?;
+            let channel_id = state.open_personal_space(owner.clone())?.id;
+            let key = (owner.clone(), source_id);
+            if let Some(existing) = state.personal_saved_links.get(&key)
+                && state
+                    .messages
+                    .get(&channel_id)
+                    .into_iter()
+                    .flatten()
+                    .any(|message| &message.id == existing && message.deleted_at.is_none())
+            {
+                return Ok(None);
+            }
+            let message_id = MessageId::generate();
+            let message = ChatMessage {
+                id: message_id,
+                channel_id: channel_id.clone(),
+                parent_message_id: None,
+                sender_id: owner.clone(),
+                sender_display_name: state
+                    .users
+                    .get(&owner)
+                    .ok_or(NotFound)?
+                    .display_name
+                    .clone(),
+                sequence: state.next_sequence(&channel_id)?,
+                body: personal_link_body(
+                    &source.channel_id,
+                    source.id,
+                    source.sequence,
+                    source.parent_message_id,
+                ),
+                sent_at: persisted_now(),
+                edited_at: None,
+                deleted_at: None,
+            };
+            state.messages.entry(channel_id).or_default().push(message);
+            state.personal_saved_links.insert(key, message_id);
+            Ok(Some(message_id))
         })
     }
 
@@ -613,6 +950,39 @@ impl ChatRepository for InMemoryChatRepository {
                     .cmp(right.user.display_name.as_str())
             });
             Ok(profiles)
+        })
+    }
+
+    fn person_card<'a>(
+        &'a self,
+        viewer: UserId,
+        person: UserId,
+    ) -> RepositoryFuture<'a, super::PersonCard> {
+        Box::pin(async move {
+            let profile = self
+                .list_user_profiles(viewer.clone())
+                .await?
+                .into_iter()
+                .find(|profile| profile.user.id == person)
+                .ok_or(RepositoryError::NotFound)?;
+            let state = self.lock_state()?;
+            let mut messages: Vec<_> = state
+                .messages
+                .iter()
+                .filter(|(channel, _)| {
+                    state
+                        .memberships
+                        .contains_key(&((*channel).clone(), viewer.clone()))
+                })
+                .flat_map(|(_, messages)| messages.iter())
+                .filter(|m| m.sender_id == person && m.deleted_at.is_none())
+                .collect();
+            messages.sort_unstable_by_key(|m| std::cmp::Reverse((m.sent_at, m.id)));
+            Ok(super::PersonCard::new(
+                profile,
+                state.signup_ordinals.get(&person).copied(),
+                messages.into_iter().take(5).cloned().collect(),
+            ))
         })
     }
 
@@ -1106,104 +1476,6 @@ impl ChatRepository for InMemoryChatRepository {
         })
     }
 
-    fn export_user_data<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, PortableUserExport> {
-        Box::pin(async move {
-            let state = self.lock_state()?;
-            let user = state
-                .users
-                .get(&actor)
-                .cloned()
-                .ok_or(RepositoryError::NotFound)?;
-            let mut circles = state
-                .circle_memberships
-                .values()
-                .filter(|membership| membership.user_id == actor)
-                .filter_map(|membership| {
-                    state
-                        .circles
-                        .get(&membership.circle_id)
-                        .cloned()
-                        .map(|circle| ExportedCircle {
-                            circle,
-                            role: membership.role.clone(),
-                        })
-                })
-                .collect::<Vec<_>>();
-            circles.sort_by(|left, right| left.circle.slug.cmp(&right.circle.slug));
-
-            let mut channels = state
-                .memberships
-                .values()
-                .filter(|membership| membership.user_id == actor)
-                .filter_map(|membership| {
-                    let channel = state.channels.get(&membership.channel_id)?;
-                    let messages = state.messages.get(&channel.id).cloned().unwrap_or_default();
-                    Some(ExportedChannel {
-                        channel: ChannelSummary {
-                            direct_activity: None,
-                            id: channel.id.clone(),
-                            slug: channel.slug.clone(),
-                            name: channel.name.clone(),
-                            kind: channel.kind.clone(),
-                            circle_id: channel.circle_id.clone(),
-                            direct_user_id: state.direct_conversations.iter().find_map(
-                                |((left, right), direct_channel_id)| {
-                                    (direct_channel_id == &channel.id).then(|| {
-                                        if left == &actor {
-                                            right.clone()
-                                        } else {
-                                            left.clone()
-                                        }
-                                    })
-                                },
-                            ),
-                            is_direct: state
-                                .direct_conversations
-                                .values()
-                                .any(|id| id == &channel.id)
-                                || state.direct_group_conversations.contains_key(&channel.id),
-                            description: state
-                                .channel_descriptions
-                                .get(&channel.id)
-                                .cloned()
-                                .unwrap_or_default(),
-                            role: membership.role.clone(),
-                            last_read_sequence: membership.last_read_sequence,
-                            latest_sequence: messages
-                                .last()
-                                .map_or(ChannelSequence::new(0), |message| message.sequence),
-                        },
-                        messages,
-                    })
-                })
-                .collect::<Vec<_>>();
-            channels.sort_by(|left, right| left.channel.slug.cmp(&right.channel.slug));
-            let mut favorite_circles = state
-                .favorite_circles
-                .iter()
-                .filter(|(_, user)| user == &actor)
-                .map(|(circle, _)| circle.clone())
-                .collect::<Vec<_>>();
-            favorite_circles.sort_by_key(ToString::to_string);
-            Ok(PortableUserExport {
-                format: PORTABLE_USER_EXPORT_FORMAT.to_owned(),
-                exported_at: Utc::now(),
-                user,
-                signup_ordinal: state.signup_ordinals.get(&actor).copied(),
-                saved_emojis: state.saved_emojis.get(&actor).cloned().unwrap_or_default(),
-                favorite_circles,
-                saved_statuses: state
-                    .saved_statuses
-                    .get(&actor)
-                    .cloned()
-                    .unwrap_or_default(),
-                circles,
-                channels,
-                agent_memories: Vec::new(),
-            })
-        })
-    }
-
     fn create_circle<'a>(&'a self, command: CreateCircle) -> RepositoryFuture<'a, Circle> {
         Box::pin(async move {
             let mut state = self.lock_state()?;
@@ -1575,24 +1847,74 @@ impl ChatRepository for InMemoryChatRepository {
                 return Err(RepositoryError::NotFound);
             }
 
+            let membership = if let Some(circle_id) = stored.invitation.circle_id.clone() {
+                let existing = state
+                    .channels
+                    .values()
+                    .filter(|channel| {
+                        channel.circle_id.as_ref() == Some(&circle_id)
+                            && channel.name.as_str().eq_ignore_ascii_case("Prat")
+                    })
+                    .min_by_key(|channel| channel.id.to_string())
+                    .map(|channel| channel.id.clone());
+                let channel_id = if let Some(id) = existing {
+                    id
+                } else {
+                    let slug = ChannelSlug::new(format!(
+                        "{}-prat",
+                        circle_id.to_string().replace('-', "")
+                    ))
+                    .expect("valid circle channel slug");
+                    if state.channels_by_slug.contains_key(&slug) {
+                        return Err(RepositoryError::Conflict);
+                    }
+                    let id = ChannelId::generate();
+                    state.channels_by_slug.insert(slug.clone(), id.clone());
+                    state.channels.insert(
+                        id.clone(),
+                        Channel {
+                            id: id.clone(),
+                            slug,
+                            name: DisplayName::new("Prat").expect("valid name"),
+                            kind: ChannelKind::Private,
+                            circle_id: Some(circle_id.clone()),
+                            created_by: command.actor.clone(),
+                        },
+                    );
+                    id
+                };
+                state
+                    .memberships
+                    .entry((channel_id.clone(), command.actor.clone()))
+                    .or_insert_with(|| Membership {
+                        channel_id,
+                        user_id: command.actor.clone(),
+                        role: MembershipRole::Member,
+                        last_read_sequence: ChannelSequence::new(0),
+                    });
+                let joined_at = Utc::now();
+                let membership = CircleMembership {
+                    circle_id: circle_id.clone(),
+                    user_id: command.actor.clone(),
+                    role: CircleRole::Member,
+                    joined_at,
+                };
+                let membership = state
+                    .circle_memberships
+                    .entry((circle_id, command.actor.clone()))
+                    .or_insert(membership)
+                    .clone();
+                Some(membership)
+            } else {
+                None
+            };
+            let stored = state
+                .enrollment_invitations
+                .get_mut(&enrollment_token_hash(&command.token))
+                .expect("checked under state lock");
             stored.invitation.state = EnrollmentInvitationState::Consumed;
-            stored.consumed_by = Some(command.actor.clone());
-            let Some(circle_id) = stored.invitation.circle_id.clone() else {
-                return Ok(None);
-            };
-            let joined_at = Utc::now();
-            let membership = CircleMembership {
-                circle_id: circle_id.clone(),
-                user_id: command.actor.clone(),
-                role: CircleRole::Member,
-                joined_at,
-            };
-            let membership = state
-                .circle_memberships
-                .entry((circle_id, command.actor))
-                .or_insert(membership)
-                .clone();
-            Ok(Some(membership))
+            stored.consumed_by = Some(command.actor);
+            Ok(membership)
         })
     }
 
@@ -1703,21 +2025,24 @@ impl ChatRepository for InMemoryChatRepository {
     fn list_joinable_channels<'a>(
         &'a self,
         actor: UserId,
-        circle_id: CircleId,
+        circle_id: Option<CircleId>,
     ) -> RepositoryFuture<'a, Vec<DiscoverableChannel>> {
         Box::pin(async move {
             let state = self.lock_state()?;
-            if !state
-                .circle_memberships
-                .contains_key(&(circle_id.clone(), actor.clone()))
+            if !state.users.contains_key(&actor)
+                || circle_id.as_ref().is_some_and(|id| {
+                    !state
+                        .circle_memberships
+                        .contains_key(&(id.clone(), actor.clone()))
+                })
             {
                 return Err(RepositoryError::PermissionDenied);
             }
-            Ok(state
+            let mut channels: Vec<_> = state
                 .channels
                 .values()
                 .filter(|channel| {
-                    channel.circle_id.as_ref() == Some(&circle_id)
+                    channel.circle_id == circle_id
                         && channel.kind != ChannelKind::Private
                         && !state
                             .memberships
@@ -1731,7 +2056,65 @@ impl ChatRepository for InMemoryChatRepository {
                         .unwrap_or_default(),
                     channel: channel.clone(),
                 })
-                .collect())
+                .collect();
+            channels.sort_unstable_by(|left, right| {
+                left.channel.slug.as_str().cmp(right.channel.slug.as_str())
+            });
+            Ok(channels)
+        })
+    }
+
+    fn resolve_channel_references(
+        &self,
+        actor: UserId,
+        source: ChannelId,
+        mut slugs: Vec<ChannelSlug>,
+    ) -> RepositoryFuture<'_, Vec<ResolvedChannelReference>> {
+        Box::pin(async move {
+            let state = self.lock_state()?;
+            let source = state
+                .channels
+                .get(&source)
+                .ok_or(RepositoryError::PermissionDenied)?;
+            if !state
+                .memberships
+                .contains_key(&(source.id.clone(), actor.clone()))
+                || source.circle_id.as_ref().is_some_and(|circle| {
+                    !state
+                        .circle_memberships
+                        .contains_key(&(circle.clone(), actor.clone()))
+                })
+            {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            slugs.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
+            slugs.dedup();
+            let mut resolved = Vec::new();
+            for slug in slugs {
+                let alias = source.circle_id.as_ref().and_then(|circle| {
+                    ChannelSlug::new(format!("{}-{slug}", circle.as_uuid().simple())).ok()
+                });
+                let mut targets = std::iter::once(&slug)
+                    .chain(alias.iter())
+                    .filter_map(|slug| state.channels_by_slug.get(slug))
+                    .filter_map(|id| state.channels.get(id))
+                    .filter(|target| {
+                        target.circle_id == source.circle_id && target.kind != ChannelKind::Private
+                    });
+                if let Some(target) = targets.next()
+                    && targets.next().is_none()
+                {
+                    resolved.push(ResolvedChannelReference {
+                        id: target.id.clone(),
+                        slug,
+                        name: target.name.clone(),
+                        is_member: state
+                            .memberships
+                            .contains_key(&(target.id.clone(), actor.clone())),
+                    });
+                }
+            }
+            Ok(resolved)
         })
     }
 
@@ -1750,13 +2133,19 @@ impl ChatRepository for InMemoryChatRepository {
                 .memberships
                 .get(&(command.channel_id.clone(), command.actor))
                 .map(|m| &m.role);
-            if !Policy::can_moderate_channel(actor_role)
-                || !channel.circle_id.as_ref().is_some_and(|circle_id| {
-                    state
-                        .circle_memberships
-                        .contains_key(&(circle_id.clone(), command.user_id.clone()))
-                })
-            {
+            let target_allowed = match channel.circle_id {
+                Some(circle_id) => state
+                    .circle_memberships
+                    .contains_key(&(circle_id, command.user_id.clone())),
+                None => {
+                    matches!(channel.kind, ChannelKind::Public | ChannelKind::Local)
+                        && state
+                            .users
+                            .get(&command.user_id)
+                            .is_some_and(|user| user.kind == crate::domain::PrincipalKind::Human)
+                }
+            };
+            if !Policy::can_moderate_channel(actor_role) || !target_allowed {
                 return Err(RepositoryError::PermissionDenied);
             }
             let membership = Membership {
@@ -1765,11 +2154,11 @@ impl ChatRepository for InMemoryChatRepository {
                 role: MembershipRole::Member,
                 last_read_sequence: ChannelSequence::new(0),
             };
-            state
+            Ok(state
                 .memberships
                 .entry((command.channel_id, command.user_id))
-                .or_insert(membership.clone());
-            Ok(membership)
+                .or_insert(membership)
+                .clone())
         })
     }
 
@@ -1781,7 +2170,13 @@ impl ChatRepository for InMemoryChatRepository {
                 .channels
                 .get(&key.0)
                 .ok_or(RepositoryError::NotFound)?;
-            if channel.circle_id.is_some() && channel.name.as_str().eq_ignore_ascii_case("Prat") {
+            if state
+                .personal_spaces
+                .get(&key.1)
+                .is_some_and(|(id, _)| id == &key.0)
+                || (channel.circle_id.is_some()
+                    && channel.name.as_str().eq_ignore_ascii_case("Prat"))
+            {
                 return Err(RepositoryError::PermissionDenied);
             }
             let role = state
@@ -1794,6 +2189,131 @@ impl ChatRepository for InMemoryChatRepository {
             if state.memberships.remove(&key).is_none() {
                 return Err(RepositoryError::NotFound);
             }
+            Ok(())
+        })
+    }
+
+    fn channel_governance(
+        &self,
+        actor: UserId,
+        channel: ChannelId,
+    ) -> RepositoryFuture<'_, super::ChannelGovernance> {
+        Box::pin(async move {
+            let state = self.lock_state()?;
+            if !state.memberships.contains_key(&(channel.clone(), actor)) {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            Ok(super::ChannelGovernance {
+                events_enabled: state.events_enabled_channels.contains(&channel),
+                hidden: state.hidden_channels.contains(&channel),
+                members: state
+                    .memberships
+                    .values()
+                    .filter(|m| m.channel_id == channel)
+                    .map(|m| super::ChannelMemberRole {
+                        user_id: m.user_id.clone(),
+                        role: m.role.clone(),
+                    })
+                    .collect(),
+            })
+        })
+    }
+    fn set_channel_events_enabled(
+        &self,
+        actor: UserId,
+        channel: ChannelId,
+        enabled: bool,
+    ) -> RepositoryFuture<'_, ()> {
+        Box::pin(async move {
+            let mut state = self.lock_state()?;
+            let role = state
+                .memberships
+                .get(&(channel.clone(), actor))
+                .ok_or(RepositoryError::PermissionDenied)?
+                .role
+                .clone();
+            if !matches!(role, MembershipRole::Owner | MembershipRole::Moderator)
+                || state.direct_conversations.values().any(|id| id == &channel)
+                || state.direct_group_conversations.contains_key(&channel)
+                || state.personal_spaces.values().any(|(id, _)| id == &channel)
+            {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            if enabled {
+                state.events_enabled_channels.insert(channel);
+            } else {
+                state.events_enabled_channels.remove(&channel);
+            }
+            let _ = self.circle_updates.send(());
+            Ok(())
+        })
+    }
+    fn set_channel_hidden(
+        &self,
+        actor: UserId,
+        channel: ChannelId,
+        hidden: bool,
+    ) -> RepositoryFuture<'_, ()> {
+        Box::pin(async move {
+            let mut state = self.lock_state()?;
+            let role = state
+                .memberships
+                .get(&(channel.clone(), actor))
+                .ok_or(RepositoryError::PermissionDenied)?
+                .role
+                .clone();
+            if !matches!(role, MembershipRole::Owner | MembershipRole::Moderator)
+                || state.direct_conversations.values().any(|id| id == &channel)
+                || state.direct_group_conversations.contains_key(&channel)
+                || state.personal_spaces.values().any(|(id, _)| id == &channel)
+            {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            if hidden {
+                state.hidden_channels.insert(channel);
+            } else {
+                state.hidden_channels.remove(&channel);
+            }
+            let _ = self.circle_updates.send(());
+            Ok(())
+        })
+    }
+    fn set_channel_member_role(
+        &self,
+        actor: UserId,
+        channel: ChannelId,
+        user: UserId,
+        role: MembershipRole,
+    ) -> RepositoryFuture<'_, ()> {
+        Box::pin(async move {
+            let mut state = self.lock_state()?;
+            let current = state
+                .memberships
+                .get(&(channel.clone(), actor.clone()))
+                .ok_or(RepositoryError::PermissionDenied)?
+                .role
+                .clone();
+            if state.direct_conversations.values().any(|id| id == &channel)
+                || state.direct_group_conversations.contains_key(&channel)
+                || state.personal_spaces.values().any(|(id, _)| id == &channel)
+            {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            let target = state
+                .memberships
+                .get_mut(&(channel, user.clone()))
+                .ok_or(RepositoryError::PermissionDenied)?;
+            let grant = role == MembershipRole::Moderator
+                && matches!(current, MembershipRole::Owner | MembershipRole::Moderator);
+            let revoke = role == MembershipRole::Member
+                && target.role == MembershipRole::Moderator
+                && (current == MembershipRole::Owner
+                    || (actor == user && current == MembershipRole::Moderator));
+            if target.role == MembershipRole::Owner || !(grant || revoke) {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            target.role = role;
+            let _ = self.circle_updates.send(());
             Ok(())
         })
     }
@@ -1811,6 +2331,32 @@ impl ChatRepository for InMemoryChatRepository {
                 .filter_map(|membership| {
                     let channel = state.channels.get(&membership.channel_id)?;
                     Some(ChannelSummary {
+                        latest_incoming_root_sequence: Some(
+                            state.latest_incoming_root_sequence(&channel.id, &actor),
+                        ),
+                        has_unread_thread_replies: state
+                            .has_unread_thread_replies(&channel.id, &actor),
+                        latest_excerpt: state
+                            .messages
+                            .get(&channel.id)
+                            .and_then(|rows| {
+                                rows.iter().rev().find(|m| {
+                                    m.parent_message_id.is_none() && m.deleted_at.is_none()
+                                })
+                            })
+                            .map(|m| {
+                                format!(
+                                    "{} · {}",
+                                    m.sender_display_name,
+                                    m.body.as_str().chars().take(96).collect::<String>()
+                                )
+                            }),
+                        events_enabled: state.events_enabled_channels.contains(&channel.id),
+                        hidden: state.hidden_channels.contains(&channel.id),
+                        is_personal: state
+                            .personal_spaces
+                            .get(&actor)
+                            .is_some_and(|(id, _)| id == &channel.id),
                         direct_activity: None,
                         id: channel.id.clone(),
                         slug: channel.slug.clone(),
@@ -2330,6 +2876,48 @@ impl ChatRepository for InMemoryChatRepository {
         })
     }
 
+    fn mark_all_read<'a>(
+        &'a self,
+        actor: UserId,
+        through: std::collections::BTreeMap<uuid::Uuid, i64>,
+    ) -> RepositoryFuture<'a, ()> {
+        Box::pin(async move {
+            let mut state = self.lock_state()?;
+            for (id, limit) in through {
+                let channel = ChannelId::from_uuid(id);
+                let membership = (channel.clone(), actor.clone());
+                if !state.memberships.contains_key(&membership) {
+                    continue;
+                }
+                let mut latest = ChannelSequence::new(0);
+                let mut threads = HashMap::new();
+                for message in state.messages.get(&channel).into_iter().flatten() {
+                    if u64::from(message.sequence) > limit.max(0) as u64 {
+                        continue;
+                    }
+                    latest = latest.max(message.sequence);
+                    if let Some(root) = message.parent_message_id {
+                        threads
+                            .entry(root)
+                            .and_modify(|s: &mut ChannelSequence| *s = (*s).max(message.sequence))
+                            .or_insert(message.sequence);
+                    }
+                }
+                if let Some(member) = state.memberships.get_mut(&membership) {
+                    member.last_read_sequence = latest.max(member.last_read_sequence);
+                }
+                for (root, sequence) in threads {
+                    let marker = state
+                        .thread_read_markers
+                        .entry((root, actor.clone()))
+                        .or_insert(sequence);
+                    *marker = (*marker).max(sequence);
+                }
+            }
+            Ok(())
+        })
+    }
+
     fn mark_thread_read<'a>(
         &'a self,
         actor: UserId,
@@ -2555,10 +3143,14 @@ struct RepositoryState {
     channels: HashMap<ChannelId, Channel>,
     channels_by_slug: HashMap<super::ChannelSlug, ChannelId>,
     channel_descriptions: HashMap<ChannelId, String>,
+    personal_spaces: HashMap<UserId, (ChannelId, PersonalNote)>,
+    personal_saved_links: HashMap<(UserId, MessageId), MessageId>,
     direct_conversations: HashMap<(UserId, UserId), ChannelId>,
     direct_group_conversations: HashMap<ChannelId, ChannelId>,
     direct_expansions: HashMap<(ChannelId, UserId), ChannelId>,
     memberships: HashMap<(ChannelId, UserId), Membership>,
+    hidden_channels: HashSet<ChannelId>,
+    events_enabled_channels: HashSet<ChannelId>,
     messages: HashMap<ChannelId, Vec<ChatMessage>>,
     next_sequences: HashMap<ChannelId, ChannelSequence>,
     users: HashMap<UserId, User>,
@@ -2595,6 +3187,71 @@ struct StoredEnrollmentInvitation {
 
 #[cfg(test)]
 impl RepositoryState {
+    fn latest_incoming_root_sequence(
+        &self,
+        channel: &ChannelId,
+        actor: &UserId,
+    ) -> ChannelSequence {
+        self.messages
+            .get(channel)
+            .and_then(|messages| {
+                messages.iter().rev().find(|msg| {
+                    msg.parent_message_id.is_none()
+                        && msg.deleted_at.is_none()
+                        && &msg.sender_id != actor
+                })
+            })
+            .map_or(ChannelSequence::new(0), |msg| msg.sequence)
+    }
+
+    fn has_unread_thread_replies(&self, channel: &ChannelId, actor: &UserId) -> bool {
+        self.messages
+            .get(channel)
+            .into_iter()
+            .flatten()
+            .any(|message| {
+                message.deleted_at.is_none()
+                    && &message.sender_id != actor
+                    && message.parent_message_id.is_some_and(|root| {
+                        let read = self
+                            .thread_read_markers
+                            .get(&(root, actor.clone()))
+                            .copied()
+                            .unwrap_or(ChannelSequence::new(0));
+                        message.sequence > read
+                    })
+            })
+    }
+
+    fn open_personal_space(&mut self, owner: UserId) -> Result<Channel, RepositoryError> {
+        if !self
+            .users
+            .get(&owner)
+            .is_some_and(|user| user.kind == super::PrincipalKind::Human)
+        {
+            return Err(RepositoryError::PermissionDenied);
+        }
+        if let Some((channel_id, _)) = self.personal_spaces.get(&owner) {
+            return self.channels.get(channel_id).cloned().ok_or(NotFound);
+        }
+        let channel = personal_channel(owner.clone());
+        self.channels.insert(channel.id.clone(), channel.clone());
+        self.channels_by_slug
+            .insert(channel.slug.clone(), channel.id.clone());
+        self.memberships.insert(
+            (channel.id.clone(), owner.clone()),
+            Membership {
+                channel_id: channel.id.clone(),
+                user_id: owner.clone(),
+                role: MembershipRole::Member,
+                last_read_sequence: ChannelSequence::default(),
+            },
+        );
+        self.personal_spaces
+            .insert(owner, (channel.id.clone(), PersonalNote::default()));
+        Ok(channel)
+    }
+
     fn resolve_channel_ref(&self, channel: &ChannelRef) -> Result<ChannelId, RepositoryError> {
         match channel {
             ChannelRef::Id(channel_id) if self.channels.contains_key(channel_id) => {

@@ -1,6 +1,7 @@
 use std::{
+    collections::HashSet,
     fmt,
-    sync::{Arc, RwLock},
+    sync::{Arc, OnceLock, RwLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -8,8 +9,8 @@ use std::{
 use std::sync::Mutex;
 
 use aes_gcm::{
-    Aes256Gcm, Nonce,
-    aead::{Aead, AeadCore, KeyInit, OsRng},
+    Aes256Gcm,
+    aead::{Aead, KeyInit},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use openidconnect::{
@@ -672,6 +673,7 @@ impl OidcService {
                 refresh_token,
             )
         };
+        check_account(&issuer, &subject)?;
         // A provider may legitimately omit a refresh token even when
         // `offline_access` was requested. The sealed session remains valid
         // until its bounded expiry, so this is not an authentication failure.
@@ -781,6 +783,7 @@ fn validate_session_claims(claims: &SessionClaims, issuer: &str) -> Result<(), A
     if claims.expires_at <= now_seconds() || claims.issuer != issuer {
         return Err(AuthError::Unauthorized);
     }
+    check_account(&claims.issuer, &claims.subject)?;
     Ok(())
 }
 
@@ -812,10 +815,12 @@ impl CookieCodec {
 
     fn seal<T: Serialize>(&self, value: &T) -> Result<String, AuthError> {
         let plaintext = serde_json::to_vec(value).map_err(AuthError::external)?;
-        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+        let mut nonce = [0u8; 12];
+        getrandom::fill(&mut nonce)
+            .map_err(|_| AuthError::External("session randomness unavailable".to_owned()))?;
         let encrypted = self
             .primary
-            .encrypt(&nonce, plaintext.as_ref())
+            .encrypt(&nonce.into(), plaintext.as_ref())
             .map_err(|_| AuthError::External("session encryption failed".to_owned()))?;
         let mut output = nonce.to_vec();
         output.extend_from_slice(&encrypted);
@@ -830,9 +835,10 @@ impl CookieCodec {
             return Err(AuthError::Unauthorized);
         }
         let (nonce, encrypted) = data.split_at(12);
+        let nonce: [u8; 12] = nonce.try_into().map_err(|_| AuthError::Unauthorized)?;
         self.readers
             .iter()
-            .find_map(|cipher| cipher.decrypt(Nonce::from_slice(nonce), encrypted).ok())
+            .find_map(|cipher| cipher.decrypt(&nonce.into(), encrypted).ok())
             .and_then(|plaintext| serde_json::from_slice(&plaintext).ok())
             .ok_or(AuthError::Unauthorized)
     }
@@ -848,6 +854,31 @@ fn decode_cookie_key(encoded_key: &str) -> Result<Aes256Gcm, AuthError> {
     Aes256Gcm::new_from_slice(&key).map_err(|_| AuthError::InvalidSessionKey)
 }
 
+// Read the operator list once per process. A rollout deliberately drains already-open
+// transports and applies the same list to both production and canary.
+pub(crate) fn blocked_accounts() -> Result<&'static HashSet<uuid::Uuid>, AuthError> {
+    static BLOCKED: OnceLock<Result<HashSet<uuid::Uuid>, ()>> = OnceLock::new();
+    BLOCKED
+        .get_or_init(|| match std::env::var("SPROYT_BLOCKED_ACCOUNT_IDS") {
+            Ok(value) if !value.trim().is_empty() => value
+                .split(',')
+                .map(|id| uuid::Uuid::parse_str(id.trim()).map_err(|_| ()))
+                .collect(),
+            Ok(_) | Err(std::env::VarError::NotPresent) => Ok(HashSet::new()),
+            Err(_) => Err(()),
+        })
+        .as_ref()
+        .map_err(|_| AuthError::Unsupported("invalid blocked-account configuration".into()))
+}
+
+fn check_account(issuer: &str, subject: &str) -> Result<UserId, AuthError> {
+    let id = UserId::from_oidc(issuer, subject);
+    if blocked_accounts()?.contains(id.as_uuid()) {
+        return Err(AuthError::Unauthorized);
+    }
+    Ok(id)
+}
+
 fn principal(
     issuer: &str,
     subject: &str,
@@ -857,7 +888,7 @@ fn principal(
 ) -> Result<AuthenticatedPrincipal, AuthError> {
     Ok(AuthenticatedPrincipal {
         user: User {
-            id: UserId::from_oidc(issuer, subject),
+            id: check_account(issuer, subject)?,
             kind: PrincipalKind::Human,
             display_name: DisplayName::new(display_name)?,
             handle: preferred_username.map(Handle::from_external),
@@ -949,6 +980,7 @@ impl From<TextValidationError> for AuthError {
 mod tests {
     mod native_media_upload_tests;
     mod native_notification_preferences_tests;
+    mod session_crypto_tests;
 
     use super::*;
     use axum::{
@@ -958,6 +990,7 @@ mod tests {
         response::IntoResponse,
         routing::{get, post},
     };
+    use rsa::sha2::{Digest, Sha256};
     use rsa::{
         RsaPrivateKey, RsaPublicKey,
         pkcs1v15::SigningKey,
@@ -965,7 +998,6 @@ mod tests {
         signature::{SignatureEncoding, Signer},
         traits::PublicKeyParts,
     };
-    use sha2::{Digest, Sha256};
     use std::sync::atomic::{AtomicBool, Ordering};
 
     #[derive(Clone)]

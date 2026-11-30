@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
 test("incoming reactions refresh the open channel without navigation", async ({ page }) => {
@@ -143,4 +144,74 @@ test("React reaction failure leaves server badges intact and can be retried", as
   await preview.getByRole("dialog", { name: "Reager på meldinga" }).getByRole("button", { name: "Tommel opp, ja, bra" }).click();
   await expect(message.getByRole("button", { name: "👍: 1 reaksjonar" })).toHaveAttribute("aria-pressed", "true");
   await expect(message).not.toContainText("Reaksjonen vart avvist i prøva");
+});
+
+test("Kretsrom shows saved choices first and keeps counts beside the message actions", async ({ page }) => {
+  const bundle = await readFile(new URL("../dist/app.js", import.meta.url));
+  await page.route(/\/assets\/app\/[^/]+\/app.js$/, route => route.fulfill({ contentType: "text/javascript", body: bundle }));
+  await page.addInitScript(() => localStorage.setItem("sproyt.design.kretsrom.v1", "on"));
+  await page.route("**/api/v1/me/emojis*", route => route.fulfill({ json: ["🛶", "🍻"] }));
+  await page.goto(`/?participant=kretsrom-reactions-${Date.now()}&ui=react`);
+  const pane = page.locator(".kr-shell .sp-channel-pane");
+  const composer = pane.getByRole("textbox", { name: "Skriv melding" });
+  const body = `Reaksjonar i Kretsrom ${Date.now()}`;
+  await pane.locator('input[type="file"]').setInputFiles({
+    name: "test.png", mimeType: "image/png",
+    buffer: Buffer.from(await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]!), "base64"),
+  });
+  await expect(pane.getByRole("region", { name: "Valde vedlegg" })).toContainText("klar til å sendast");
+  await composer.fill(body);
+  await composer.press("Control+Enter");
+  const message = pane.locator("[data-message-id]").filter({ hasText: body });
+  const add = message.getByRole("button", { name: "Legg til reaksjon", exact: true });
+  const trigger = message.getByRole("button", { name: "Vis meldingshandlingar" });
+  const mobileMenu = await trigger.isVisible();
+  if (mobileMenu) {
+    await expect(add).toBeHidden();
+    await message.locator(".sp-media-open").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await trigger.click();
+    await expect(message.getByRole("button", {name:"Fleire meldingsval"})).toBeVisible();
+  }
+  await add.click();
+  const picker = page.getByRole("dialog", { name: "Reager på meldinga" });
+  if (mobileMenu) await expect(message.locator(".kr-inline-picker-host dialog")).toBeVisible();
+  const choices = picker.locator(":scope > .sp-emoji-grid button");
+  await expect(choices).toHaveCount(6);
+  await expect(choices.first()).toHaveText("🛶");
+  await expect(choices.nth(1)).toHaveText("🍻");
+  await picker.getByRole("button", { name: "Skål" }).click();
+  const badge = message.getByRole("button", { name: "🍻: 1 reaksjonar" });
+  await expect(badge).toHaveAttribute("aria-pressed", "true");
+  const caption = message.locator("figcaption");
+  const touch = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+  expect((await caption.boundingBox())!.height).toBeLessThanOrEqual(touch ? 32 : 24);
+  expect((await badge.locator(".sp-reaction-count").boundingBox())!.height).toBe(20);
+  const [chip, action, reply] = await Promise.all([badge.boundingBox(), add.boundingBox(), message.getByRole("button", { name: "Svar i tråd", exact: true }).boundingBox()]);
+  if (mobileMenu) expect(action!.y).toBeGreaterThanOrEqual(chip!.y + chip!.height);
+  else for (const box of [action!, reply!]) expect(Math.abs(chip!.y + chip!.height / 2 - box.y - box.height / 2)).toBeLessThan(5);
+  await add.click();
+  await picker.getByRole("button", { name: "Fleire", exact: true }).click();
+  await expect(picker.getByRole("button", { name: "Fest reaksjonar" })).toBeVisible();
+  await expect(picker.getByRole("searchbox")).toBeVisible();
+  await picker.getByRole("button", { name: "Lukk reaksjonsveljaren" }).click();
+  await expect(add).toBeFocused();
+  if (mobileMenu) {
+    await trigger.click();
+    await expect(add).toBeHidden();
+    await expect(badge).toBeVisible();
+    const photo = message.locator(".sp-media-open");
+    await photo.evaluate(el => el.dispatchEvent(new PointerEvent("pointerdown", {bubbles:true, pointerType:"touch", isPrimary:true, pointerId:7})));
+    await expect(message.locator(".kr-inline-picker-host dialog")).toBeVisible();
+    await photo.evaluate(el => el.dispatchEvent(new PointerEvent("pointerup", {bubbles:true, pointerType:"touch", isPrimary:true, pointerId:7})));
+    await photo.dispatchEvent("click");
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await picker.getByRole("button", {name:"Lukk reaksjonsveljaren"}).click();
+    await message.getByRole("button", {name:"Fleire meldingsval"}).click();
+    await expect(page.getByRole("dialog", {name:"Meldingsval"})).toBeVisible();
+    await page.keyboard.press("Escape");
+    await message.getByRole("button", {name:"Svar i tråd", exact:true}).click();
+    await expect(page.locator(".sp-thread-pane textarea").first()).toBeVisible();
+  }
 });

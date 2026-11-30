@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     agent::{AgentScope, CreateAgent, GrantAgent},
-    domain::{ChannelId, MessageBody, RepositoryError, UserId},
+    domain::{ChannelId, MessageBody, RepositoryError},
     integration::{AlertState, DeliveryResult, GRAFANA_PROVIDER, IncomingAlert, IncomingReport},
     operations::IntegrationOutcome,
     server::AppState,
@@ -128,37 +128,6 @@ pub(crate) async fn create_grafana_integration(
         HeaderValue::from_static("no-store"),
     );
     response
-}
-
-pub(crate) async fn rotate_integration_credential(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Query(query): Query<WsQuery>,
-    headers: HeaderMap,
-) -> axum::response::Response {
-    let principal = match authenticate_http(&state, query, &headers).await {
-        Ok(value) => value,
-        Err(error) => return auth_error_response(error),
-    };
-    let agent_id = match UserId::new(id) {
-        Ok(value) => value,
-        Err(error) => return (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
-    };
-    match state
-        .agents
-        .rotate_credential(principal.user.id, agent_id)
-        .await
-    {
-        Ok(created) => {
-            let mut response = Json(created).into_response();
-            response.headers_mut().insert(
-                axum::http::header::CACHE_CONTROL,
-                HeaderValue::from_static("no-store"),
-            );
-            response
-        }
-        Err(error) => repository_response(error),
-    }
 }
 
 pub(crate) async fn receive_grafana_alerts(
@@ -349,9 +318,9 @@ async fn authenticate_integration(
             );
             Err(response)
         }
-        Err(RepositoryError::Storage(_) | RepositoryError::Quota) => {
-            Err((StatusCode::SERVICE_UNAVAILABLE, "mellombels utilgjengeleg").into_response())
-        }
+        Err(
+            RepositoryError::Storage(_) | RepositoryError::Quota | RepositoryError::EventsDisabled,
+        ) => Err((StatusCode::SERVICE_UNAVAILABLE, "mellombels utilgjengeleg").into_response()),
         Err(RepositoryError::NotFound) => {
             Err((StatusCode::UNAUTHORIZED, "ugyldig nøkkel").into_response())
         }
@@ -370,6 +339,9 @@ fn integration_repository_response(error: RepositoryError) -> axum::response::Re
             (StatusCode::SERVICE_UNAVAILABLE, "mellombels utilgjengeleg").into_response()
         }
         RepositoryError::Conflict => (StatusCode::CONFLICT, "konflikt").into_response(),
+        RepositoryError::EventsDisabled => {
+            (StatusCode::CONFLICT, error.public_message()).into_response()
+        }
         RepositoryError::NotFound => {
             (StatusCode::NOT_FOUND, "ressursen finst ikkje").into_response()
         }

@@ -15,6 +15,7 @@ use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 
 use crate::{
+    account_data::AccountDataService,
     agent::AgentService,
     auth::AuthService,
     chat::ChatEngine,
@@ -27,13 +28,15 @@ use crate::{
     process::{HeartGateway, ProcessService, SharedProcessGateway},
     web::account::{
         add_favorite_circle, add_saved_emoji, check_push_subscription,
-        disable_channel_notifications, enable_channel_notifications, export_my_data,
-        favorite_circles, notification_settings, record_client_event, remove_favorite_circle,
-        remove_saved_emoji, remove_saved_status, save_notification_preferences, saved_emojis,
-        saved_statuses, subscribe_push, unsubscribe_push,
+        disable_channel_notifications, enable_channel_notifications, favorite_circles,
+        notification_settings, record_client_event, remove_favorite_circle, remove_saved_emoji,
+        remove_saved_status, save_notification_preferences, saved_emojis, saved_statuses,
+        subscribe_push, unsubscribe_push,
     },
+    web::account_export::export_my_data,
     web::agents::{
-        approve_agent_message, create_agent, grant_agent, revoke_agent, revoke_agent_grant,
+        approve_agent_message, create_agent, grant_agent, list_owned_agents, revoke_agent,
+        revoke_agent_grant, rotate_agent_credential,
     },
     web::assets::{
         app_bundle, client_core_wasm, client_store, client_store_legacy, dice_sprite, offline_page,
@@ -44,10 +47,7 @@ use crate::{
     },
     web::browser::index,
     web::enrollment::{create_enrollment_invitation, create_global_enrollment_invitation},
-    web::integrations::{
-        create_grafana_integration, receive_grafana_alerts, receive_report,
-        rotate_integration_credential,
-    },
+    web::integrations::{create_grafana_integration, receive_grafana_alerts, receive_report},
     web::mcp::mcp_handler,
     web::media::{download_media, download_media_attachment, download_media_preview, upload_media},
     web::processes::{
@@ -62,10 +62,12 @@ use crate::{
 
 #[derive(Clone)]
 pub(super) struct AppState {
+    pub(super) topics: Option<crate::topics::TopicStore>,
     pub(super) native_sessions: Option<crate::native_sessions::NativeSessions>,
     pub(super) media_store: Option<crate::media_store::MediaStore>,
     pub(super) auth: AuthService,
     pub(super) chat: ChatEngine,
+    pub(super) account_data: AccountDataService,
     pub(super) operations: OperationalState,
     pub(super) processes: ProcessService,
     pub(super) agents: AgentService,
@@ -117,11 +119,13 @@ pub(super) async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>
         return Ok(());
     }
     let config = AppConfig::from_env()?;
+    crate::auth::blocked_accounts()?;
     init_tracing(config.log_format())?;
     let address = config.bind_address();
     let operations = OperationalState::default();
     let postgres_pool =
         db::connect_postgres_pool(config.database(), config.db_max_connections()).await?;
+    operations.observe_postgres_pool(postgres_pool.as_ref());
     let repositories = db::connect_repositories(config.database(), postgres_pool.as_ref()).await?;
     let notifications =
         NotificationService::connect(config.database(), postgres_pool.as_ref()).await?;
@@ -144,6 +148,9 @@ pub(super) async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>
         service.start_worker(operations.subscribe_shutdown());
     }
     let chat = ChatEngine::start(repositories.chat);
+    let topics =
+        crate::topics::TopicStore::connect(config.database(), postgres_pool.as_ref()).await?;
+    crate::topics::spawn(topics.clone(), operations.subscribe_shutdown());
     let chat_agents =
         crate::chatbot::CircleChatAgents::from_env(config.database(), postgres_pool.as_ref())
             .await?;
@@ -157,6 +164,11 @@ pub(super) async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>
     let work_items =
         crate::work_items::WorkItems::from_env(config.database(), postgres_pool.as_ref()).await?;
     work_items.start_worker(chat.clone(), operations.subscribe_shutdown());
+    work_items.start_feedback_worker(
+        chat_agents.clone(),
+        chat.clone(),
+        operations.subscribe_shutdown(),
+    );
     let media_store =
         crate::media_store::MediaStore::from_env(config.database(), postgres_pool.as_ref()).await?;
     if let Some(store) = &media_store {
@@ -165,6 +177,7 @@ pub(super) async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>
     let native_sessions =
         crate::native_sessions::NativeSessions::from_env(&config, postgres_pool.as_ref()).await?;
     let state = AppState {
+        topics: Some(topics),
         native_sessions,
         media_store,
         process_pilot,
@@ -172,8 +185,9 @@ pub(super) async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>
         imagegen,
         auth,
         chat,
+        account_data: AccountDataService::new(repositories.profiles, repositories.account_exports),
         operations: operations.clone(),
-        processes: ProcessService::start(repositories.process, process_gateway_from_env()?),
+        processes: process_service_from_env(repositories.process)?,
         agents: AgentService::new(repositories.agent),
         chat_agents: Some(chat_agents),
         integrations: IntegrationService::new(repositories.integration),
@@ -203,6 +217,78 @@ pub(super) async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>
 pub(super) fn build_router(state: AppState, operations: OperationalState) -> Router {
     let request_id_header = HeaderName::from_static("x-request-id");
     Router::new()
+        .route(
+            "/api/v1/channels/{channel}/governance",
+            get(crate::web::channel_governance::get),
+        )
+        .route(
+            "/api/v1/channels/{channel}/events-enabled",
+            axum::routing::put(crate::web::channel_governance::set_events_enabled),
+        )
+        .route(
+            "/api/v1/channels/{channel}/hidden",
+            axum::routing::put(crate::web::channel_governance::set_hidden),
+        )
+        .route(
+            "/api/v1/channels/{channel}/members/{user}/role",
+            axum::routing::put(crate::web::channel_governance::set_role),
+        )
+        .route(
+            "/api/v1/channels/{channel}/events",
+            get(crate::web::events::list).post(crate::web::events::create),
+        )
+        .route(
+            "/api/v1/channels/{channel}/events/references",
+            post(crate::web::events::references),
+        )
+        .route(
+            "/api/v1/channels/{channel}/events/{event}",
+            get(crate::web::events::detail).put(crate::web::events::update),
+        )
+        .route(
+            "/api/v1/channels/{channel}/events/{event}/cancel",
+            post(crate::web::events::cancel),
+        )
+        .route(
+            "/api/v1/channels/{channel}/events/{event}/acknowledge",
+            post(crate::web::events::acknowledge),
+        )
+        .route(
+            "/api/v1/channels/{channel}/events/{event}/rsvp",
+            axum::routing::put(crate::web::events::rsvp),
+        )
+        .route(
+            "/api/v1/channels/{channel}/events/{event}/responses",
+            get(crate::web::events::responses),
+        )
+        .route(
+            "/api/v1/channels/{channel}/events/{event}/images",
+            get(crate::web::events::images).post(crate::web::events::add_image),
+        )
+        .route(
+            "/api/v1/channels/{channel}/events/{event}/images/{media}",
+            axum::routing::delete(crate::web::events::remove_image),
+        )
+        .route(
+            "/api/v1/channels/{channel}/events/{event}/cover",
+            axum::routing::put(crate::web::events::cover),
+        )
+        .route(
+            "/api/v1/channels/{channel}/events/{event}/messages",
+            get(crate::web::events::messages),
+        )
+        .route(
+            "/api/v1/channels/{channel_id}/topics",
+            get(crate::web::topics::list).put(crate::web::topics::set_enabled),
+        )
+        .route(
+            "/api/v1/channels/{channel_id}/topics/matches",
+            get(crate::web::topics::matches),
+        )
+        .route(
+            "/api/v1/channels/{channel_id}/topics/context",
+            get(crate::web::topic_context::topic_context),
+        )
         .merge(crate::web::native::routes())
         .route("/api/v1/native/ws", get(crate::web::native_chat::socket))
         .route(
@@ -256,7 +342,54 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
                 .post(add_saved_emoji)
                 .delete(remove_saved_emoji),
         )
+        .route(
+            "/api/v1/me/mark-all-read",
+            post(crate::web::account::mark_all_read),
+        )
         .route("/api/v1/me/favorite-circles", get(favorite_circles))
+        .route(
+            "/api/v1/me/personal-space",
+            post(crate::web::personal_space::open),
+        )
+        .route(
+            "/api/v1/me/personal-space/note",
+            get(crate::web::personal_space::note)
+                .put(crate::web::personal_space::save_note)
+                .layer(DefaultBodyLimit::max(512 * 1024)),
+        )
+        .route(
+            "/api/v1/me/personal-space/saved-links/{message_id}",
+            post(crate::web::personal_space::save_link),
+        )
+        .route(
+            "/api/v1/me/personal-space/sources/{channel_id}/{message_id}/{sequence}",
+            get(crate::web::personal_space::source_message),
+        )
+        .route(
+            "/api/v1/people/{person}/avatar",
+            get(crate::web::avatars::published),
+        )
+        .route("/api/v1/me/avatar", get(crate::web::avatars::current))
+        .route(
+            "/api/v1/me/avatar/generate/{style}/{request}",
+            post(crate::web::avatars::generate).layer(DefaultBodyLimit::max(8 * 1024 * 1024)),
+        )
+        .route(
+            "/api/v1/me/avatar/{id}/preview",
+            get(crate::web::avatars::preview),
+        )
+        .route(
+            "/api/v1/me/avatar/{id}/retry",
+            post(crate::web::avatars::retry),
+        )
+        .route(
+            "/api/v1/me/avatar/{id}/review",
+            post(crate::web::avatars::review),
+        )
+        .route(
+            "/api/v1/people/{person}/card",
+            get(crate::web::account::person_card),
+        )
         .route(
             "/api/v1/me/favorite-circles/{circle_id}",
             axum::routing::put(add_favorite_circle).delete(remove_favorite_circle),
@@ -281,6 +414,10 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
         .route(
             "/api/v1/channels/{id}/notifications",
             axum::routing::put(enable_channel_notifications).delete(disable_channel_notifications),
+        )
+        .route(
+            "/api/v1/channels/{id}/channel-references",
+            post(crate::web::channel_references::resolve).layer(DefaultBodyLimit::max(8192)),
         )
         .route(
             "/api/v1/channels/{id}/thread-root-previews",
@@ -381,6 +518,31 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
             get(crate::web::work_items::task),
         )
         .route(
+            "/api/v1/integrations/github/feedback",
+            post(crate::web::feedback::github_event)
+                .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
+            "/api/v1/channels/{id}/messages/{message_id}/feedback-issue",
+            get(crate::web::feedback::get),
+        )
+        .route(
+            "/api/v1/channels/{id}/messages/{message_id}/feedback-issue/intake",
+            get(crate::web::feedback::intake),
+        )
+        .route(
+            "/api/v1/channels/{id}/messages/{message_id}/feedback-issue/intake/clarification",
+            post(crate::web::feedback::clarify),
+        )
+        .route(
+            "/api/v1/channels/{id}/messages/{message_id}/feedback-issue/activation",
+            get(crate::web::feedback::activation).post(crate::web::feedback::activation),
+        )
+        .route(
+            "/api/v1/channels/{id}/messages/{message_id}/feedback-issue/review",
+            post(crate::web::feedback::review),
+        )
+        .route(
             "/api/v1/channels/{id}/work-items/source/{message_id}",
             get(crate::web::work_items::source_items),
         )
@@ -429,6 +591,22 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
             "/api/v1/process-pilot/tasks/{id}/complete",
             post(crate::web::process_pilot::complete),
         )
+        .route(
+            "/api/v1/circles/{id}/processes",
+            get(crate::web::processes::circle_processes),
+        )
+        .route(
+            "/api/v1/me/process-tasks",
+            get(crate::web::task_queue::list),
+        )
+        .route(
+            "/api/v1/channels/{id}/processes",
+            get(crate::web::processes::channel_processes),
+        )
+        .route(
+            "/api/v1/channels/{id}/processes/{process_id}",
+            get(crate::web::processes::channel_process_detail),
+        )
         .route("/api/v1/processes/{id}", get(get_process))
         .route("/api/v1/processes/{id}/inspect", post(inspect_process))
         .route("/api/v1/processes/{id}/messages", post(correlate_process))
@@ -436,7 +614,7 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
             "/api/v1/circles/{id}/features/heart-event-planning",
             post(set_heart_feature),
         )
-        .route("/api/v1/agents", post(create_agent))
+        .route("/api/v1/agents", get(list_owned_agents).post(create_agent))
         .route(
             "/api/v1/channels/{id}/chat-agents",
             get(crate::web::chatbot::list_channel),
@@ -494,6 +672,7 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
             get(crate::web::chatbot::handoff_get).put(crate::web::chatbot::handoff_put),
         )
         .route("/api/v1/agents/{id}/grants", post(grant_agent))
+        .route("/api/v1/agents/{id}/rotate", post(rotate_agent_credential))
         .route("/api/v1/agents/{id}/revoke", post(revoke_agent))
         .route(
             "/api/v1/channels/{id}/integrations/grafana",
@@ -501,7 +680,7 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
         )
         .route(
             "/api/v1/integrations/{id}/rotate",
-            post(rotate_integration_credential),
+            post(rotate_agent_credential),
         )
         .route(
             "/api/v1/integrations/grafana/alerts",
@@ -615,20 +794,20 @@ mod request_trace_tests {
     }
 }
 
-fn process_gateway_from_env() -> Result<Option<SharedProcessGateway>, crate::process::ProcessError>
-{
-    if !process_outbox_enabled(
+fn process_service_from_env(
+    repository: crate::process::SharedProcessRepository,
+) -> Result<ProcessService, crate::process::ProcessError> {
+    let Ok(url) = std::env::var("SPROYT_HEART_URL") else {
+        return Ok(ProcessService::start(repository, None));
+    };
+    let gateway = HeartGateway::new(url, Duration::from_secs(5), 2)?;
+    let worker = process_outbox_enabled(
         std::env::var("SPROYT_PROCESS_OUTBOX_ENABLED")
             .ok()
             .as_deref(),
-    ) {
-        return Ok(None);
-    }
-    let Some(url) = std::env::var("SPROYT_HEART_URL").ok() else {
-        return Ok(None);
-    };
-    let gateway = HeartGateway::new(url, Duration::from_secs(5), 2)?;
-    Ok(Some(std::sync::Arc::new(gateway)))
+    )
+    .then(|| std::sync::Arc::new(gateway.clone()) as SharedProcessGateway);
+    ProcessService::start(repository, worker).with_overview_gateway(&gateway)
 }
 
 fn process_outbox_enabled(value: Option<&str>) -> bool {

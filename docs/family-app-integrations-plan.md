@@ -174,3 +174,19 @@ Migrering 0071 bruker ein fast verdi for eksisterande medlemskap og ein ny verdi
 
 Tilbakeføring deaktiverer nye kall, bevarer meldingar og køyrer ingen destruktiv
 databaserollback. Ingen produksjonsendring er del av denne planleggingsrunden.
+
+## Fullføring av grunnmodellen 30. november 2026
+
+PR #344 leverer framleis berre I1 og den føreslåtte kontrakten. Det finst ingen
+familieapp-ruter, oppstartskopling, bakgrunnsarbeidar eller aktiv Open Drinks-
+binding. Vanleg appoppstart og eksisterande repository-spørjingar krev difor
+ikkje migrering 0071. Ei Canary-oppdatering for native-klienten kan halde det
+noverande migrasjonsimaget og det delte skjemaet uendra. Aktivering av familie-
+flyten og køyring av den additive migreringa krev eit eige vurdert driftssteg.
+
+Den isolerte oppgraderingsprøva bruker alle migreringar gjennom 0084 utan 0071,
+med både den kanoniske og den historisk utrulla 0081-sjekksummen. Ho prøver dei
+eksisterande repository-kontraktane før familie-migreringa, atomisk rollback ved
+låsekonflikt, nytt forsøk, uendra historisk ledger og medlemskapstabellar utan
+omskriving, og vidare skriving i ei eksisterande samtale. Den gjeldande 0081-
+kompatibilitetsregelen blir bevart. Prøvene inneber inga live migrering.

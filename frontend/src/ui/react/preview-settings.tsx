@@ -1,11 +1,13 @@
 import { Button, Dialog, Status, TextField } from "@sproyt/ui/react";
+import { AvatarEditor, type AvatarActions } from "./avatar-editor";
 import { DestinationPage } from "./workspace-page";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { NotificationPreferences, NotificationSettings } from "../../api";
 import type { UserProfile } from "../../types";
 import type { SavedStatus } from "../../saved-statuses";
 
 export interface PreviewSettingsHost {
+  readonly avatars?: AvatarActions;
   profile(): UserProfile | undefined;
   profileFor?(userId: string): UserProfile | undefined;
   saveName(name: string): Promise<void>;
@@ -92,6 +94,7 @@ export function PreviewProfile({ host, focusStatus = false }: { host: PreviewSet
   }
   if (!profile) return <Status>Profilen blir lasta. Lukk og opne innstillingane igjen om det tek lang tid.</Status>;
   return <div style={{ display: "grid", gap: 16 }}>
+    {!focusStatus && host.avatars && <AvatarEditor key={profile.id} owner={profile.id} name={profile.display_name} actions={host.avatars} />}
     {profile.early_adopter && <p className="sp-profile-early-adopter" title="Du er blant dei første 50 på Sprøyt">
       <span aria-hidden="true">✨</span> Første 50 på Sprøyt
     </p>}
@@ -187,12 +190,31 @@ export function PreviewSettingsDialog({ kind, host, onClose, focusStatus = false
 }
 
 /** Other members' statuses are informational; only your own opens the editor. */
-export function MessageProfileStatus({ host, userId, own }: { host: PreviewSettingsHost; userId: string; own: boolean }) {
+export function MessageProfileStatus({ host, userId, own, compact = false }: { host: PreviewSettingsHost; userId: string; own: boolean; compact?: boolean }) {
   const profile = host.profileFor?.(userId);
   const status = [profile?.status_emoji.trim(), profile?.status_text.trim()].filter(Boolean).join(" ");
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const statusId = useId();
   if (!status && !open) return null;
+  if (compact) return <>
+    {status && <button ref={trigger} type="button" className="kr-status-trigger" popoverTarget={statusId}
+      aria-label={`Vis status: ${status}`} title={status}>
+      <span>{profile?.status_emoji.trim() || "💬"}</span>
+      <span className="kr-status-label">{profile?.status_text.trim()}</span>
+    </button>}
+    <div id={statusId} popover="auto" className="kr-status-detail" aria-label="Personleg status">
+      <p>{status}</p>
+      {own && <Button variant="quiet" onClick={event => {
+        event.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
+        setOpen(true);
+      }}>Endre status</Button>}
+      <button type="button" popoverTarget={statusId} popoverTargetAction="hide">Lukk</button>
+    </div>
+    {open && <PreviewSettingsDialog kind="profile" host={host} focusStatus onClose={() => {
+      setOpen(false); requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+    }} />}
+  </>;
   if (!own) return <span className="sp-message-profile-status" title={status}>{status}</span>;
   return <>
     {status && <button ref={trigger} type="button" className="sp-message-profile-status sp-message-status-edit"
