@@ -48,6 +48,44 @@ async function fixture(page: Page) {
   return { sent, submissions, polls: () => polls, holdPoll: (promise: Promise<void>) => { holdPoll = promise; }, sockets: () => sockets, fail: () => { failReview = true; }, hold: (promise: Promise<void>) => { holdReview = promise; } };
 }
 
+test("Kretsrom persists across reload and reopens the hidden private workshop from the composer", async ({ page }) => {
+  await fixture(page);
+  await page.goto("/?participant=kretsrom-workshop");
+  const app = page.locator("#sproyt-react-preview");
+  const button = (name: string) => app.getByRole("button", { name, exact: true });
+  const appearance = async () => {
+    await button("Innstillingar").click();
+    await button("Utsjånad og bruk").click();
+  };
+  await expect(app).toHaveAttribute("data-design", "editorial");
+  await appearance();
+  await app.getByLabel("Prøv Kretsrom").check();
+  await button("Tilbake til innstillingar").click();
+  await button("Lukk innstillingane").click();
+  await page.reload();
+  await expect(app).toHaveAttribute("data-design", "kretsrom");
+  await expect(app.locator(".kr-compose").first()).toHaveCSS("border-top-left-radius", "13px");
+  await expect(app.locator(".kr-mast")).toHaveCSS("border-bottom-width", "1px");
+  await expect(app.locator(".kr-shell")).toBeVisible();
+  await expect(app.locator(".sp-shell")).toHaveCount(0);
+  const tools = app.locator(".kr-compose").first();
+  await expect(tools.locator(":scope > :first-child")).toHaveAccessibleName("Skriveverktøy");
+  await expect(tools.locator(":scope > :last-child")).toHaveAttribute("type", "submit");
+  const input = app.getByRole("textbox", { name: "Skriv melding" });
+  await expect(input).toBeEnabled();
+  await input.fill('/imagegen "Bryggja"');
+  await input.press("Control+Enter");
+  const workshop = app.getByRole("region", { name: "Private biletmeldingar" });
+  await expect(workshop.getByRole("button", { name: "Godta" })).toBeEnabled();
+  await button("Skjul").click();
+  await button("Bilete klart").click();
+  await expect(app.locator(".kr-workshop-host").getByRole("region", { name: "Private biletmeldingar" })).toBeVisible();
+  await button("Skjul").click();
+  await appearance();
+  await app.getByLabel("Prøv Kretsrom").uncheck();
+  await expect(app).toHaveAttribute("data-design", "editorial");
+});
+
 test("private image review survives reload and attaches without publishing; details, safe sources, hide, retry and dismiss", async ({ page }) => {
   const state = await fixture(page);
   await page.goto("/?participant=react-image-review&ui=react");
@@ -217,3 +255,21 @@ for (const width of [320, 390, 1440]) for (const colorScheme of ["light", "dark"
     await expect(input).toHaveValue("Meldingsutkastet er bevart");
   });
 }
+
+test("a generated image is reviewed and attached in the personal chat log", async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto("/?participant=react-image-personal");
+  const app = page.locator("#sproyt-react-preview");
+  await app.getByRole("button", { name: "Området mitt", exact: true }).click();
+  await expect(app.getByRole("heading", { name: "Området mitt", exact: true })).toBeVisible();
+  const personalChannel = new URL(page.url()).searchParams.get("channel");
+  const input = app.getByRole("textbox", { name: "Skriv melding", exact: true });
+  await expect(input).toBeEnabled();
+  await input.fill('/imagegen literal "A private seascape"');
+  await app.getByRole("button", { name: /^Send/ }).click();
+  const inbox = app.getByRole("region", { name: "Private biletmeldingar" });
+  await inbox.getByRole("button", { name: "Godta", exact: true }).click();
+  await expect(app.getByRole("button", { name: "Fjern generated.png" })).toBeEnabled();
+  expect(state.submissions[0]?.channel_id).toBe(personalChannel);
+  expect(state.sent.filter(command => command.type === "send_message")).toEqual([]);
+});

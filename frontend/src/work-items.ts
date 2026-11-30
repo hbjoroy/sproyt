@@ -1,5 +1,6 @@
 import { HttpClient, HttpError } from "./api";
 import { isRecord } from "./types";
+import { decodeFeedbackActivation, decodeFeedbackIntake, decodeFeedbackIssue, feedbackIssuePath, type Clarification, type FeedbackIssue, type FeedbackPanel } from "./feedback-issue";
 
 export type WorkApplication = Readonly<{ id: string; key: string; name: string }>;
 export type WorkItemDraft = Readonly<{ source_body: string; title: string; suggested_by_model: boolean }>;
@@ -144,6 +145,68 @@ export class WorkItemApi {
       if (items.some(item => item.source_message_id !== messageId)) throw new Error("Svaret gjeld ei anna melding.");
       return items;
     });
+  }
+
+  async feedbackIssue(channelId: string, messageId: string, signal?: AbortSignal): Promise<FeedbackIssue | null> {
+    const owner = this.identity();
+    const issue = await this.http.json(feedbackIssuePath(channelId, messageId), value => value === null ? null : decodeFeedbackIssue(value),
+      { signal }, () => this.identity() === owner);
+    if (issue && ["review_submitted", "waiting_for_close", "resolved", "rejected"].includes(issue.stage)) {
+      this.clearAdmission(`sproyt-feedback-review:${owner}:${channelId}:${messageId}`);
+    }
+    return issue;
+  }
+
+  async feedbackPanel(channelId: string, messageId: string, signal?: AbortSignal): Promise<FeedbackPanel | null> {
+    const owner = this.identity();
+    const [issue, intake] = await Promise.all([
+      this.feedbackIssue(channelId, messageId, signal),
+      this.http.json(feedbackIssuePath(channelId, messageId) + "/intake", value => value === null ? null : decodeFeedbackIntake(value),
+        { signal, headers: { "x-sproyt-account": owner } }, () => this.identity() === owner),
+    ]);
+    return issue || intake ? { issue, intake } : null;
+  }
+
+  clarifyFeedback(channelId: string, messageId: string, body: Clarification) {
+    const owner = this.identity();
+    return this.http.json(feedbackIssuePath(channelId, messageId) + "/intake/clarification", decodeFeedbackIntake, {
+      method: "POST", headers: { "Content-Type": "application/json", "x-sproyt-account": owner },
+      body: JSON.stringify(body),
+    }, () => this.identity() === owner);
+  }
+
+  feedbackActivation(channelId: string, messageId: string, activate: boolean, signal?: AbortSignal) {
+    const owner = this.identity();
+    return this.http.json(feedbackIssuePath(channelId, messageId) + "/activation", decodeFeedbackActivation, {
+      signal, method: activate ? "POST" : "GET",
+      headers: { "x-sproyt-account": owner, ...(activate ? { "Content-Type": "application/json" } : {}) },
+      body: activate ? "{}" : undefined,
+    }, () => this.identity() === owner);
+  }
+
+  pendingFeedbackReview(channelId: string, messageId: string): string | null {
+    return this.pendingAdmission(`sproyt-feedback-review:${this.identity()}:${channelId}:${messageId}`)?.payload ?? null;
+  }
+
+  async reviewFeedback(channelId: string, messageId: string, issue: FeedbackIssue, assessment: string, taskId?: string): Promise<FeedbackIssue> {
+    const owner = this.identity();
+    const key = `sproyt-feedback-review:${owner}:${channelId}:${messageId}`;
+    const text = assessment.trim();
+    if (!text) throw new Error("Skriv ei vurdering først.");
+    const admission = this.admitCommand(key, text, issue.issue_number);
+    if (admission.revision !== issue.issue_number) throw new Error("Meldinga har fått ei anna GitHub-sak.");
+    try {
+      const result = await this.http.json(feedbackIssuePath(channelId, messageId) + "/review", decodeFeedbackIssue, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_id: admission.id, assessment: text, task_id: taskId })
+      }, () => this.identity() === owner);
+      if (result.issue_url !== issue.issue_url) throw new Error("Svaret gjeld ei anna GitHub-sak.");
+      this.clearAdmission(key);
+      return result;
+    } catch (cause) {
+      if (cause instanceof HttpError && [400, 403, 404, 409, 422].includes(cause.status)) this.clearAdmission(key);
+      throw cause;
+    }
   }
 
   pendingSupplement(item: SourceWorkItem): string | null {

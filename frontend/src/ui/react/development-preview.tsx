@@ -1,3 +1,5 @@
+import { existingDirectChannel } from "../../direct-conversation";
+import type { LoadPersonCard } from "../../person-card";
 import { Button, Dialog, Status, TextField } from "@sproyt/ui/react";
 import { createPortal } from "react-dom";
 import channelActionsCss from "../channel-actions-popover.css";
@@ -27,7 +29,8 @@ import { PreviewImageGeneration } from "./preview-imagegen";
 import type { ImageGenerationOwner } from "../../imagegen";
 import { PreviewInboxes, type PreviewInboxHost, type PreviewInboxState } from "./preview-inboxes";
 import { HeaderActions } from "./header-actions";
-import { MarkdownContent, markdownTextFromMessage } from "./markdown-content";
+import { MarkdownContent, markdownTextFromMessage, type MessageChannelReferences } from "./markdown-content";
+import { ChannelReferenceDiscovery, type ChannelReferenceApi } from "../../channel-references";
 import { processTaskId, type ProcessPilotApi } from "../../process-pilot";
 import { ProcessPilotChannelAction, ProcessTaskMessage } from "./process-pilot";
 import { NavigationScopeActions } from "./navigation-scope-actions";
@@ -36,6 +39,8 @@ import { GettingStarted } from "./getting-started";
 import type { CircleChatAgentApi } from "../../chat-agents";
 import type { WorkApplication, WorkItemApi } from "../../work-items";
 import { WorkItemRegistration } from "./work-item-registration";
+import { FeedbackIssueDialog, FeedbackIssueMenuAction, MessageFeedbackLink } from "./feedback-issue";
+import type { FeedbackPanel } from "../../feedback-issue";
 import { WorkItemTaskMessage } from "./work-item-task";
 import { WorkItemStatusMessage } from "./work-item-status";
 import { workItemStatusId, workItemTaskId } from "../../work-items";
@@ -57,8 +62,18 @@ import { AgentPlaceDiscovery } from "./agent-place-discovery";
 import { AgentPlaceCard } from "./agent-place-card";
 import type { AgentGeoapifyRollApi } from "../../agent-geoapify-roll";
 import { AgentGeoapifyCard } from "./agent-geoapify-card";
+import { personalMessageReference, type PersonalSpaceApi } from "../../personal-space";
+import { ChannelWork } from "./channel-work";
+import type { ChannelWorkApi } from "../../channel-work";
+import { PersonalSpaceShortcut, SavedMessagePreview } from "./personal-space";
+import { ChannelEventSpace, eventHref } from "./channel-events";
+import { ChannelEventBoundary } from "./event-references";
+import type { ChannelEventsApi } from "../../channel-events";
+import type { ChannelTopicsApi } from "../../channel-topics";
+import { ChannelTopics, ChannelTopicSetting } from "./channel-topics";
 
 const PLACE_LOOKUP_MARKER = "Opne stadssøket for ferske barforslag.";
+
 
 interface DevelopmentPreviewHost extends PreviewReactionHost, PreviewComposerHost, PreviewInboxHost {
   readonly retryThreadSummaries: () => void;
@@ -68,6 +83,7 @@ interface DevelopmentPreviewHost extends PreviewReactionHost, PreviewComposerHos
   readonly accountEpoch: () => number;
   readonly deviceInstall: typeof deviceInstall;
   readonly checkDevicePush: (owner: string, admitted: () => boolean) => Promise<DevicePushStatus>;
+  readonly markAllRead: (owner: string) => Promise<void>;
   readonly favorites: import("../../circle-favorites").CircleFavorites;
   readonly viewHistory: ViewHistory;
   readonly managementTarget: () => ManagementTarget | null;
@@ -81,6 +97,15 @@ interface DevelopmentPreviewHost extends PreviewReactionHost, PreviewComposerHos
   readonly workItems: WorkItemApi;
   readonly processPilotIdentity: () => string;
   readonly imageGeneration: ImageGenerationOwner;
+  readonly loadPersonCard: LoadPersonCard;
+  readonly personalSpace: PersonalSpaceApi;
+  readonly channelWork: ChannelWorkApi;
+  readonly channelEvents: ChannelEventsApi;
+  readonly uploadEventImage: (channelId: string, file: File, progress: (text: string) => void) => Promise<string>;
+  readonly channelTopics: ChannelTopicsApi;
+  readonly channelReferences: ChannelReferenceApi;
+  readonly joinReferencedChannel: (channelId: string, admitted: () => boolean) => Promise<void>;
+  readonly openPersonalSpace: (owner: string) => Promise<void>;
   readonly chatAgents: CircleChatAgentApi;
   readonly legacyContainer: HTMLElement;
   readonly runtime: ApplicationRuntime;
@@ -338,7 +363,7 @@ function ChannelActions({ snapshot, host, compact = false, inlineOpen, onInlineC
         api={host.processPilot} channelId={channel.id} onOpen={() => { dismiss(); setProcessOpen(true); }} />}
       {host.managementCapabilities().agent && ["owner", "moderator"].includes(channel.role) && <Button variant="quiet" onClick={() => {
         dismiss(); host.navigateView({ kind: "management", page: { kind: "advanced", feature: "agent", channelId: channel.id } });
-      }}>Mellombels tilgang for ekstern agent</Button>}
+      }}>Tilgang for eksterne agentar</Button>}
       {host.managementCapabilities().heart && <Button variant="quiet" onClick={() => {
         dismiss(); host.navigateView({ kind: "management", page: { kind: "advanced", feature: "heart", channelId: channel.id } });
       }}>Prosessoppsett</Button>}
@@ -349,7 +374,8 @@ function ChannelActions({ snapshot, host, compact = false, inlineOpen, onInlineC
     {dialogHost ? createPortal(dialogs, dialogHost) : dialogs}
   </>;
 }
-function PreviewMessageContent({ host, message, place }: { readonly host: DevelopmentPreviewHost; readonly message: ChatMessage;
+function PreviewMessageContent({ host, message, place, channelReferences }: { readonly host: DevelopmentPreviewHost; readonly message: ChatMessage;
+  readonly channelReferences?: MessageChannelReferences;
   readonly place?: { status: "pending" | "yes" | "no" | "error"; googleAvailable: boolean; geoapifyAvailable: boolean; owner: string; epoch: number; channelId: string; admitted: () => boolean; retry: () => void } }) {
   const workTask = workItemTaskId(message.body);
   if (workTask) return <WorkItemTaskMessage key={`${host.processPilotIdentity()}:${message.id}:${workTask}`} api={host.workItems} taskId={workTask} messageId={message.id} />;
@@ -358,7 +384,7 @@ function PreviewMessageContent({ host, message, place }: { readonly host: Develo
   const taskId = processTaskId(message.body);
   if (taskId) return <ProcessTaskMessage key={`${host.processPilotIdentity()}:${message.id}:${taskId}`} api={host.processPilot} taskId={taskId} messageId={message.id} />;
   return <div className="sp-message-content">
-    <MarkdownContent source={markdownTextFromMessage(message.body)} />
+    <MarkdownContent source={markdownTextFromMessage(message.body)} channelReferences={channelReferences} />
     {invitationTokensFromMessage(message.body).map((token, index) => <InvitationCard key={`${token}-${index}`} token={token} host={host.invitations} />)}
     {place?.status === "yes" && place.googleAvailable && <AgentPlaceCard key={`${place.epoch}:${place.owner}:${place.channelId}:${message.id}:${message.body}:${message.edited_at ?? ""}`}
       api={host.agentPlaceLookup} owner={place.owner} channelId={place.channelId} messageId={message.id} admitted={place.admitted} />}
@@ -437,14 +463,39 @@ function MessageActions({ host, message, threadAction, openThread, threadHasRepl
   const [apps, setApps] = useState<readonly WorkApplication[]>([]);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [savingLink, setSavingLink] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState("");
+  const owner = host.community.selfId();
+  const accountEpoch = host.accountEpoch();
   useEffect(() => {
     if (!linkCopied) return;
     const timer = window.setTimeout(() => setLinkCopied(false), 3000);
     return () => window.clearTimeout(timer);
   }, [linkCopied]);
+  useEffect(() => {
+    if (!saveFeedback) return;
+    const timer = window.setTimeout(() => setSaveFeedback(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [saveFeedback]);
+  async function saveLink() {
+    if (!owner || savingLink) return;
+    const admitted = () => host.community.selfId() === owner && host.accountEpoch() === accountEpoch;
+    setSavingLink(true);
+    setSaveFeedback("");
+    try {
+      const created = await host.personalSpace.saveLink(owner, message.id);
+      if (admitted()) setSaveFeedback(created ? "Lagra i Området mitt." : "Lenkja ligg allereie i Området mitt.");
+    } catch {
+      if (admitted()) setSaveFeedback("Lenkja kunne ikkje lagrast. Prøv igjen.");
+    } finally {
+      if (admitted()) setSavingLink(false);
+    }
+  }
   const messageLink = viewHref({ kind: "conversation", channelId: message.channel_id, messageId: message.id,
     sequence: message.sequence, ...(message.parent_message_id ? { threadId: message.parent_message_id } : {}) }, window.location.href);
   const [issueOpen, setIssueOpen] = useState(false);
+  const [feedback, setFeedback] = useState<{ panel: FeedbackPanel; context: string } | null>(null);
+  const feedbackContext = `${accountEpoch}/${owner}/${message.channel_id}/${message.id}`;
   const [hasExistingItems, setHasExistingItems] = useState(false);
   const availabilityAnchor = useRef<HTMLDivElement>(null);
   const hasMutations = host.canEditMessage(message) || host.canDeleteMessage(message);
@@ -480,23 +531,32 @@ function MessageActions({ host, message, threadAction, openThread, threadHasRepl
   const hasWorkItemAction = canHaveWorkItems && (apps.length > 0 || hasExistingItems);
   return <div ref={availabilityAnchor} className="sp-message-action-host">
     <PreviewReactionActions message={message} host={host} open={openReaction} primaryAction={threadAction}
-      overflowActions={close => <>
+      overflowActions={(close, menuOpen) => <>
         {openThread && <Button variant="quiet" onClick={() => { close(); openThread(); }}>{threadHasReplies ? "Svar i tråd" : "Start tråd"}</Button>}
         <Button variant="quiet" onClick={() => {
           close();
           void navigator.clipboard?.writeText(messageLink).then(() => setLinkCopied(true), () => setLinkOpen(true));
           if (!navigator.clipboard) setLinkOpen(true);
         }}>Kopier lenkje til meldinga</Button>
+        {owner && !message.deleted_at && <Button variant="quiet" disabled={savingLink} onClick={() => {
+          close(); void saveLink();
+        }}>Ta vare på</Button>}
         <PreviewMessageMutations message={message} host={host} />
+        {menuOpen && owner && <FeedbackIssueMenuAction key={feedbackContext}
+          api={host.workItems} channelId={message.channel_id} messageId={message.id}
+          onOpen={panel => { close(); setFeedback({ panel, context: feedbackContext }); }} />}
         {canHaveWorkItems
           && <WorkItemMenuAction host={host} message={message} hasApplications={apps.length > 0} hasExistingItems={hasExistingItems} onOpen={() => { close(); setIssueOpen(true); }} />}
       </>} />
     {linkCopied && <span className="sp-copy-link-notice" role="status">Lenkja er kopiert.</span>}
+    {saveFeedback && <span className="sp-copy-link-notice" role="status">{saveFeedback}</span>}
     {linkOpen && <Dialog open title="Lenkje til meldinga" onClose={() => setLinkOpen(false)}>
       <TextField label="Meldingslenkje" value={messageLink} readOnly onFocus={event => event.currentTarget.select()} />
       <p>Merk og kopier lenkja. Ho opnar denne meldinga for dei som har tilgang til samtalen.</p>
     </Dialog>}
     {issueOpen && <WorkItemRegistration api={host.workItems} message={message} open onClose={() => setIssueOpen(false)} />}
+    {feedback?.context === feedbackContext && <FeedbackIssueDialog api={host.workItems} messageId={message.id}
+      channelId={message.channel_id} initialPanel={feedback.panel} onClose={() => setFeedback(null)} />}
   </div>;
 }
 
@@ -507,6 +567,16 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
   installSproytStyles();
   const container = document.createElement("section");
   container.id = "sproyt-react-preview";
+  const designKey = "sproyt.design.kretsrom.v1";
+  let kretsrom = false;
+  try { kretsrom = localStorage.getItem(designKey) === "on"; } catch { /* Optional device preference. */ }
+  container.dataset.design = kretsrom ? "kretsrom" : "editorial";
+  function changeDesign(enabled: boolean) {
+    kretsrom = enabled;
+    container.dataset.design = enabled ? "kretsrom" : "editorial";
+    try { localStorage.setItem(designKey, enabled ? "on" : "off"); } catch { /* Keep the in-memory choice. */ }
+    update();
+  }
   container.setAttribute("aria-label", "Sprøyt");
   Object.assign(container.style, { position: "fixed", top: "var(--app-offset-top, 0px)", right: "0", bottom: "auto", left: "0",
     zIndex: "1000", height: "var(--app-height, 100dvh)",
@@ -524,13 +594,25 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
   let unsubscribe = () => {};
   let mounted: ReturnType<typeof mountConversationView> | undefined;
   let resumedThread = false;
+  let threadVisit = "";
+  let threadBoundary: number | undefined;
+  let threadBoundaryResolved = false;
   let renderedOwner = host.community.selfId();
   let renderedOwnerEpoch = 0;
   let renderedEntry = "";
+  let personalLatestRequest = 0;
+  let topicResetRequest = 0;
+  let secondaryPaneOpen = false;
+  let workspacePageOpen = false;
+  function setSecondaryPaneOpen(open: boolean) {
+    secondaryPaneOpen = open;
+    channelScroll.setPaused(open || workspacePageOpen);
+  }
   let memberFocus: { owner: string; channelId: string; historyEntryId: string } | null = null;
   let threadFocus: { owner: string | null; messageId: string; element: HTMLElement } | null = null;
-  const reactionPicker = createPreviewReactionPicker(host);
+  const reactionPicker = createPreviewReactionPicker(host, () => host.community.selfId());
   const placeDiscovery = new AgentPlaceDiscovery(host.agentPlaceLookup, () => update());
+  const channelReferenceDiscovery = new ChannelReferenceDiscovery(host.channelReferences, () => update());
   const restorePosition = (key: string) => host.appUpdate.resumePosition(host.processPilotIdentity(), key);
   const captureReadingPosition = () => host.viewHistory.capture(captureUpdatePosition());
   const channelScroll = createTimelineScrollController({ onNearStart: host.loadOlder, onVisibleMessages: host.acknowledgeVisible, restorePosition, onPositionChanged: captureReadingPosition });
@@ -543,6 +625,7 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
     window.removeEventListener("pagehide", captureReadingPosition);
     reactionPicker.close();
     placeDiscovery.dispose();
+    channelReferenceDiscovery.scope(null);
     channelScroll.dispose();
     threadScroll.dispose();
     unsubscribe();
@@ -577,13 +660,14 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       ? `${owner}:${historyState.entryId}` : undefined;
     const channelId = snapshot.activeChannel?.id ?? null;
     const accountEpoch = host.accountEpoch();
-    const placeAdmitted = () => !disposed && Boolean(owner && channelId) && host.community.selfId() === owner
+    const conversationAdmitted = () => !disposed && Boolean(owner && channelId) && host.community.selfId() === owner
       && host.accountEpoch() === accountEpoch && host.snapshot().activeChannel?.id === channelId
       && host.snapshot().channels.some(channel => channel.id === channelId)
       && !["management", "inbox", "directory"].includes(host.viewHistory.getSnapshot().target?.kind ?? "");
     const placeCandidates = [...snapshot.timeline.messages, ...(snapshot.thread?.root ? [snapshot.thread.root] : []), ...(snapshot.thread?.replies ?? [])]
       .filter(message => !message.deleted_at && message.body === PLACE_LOOKUP_MARKER).map(message => ({ id: message.id, revision: JSON.stringify([message.body, message.edited_at ?? null]) }));
-    channelScroll.setPaused(Boolean(pageKey));
+    workspacePageOpen = Boolean(pageKey);
+    channelScroll.setPaused(workspacePageOpen || secondaryPaneOpen);
     threadScroll.setPaused(Boolean(pageKey));
     if (!snapshot.activeChannel && !snapshot.channels.length && snapshot.directory.ready && historyState.target?.kind !== "conversation") view = "list";
     if (historyState.entryId !== renderedEntry) {
@@ -592,7 +676,31 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       else if (historyState.target?.kind === "conversation") view = "detail";
     }
     placeDiscovery.sync(!pageKey && view === "detail" ? owner : null, !pageKey && view === "detail" ? channelId : null,
-      accountEpoch, placeCandidates, placeAdmitted);
+      accountEpoch, placeCandidates, conversationAdmitted);
+    const source = snapshot.activeChannel;
+    const referenceScope = owner && source && !source.is_direct && !source.is_personal && !pageKey && view === "detail"
+      ? { owner, epoch: accountEpoch, channelId: source.id } : null;
+    const referenceAdmitted = () => conversationAdmitted() && host.viewHistory.getSnapshot().entryId === historyState.entryId;
+    channelReferenceDiscovery.scope(referenceScope);
+    const channelReferences: MessageChannelReferences | undefined = referenceScope && source ? {
+      scopeKey: JSON.stringify(referenceScope),
+      find: slug => channelReferenceDiscovery.find(referenceScope, slug),
+      collect: slugs => channelReferenceDiscovery.collect(source.id, slugs, conversationAdmitted),
+      href: channel => viewHref(channel.is_member ? { kind: "conversation", channelId: channel.id }
+        : { kind: "management", page: { kind: "community", destination: source.circle_id
+          ? { kind: "channels", circleId: source.circle_id } : { kind: "global-channels" } } }, window.location.href, true),
+      async open(channel) {
+        const current = await channelReferenceDiscovery.refresh(source.id, channel, referenceAdmitted);
+        if (current?.is_member && referenceAdmitted()) host.navigateView({ kind: "conversation", channelId: current.id });
+        return current;
+      },
+      async join(channel) {
+        const current = await channelReferenceDiscovery.refresh(source.id, channel, referenceAdmitted);
+        if (!current || !referenceAdmitted()) throw new Error("Kanallenkja er ikkje lenger tilgjengeleg.");
+        if (current.is_member) host.navigateView({ kind: "conversation", channelId: current.id });
+        else await host.joinReferencedChannel(current.id, referenceAdmitted);
+      }
+    } : undefined;
     if (!resumedThread && snapshot.selection.channelId && !snapshot.timeline.loading) {
       resumedThread = true;
       const rootId = host.appUpdate.resumeThread(host.processPilotIdentity(), snapshot.selection.channelId);
@@ -622,15 +730,38 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
     const threadMessageIds = snapshot.thread
       ? [snapshot.thread.root?.id, ...snapshot.thread.replies.filter(message => !message.deleted_at).map(message => message.id)].filter((id): id is string => Boolean(id))
       : [];
+    const visit = snapshot.thread && kretsrom ? JSON.stringify([owner, historyState.entryId, snapshot.thread.rootMessageId]) : "";
+    if (visit !== threadVisit) {
+      threadVisit = visit;
+      threadBoundary = undefined;
+      threadBoundaryResolved = false;
+    }
+    let firstUnreadId: string | undefined;
+    if (visit && snapshot.thread && !threadBoundaryResolved && snapshot.threadSummaryStatus.ready && !host.threadLoad().loading) {
+      const count = snapshot.thread.summary?.unread_count ?? 0;
+      const incoming = snapshot.thread.replies.filter(reply => !reply.deleted_at && reply.sender_id !== owner);
+      if (!count || incoming.length >= count) {
+        threadBoundaryResolved = true;
+        const first = count ? incoming[incoming.length - count] : undefined;
+        if (first) { threadBoundary = first.sequence - 1; firstUnreadId = first.id; }
+      }
+    }
     threadScroll.prepare({
       restorationId: `${owner}:${historyState.entryId}`,
       restoredPosition: historyState.positions.find(p => p.key === `thread:${snapshot.thread?.rootMessageId}`)?.position,
       key: snapshot.thread ? `thread:${snapshot.thread.rootMessageId}` : null,
       messageIds: threadMessageIds,
       loading: host.threadLoad().loading,
-      revealMessageId: scrollIntent.threadRevealMessageId
+      revealMessageId: scrollIntent.threadRevealMessageId ?? firstUnreadId
     });
-    const compactContext = snapshot.activeChannel?.is_direct ? snapshot.activeChannel.direct_user_id ? "Direkte" : "Gruppesamtale" : snapshot.activeChannel?.circle_id
+    const personal = !!snapshot.activeChannel?.is_personal;
+    const goToLatest = () => {
+      topicResetRequest++;
+      if (personal) personalLatestRequest++;
+      update();
+      channelScroll.goToLatest();
+    };
+    const compactContext = personal ? "Privat chatlogg" : snapshot.activeChannel?.is_direct ? snapshot.activeChannel.direct_user_id ? "Direkte" : "Gruppesamtale" : snapshot.activeChannel?.circle_id
       ? snapshot.circles.find(circle => circle.id === snapshot.activeChannel?.circle_id)?.name ?? "Vennekrets"
       : snapshot.activeChannel ? "Felles" : undefined;
     const backToConversations = () => {
@@ -638,6 +769,11 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       if (historyState.target?.kind !== "directory" || historyState.target.scope !== scope) host.navigateView({ kind: "directory", scope });
       view = "list"; update();
     };
+    const showingDirectory = !pageKey && view === "list";
+    const previousConversation = showingDirectory ? historyState.recent.find(({ target }) =>
+      target.kind === "conversation" && snapshot.channels.some(channel => channel.id === target.channelId))?.target : undefined;
+    const onLogoPress = previousConversation ? () => host.openRecentView(previousConversation)
+      : showingDirectory ? undefined : backToConversations;
     const openCommunity = () => host.navigateView({ kind: "management", page: { kind: "community", destination: { kind: "circles" } } });
     const newDirect = () => host.navigateView({ kind: "management", page: { kind: "community", destination: { kind: "people" } } });
     const openInvitation = () => host.navigateView({ kind: "management", page: { kind: "community", destination: { kind: "accept-invitation" } } });
@@ -685,10 +821,21 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       className={compact ? "sp-mobile-channel-menu-entry" : "sp-context-menu-trigger sp-message-symbol"}
       aria-label={`Medlemmer i ${snapshot.title}`} title="Om samtalen" onClick={() => openDetails(snapshot.activeChannel!.id, false, "members")}>
       <ChannelMembersIcon />{compact && <span>Om samtalen</span>}</Button> : null;
+    const personalSettings = (compact = false, close?: () => void) => personal && snapshot.activeChannel && <Button variant="quiet"
+      className={compact ? "sp-mobile-channel-menu-entry" : undefined} onClick={() => {
+        close?.();
+        openDetails(snapshot.activeChannel!.id, false);
+      }}>Chatlogginnstillingar</Button>;
     const showWelcome = !snapshot.activeChannel && !snapshot.channels.length && snapshot.directory.ready && !snapshot.directory.error
       && !new URL(window.location.href).searchParams.has("invite") && historyState.target?.kind !== "conversation";
+    const work = owner && source && (personal || !source.is_direct) && <ChannelWork
+      key={`${owner}:${accountEpoch}:${source.id}`} api={host.channelWork} owner={owner}
+      admitted={conversationAdmitted} channelId={personal ? undefined : source.id}
+      canOpenOrigin={id => host.snapshot().channels.some(channel => channel.id === id && channel.role !== "observer")}
+      processPilot={host.processPilot} workItems={host.workItems}
+      onOpenChannel={id => host.navigateView({ kind: "conversation", channelId: id })} />;
     return createConversationViewProps(snapshot, {
-    runtime: host.runtime, theme: host.theme(), view, pageKey,
+    kretsrom, runtime: host.runtime, theme: host.theme(), view, pageKey,
     navigationFooter: <ViewHistoryControls inMenu history={host.viewHistory} snapshot={snapshot}
       onCapture={() => host.viewHistory.capture(captureUpdatePosition())} onOpen={host.openRecentView} />,
     onFindChannels: openCommunity, onInvitation: openInvitation,
@@ -699,6 +846,18 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
         {!snapshot.directory.ready && <Button variant="quiet" onClick={host.retryDirectory}>Prøv igjen</Button>}
         <Button variant="quiet" onClick={backToConversations}>Vis samtalar</Button></div> : undefined,
     ownerId: owner ?? undefined,
+    personCards: owner ? { owner, key: `${owner}/${accountEpoch}/${historyState.entryId}`, load: host.loadPersonCard,
+      async openDirect(id) {
+        const existing = existingDirectChannel(host.snapshot().channels, id);
+        if (existing) host.navigateView({ kind: "conversation", channelId: existing.id });
+        else await host.community.openDirect(id);
+      },
+      navigate: host.navigateView, channels: [...snapshot.channelChoices, ...snapshot.channels.filter(channel => channel.is_personal)] } : undefined,
+    personalShortcut: owner && <PersonalSpaceShortcut key={`${owner}:${accountEpoch}`} active={personal && historyState.target?.kind === "conversation"}
+      ready={snapshot.directory.ready} onOpen={() => host.openPersonalSpace(owner)} />,
+    personalSpace: owner ? { owner, accountKey: `${owner}:${accountEpoch}`, api: host.personalSpace, work: personal && work, onWorkChange: setSecondaryPaneOpen,
+      chatKey: `${owner}:${accountEpoch}:${historyState.entryId}:${personalLatestRequest}` } : undefined,
+    markAllRead: host.markAllRead,
     favorites: host.favorites,
     directoryScope: historyState.target?.kind === "directory" ? historyState.target.scope : undefined,
     onDirectoryScopeChange: scope => host.navigateView({ kind: "directory", scope }),
@@ -714,8 +873,8 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       {host.navigationNotice() && <Status tone="error">{host.navigationNotice()}</Status>}
       {host.hasLegacyDraft() && <Status>Eit eldre lokalt utkast manglar kontomerking. <Button onClick={host.recoverLegacyDraft}>Hent eldre utkast</Button></Status>}
       <HeaderActions navigationKey={historyState.entryId} connection={host.connectionHealth()}
-        onConversations={backToConversations}
-        onLatest={channelScroll.goToLatest}
+        onLogoPress={onLogoPress} logoLabel={previousConversation ? "Gå tilbake til førre samtale" : "Samtalar"}
+        onLatest={goToLatest}
         onSettings={() => host.navigateView({ kind: "management", page: { kind: "overview" } })}
         primary={<><ViewHistoryControls history={host.viewHistory} snapshot={snapshot}
         onCapture={() => host.viewHistory.capture(captureUpdatePosition())} onOpen={host.openRecentView} />
@@ -725,11 +884,13 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
           onBack={() => { if (host.viewHistory.getSnapshot().entryId === historyState.entryId && host.community.selfId() === owner) host.backFromManagement(); }} /></>}
         compactActions={(open, close) => <>
           <ThreadDirectoryTrigger compact snapshot={snapshot} onOpen={() => { close(); openThreadDirectory(); }} />
-          {snapshot.activeChannel?.is_direct ? directMembers(true) : <ChannelActions compact inlineOpen={open} onInlineClose={close}
-            snapshot={snapshot} host={host} onDetails={openDetails} />}
+          {personalSettings(true, close)}
+          {!personal && (snapshot.activeChannel?.is_direct ? directMembers(true) : <ChannelActions compact inlineOpen={open} onInlineClose={close}
+            snapshot={snapshot} host={host} onDetails={openDetails} />)}
         </>}
-        compactConversation={view === "detail" && snapshot.activeChannel && !pageKey ? {
+        compactConversation={!kretsrom && view === "detail" && snapshot.activeChannel && !pageKey ? {
           context: compactContext, title: snapshot.title, onBack: backToConversations,
+          directoryLabel: kretsrom ? (snapshot.activeChannel.is_direct ? "Samtalar" : "Kretsar") : undefined,
           unreadThreadReplies: snapshot.threadSummaryStatus.ready ? snapshot.threadSummaries.reduce((sum, item) => sum + item.unread_count, 0) : 0
         } : undefined}>
       {explicitPreview && <Status>Førehandsvising for utvikling. Meldingar, vedlegg, trådar og reaksjonar er tilgjengelege her.</Status>}
@@ -745,6 +906,10 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
           && historyState.target.page.destination.kind === "channel" && historyState.target.page.destination.channelId === memberFocus.channelId}
         appearanceContent={<><p className="sp-help">Desse visingsvala gjeld denne nettlesaren.</p>
           <section className="sp-settings-group"><h2>Tema</h2><p>Gjeldande tema: {host.theme() === "system" ? "Følg systemet" : host.theme() === "dark" ? "Mørkt" : "Lyst"}.</p><Button onClick={host.cycleTheme}>Byt tema</Button></section>
+          <section className="sp-settings-group"><h2>Designspråk</h2>
+            <label><input type="checkbox" checked={kretsrom} onChange={event => changeDesign(event.currentTarget.checked)} /> Prøv Kretsrom</label>
+            <p className="sp-help">Ei tettare samtalevising med vennekretsen fremst.</p>
+          </section>
           <section className="sp-settings-group"><h2>Meldingsvising</h2><Button onClick={() => host.setRenderMode(host.renderMode() === "raw" ? "view" : "raw")}>{host.renderMode() === "raw" ? "Vis formatert" : "Vis råtekst"}</Button></section></>}
         helpContent={<><ConnectionHealth key={owner ?? "signed-out"} details state={host.connectionHealth()} onRetry={host.retryConnection}
           onLogin={host.reauthenticateNow} onReload={() => { void host.appUpdate.run(captureUpdatePosition); }} />{explicitPreview && <section><h2>Utviklarførehandsvising</h2>{fullInterface()}</section>}</>}
@@ -761,9 +926,13 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
         }}
         onBack={() => { if (host.viewHistory.getSnapshot().entryId === historyState.entryId && host.community.selfId() === owner) host.backFromManagement(); }}
         onSelectChannel={channelId => { if (host.viewHistory.getSnapshot().entryId === historyState.entryId && host.community.selfId() === owner) host.navigateView({ kind: "conversation", channelId }); }}
-        community={{ ...host.community, renderIntegration: channelId => <PreviewGrafana key={channelId} host={host.advanced} channelId={channelId} /> }} /></HeaderActions>
+        community={{ ...host.community,
+          renderTopicSetting: channelId => owner && <ChannelTopicSetting key={`${owner}:${accountEpoch}:${channelId}`}
+            api={host.channelTopics} owner={owner} channelId={channelId} />,
+          renderIntegration: channelId => <PreviewGrafana key={channelId} host={host.advanced} channelId={channelId} /> }} /></HeaderActions>
       {!(historyState.target?.kind === "management" && historyState.target.page.kind === "help") && <ConnectionHealth key={`health:${owner ?? "signed-out"}`} state={host.connectionHealth()}
         onRetry={host.retryConnection} onLogin={host.reauthenticateNow} onReload={() => { void host.appUpdate.run(captureUpdatePosition); }} />}</>,
+    hiddenChannelsLabel: kretsrom ? "Skjulte kanalar" : undefined,
     navigationActions: <NewDirectMessage snapshot={snapshot} host={host.community}
       onOpen={() => host.navigateView({ kind: "management", page: { kind: "community", destination: { kind: "people" } } })}
       onStarted={() => { view = "detail"; update(); }} />,
@@ -771,7 +940,7 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       key={`${host.community.selfId() ?? ""}:${group.id}`} group={group} snapshot={snapshot} host={host.community}
       onNavigate={page => host.navigateView({ kind: "management", page })}
       onSelect={channelId => { reactionPicker.close(); host.navigateView({ kind: "conversation", channelId }); view = "detail"; update(); }} />,
-    contextActions: <><Button variant="quiet" onClick={channelScroll.goToLatest}>Gå til siste</Button><ThreadDirectoryTrigger snapshot={snapshot} onOpen={openThreadDirectory} />{directMembers()}<ChannelActions snapshot={snapshot} host={host} onDetails={openDetails} /></>,
+    contextActions: <><Button variant="quiet" onClick={goToLatest}>Gå til siste</Button><ThreadDirectoryTrigger snapshot={snapshot} onOpen={openThreadDirectory} />{directMembers()}{personalSettings()}{!personal && <ChannelActions snapshot={snapshot} host={host} onDetails={openDetails} />}</>,
     renderConversationAction: conversation => conversation.notifications ? <ChannelNotificationControl
       channelId={conversation.id} channelName={conversation.channel.name}
       enabled={conversation.notifications.enabled} pending={conversation.notifications.pending}
@@ -796,6 +965,7 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
     },
     threadTimeline: {
       ...host.threadLoad(),
+      unreadAfterSequence: threadBoundary,
       viewportRef: threadScroll.viewportRef,
       onScroll: threadScroll.onScroll,
       onRetry() { if (snapshot.thread) host.openThread(snapshot.thread.rootMessageId); update(); }
@@ -807,30 +977,51 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       viewportRef: channelScroll.viewportRef,
       onScroll: channelScroll.onScroll
     },
+    renderDiscussion: owner && source && !source.is_direct && !source.is_personal ? discussion => <ChannelEventBoundary
+      key={`${owner}:${accountEpoch}:${source.id}`} href={event => eventHref(source.id, event.id)}>{discussion}</ChannelEventBoundary> : undefined,
+    renderChannel: owner && source && !source.is_direct && !source.is_personal ? (chat, timeline, composer) => <ChannelEventSpace
+      key={`${owner}:${accountEpoch}:${source.id}`} api={host.channelEvents} owner={owner} channelId={source.id} enabled={source.events_enabled ?? false} work={work} chat={chat} composer={composer} timeline={timeline}
+      uploadImage={(file, progress) => host.uploadEventImage(source.id, file, progress)}
+      onTabChange={setSecondaryPaneOpen} /> : undefined,
+    renderTimeline: owner && snapshot.activeChannel ? timeline => <ChannelTopics
+      key={`${owner}:${accountEpoch}:${snapshot.activeChannel!.id}`} api={host.channelTopics} owner={owner}
+      channelId={snapshot.activeChannel!.id} timeline={timeline} resetRequest={topicResetRequest} active={!pageKey && view === "detail"}
+      onThread={match => {
+        if (disposed || host.community.selfId() !== owner || host.snapshot().selection.channelId !== snapshot.activeChannel?.id) return;
+        host.navigateView({ kind: "conversation", channelId: snapshot.activeChannel!.id, threadId: match.parent_message_id!,
+          messageId: match.message_id, sequence: match.sequence });
+      }} /> : undefined,
     message: {
       formatTime: sentAt => new Date(sentAt).toLocaleTimeString(["nn-NO", "nb-NO"], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
       formatAuthor: message => host.isOwnMessage(message) ? "Du" : message.sender_display_name,
       earlyAdopter: message => Boolean(host.settings.profileFor?.(message.sender_id)?.early_adopter),
-      renderAuthorStatus: message => <MessageProfileStatus host={host.settings} userId={message.sender_id} own={host.isOwnMessage(message)} />,
+      hasPersonCard: message => host.settings.profileFor?.(message.sender_id)?.kind === "human",
+      renderAuthorStatus: message => <MessageProfileStatus compact={kretsrom} host={host.settings} userId={message.sender_id} own={host.isOwnMessage(message)} />,
       messageStatus: host.messageStatus,
-      renderReactions: message => <PreviewMessageReactions message={message} host={host} />,
+      renderReactions: message => <PreviewMessageReactions message={message} host={host} owner={kretsrom ? owner : null} />,
       onReactionRequest: reactionPicker.open,
       renderActions: (message, context) => {
         if (message.deleted_at) return !context?.threadParent && snapshot.timeline.retainedDeletedRootIds.includes(message.id)
           ? <Button variant="quiet" data-thread-trigger={message.id} onClick={event => openMessageThread(message.id, event.currentTarget)}>Opne tråd</Button>
           : null;
-        const replies = snapshot.threadSummaries.find(summary => summary.root_message_id === message.id)?.reply_count ?? 0;
+        const threadSummary = snapshot.threadSummaries.find(summary => summary.root_message_id === message.id);
+        const replies = threadSummary?.reply_count ?? 0;
+        const countedReply = kretsrom && replies > 0;
+        const replyLabel = countedReply ? snapshot.threadSummaryStatus.ready ? replies + " svar" : "Opne tråd" : "Svar";
+        const unread = countedReply && snapshot.threadSummaryStatus.ready ? threadSummary?.unread_count ?? 0 : 0;
+        const unreadLabel = unread === 1 ? "1 nytt" : unread + " nye";
         const isRoot = message.parent_message_id === null && !context?.threadParent;
         const threadAction = isRoot ? <Button className="sp-message-symbol" variant="quiet"
-          aria-label="Svar i tråd" title="Svar i tråd"
-          data-thread-trigger={message.id} aria-expanded={snapshot.thread?.rootMessageId === message.id}
+          aria-label={countedReply ? "Opne tråd, " + replyLabel + (unread ? ", " + unreadLabel : "") : "Svar i tråd"} title="Svar i tråd"
+          data-counted-reply={countedReply || undefined} data-thread-trigger={message.id} aria-expanded={snapshot.thread?.rootMessageId === message.id}
           onPointerDown={event => { if (event.pointerType === "mouse" && event.button === 0) event.preventDefault(); }}
-          onClick={event => openMessageThread(message.id, event.currentTarget)}><ThreadIcon /></Button> : null;
+          onClick={event => openMessageThread(message.id, event.currentTarget)}>{!kretsrom && <ThreadIcon />}<span className="sp-kretsrom-action-label">{replyLabel}</span>
+            {unread > 0 && <span className="sp-thread-unread">{unreadLabel}</span>}</Button> : null;
         return <MessageActions message={message} host={host} openReaction={reactionPicker.open}
           threadAction={threadAction} threadHasReplies={replies > 0} openThread={isRoot ? () => openMessageThread(message.id) : undefined} />;
       },
       renderThreadSummary: message => {
-        if (message.parent_message_id !== null) return null;
+        if (message.parent_message_id !== null || (kretsrom && !message.deleted_at)) return null;
         const summary = snapshot.threadSummaries.find(item => item.root_message_id === message.id);
         if (!summary?.reply_count) return null;
         // Refreshing after a deletion temporarily invalidates the old counts.
@@ -846,14 +1037,30 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       },
       // React owns all visible message content, including Markdown, Mermaid,
       // media and invitation cards. The host supplies state and commands only.
-      renderContent: message => host.renderMode() === "raw"
-        ? <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{message.body}</pre>
-        : <><PreviewMessageContent host={host} message={message} place={owner && channelId && !pageKey && view === "detail"
+      renderContent: message => {
+        if (host.renderMode() === "raw") {
+          return <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{message.body}</pre>;
+        }
+        if (personal && owner) {
+          const reference = personalMessageReference(message.body, window.location.origin);
+          if (reference) return <SavedMessagePreview key={`${owner}:${accountEpoch}:${message.body}`}
+            api={host.personalSpace} owner={owner} reference={reference}
+            location={snapshot.channelChoices.find(choice => choice.id === reference.channelId)?.name} />;
+        }
+        // The feedback agent commits its reaction and thread receipt together.
+        // Look up the association before displaying a link, since anyone can react.
+        const receiptCount = owner && !message.deleted_at && message.parent_message_id === null
+          ? host.reactions(message.id).reduce((count, entry) =>
+            ["📋", "💬", "🔗"].includes(entry.emoji) ? count + entry.count : count, 0) : 0;
+        return <><PreviewMessageContent host={host} message={message} channelReferences={message.channel_id === source?.id ? channelReferences : undefined} place={owner && channelId && !pageKey && view === "detail"
           ? { status: placeDiscovery.status(message.id) ?? "pending", googleAvailable: placeDiscovery.googleAvailable(message.id), geoapifyAvailable: placeDiscovery.geoapifyAvailable(message.id), owner, epoch: accountEpoch, channelId,
-            admitted: placeAdmitted, retry: () => placeDiscovery.retry(message.id) } : undefined} /><PreviewMediaContent body={message.body} mediaOnly /></>
+            admitted: conversationAdmitted, retry: () => placeDiscovery.retry(message.id) } : undefined} /><PreviewMediaContent body={message.body} mediaOnly />
+          {receiptCount > 0 && <MessageFeedbackLink key={`${owner}:${accountEpoch}:${message.channel_id}:${message.id}`}
+            api={host.workItems} channelId={message.channel_id} messageId={message.id} receiptCount={receiptCount} />}</>;
+      }
     },
     renderComposer: target => <div className="sp-composer-dock" key={`${target.channelId}:${target.parentMessageId ?? ""}`}>
-      {Boolean(target.parentMessageId) === Boolean(snapshot.thread) && <PreviewImageGeneration owner={host.imageGeneration} channelId={snapshot.selection.channelId} />}
+      {Boolean(target.parentMessageId) === Boolean(snapshot.thread) && <PreviewImageGeneration owner={host.imageGeneration} channelId={snapshot.selection.channelId} showResume={kretsrom} threadId={target.parentMessageId} />}
       <PreviewComposer host={host} target={target} /></div>,
     overlays: null
     });

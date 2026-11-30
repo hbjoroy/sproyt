@@ -15,6 +15,7 @@ use crate::{
     domain::{MediaObject, UserId},
 };
 
+pub(crate) mod avatar;
 pub(crate) mod identity;
 
 const MAX_IMAGE: usize = 8 * 1024 * 1024;
@@ -515,7 +516,9 @@ impl ImageGeneration {
                 continue;
             }
             if job.state == "submitting" {
-                job.reference_images.clear();
+                if !job.is_avatar() {
+                    job.reference_images.clear();
+                }
                 job.transition("failed");
                 job.error = Some("The server restarted during submission. The image may still be in ComfyUI; it was not queued again automatically.".into());
             } else if job.state == "queued" {
@@ -606,7 +609,9 @@ impl ImageGeneration {
                         job.error = Some("Could not confirm the request with Santorini. It has not been retried automatically.".into());
                     }
                 }
-                job.reference_images.clear();
+                if job.state == "running" || !job.is_avatar() {
+                    job.reference_images.clear();
+                }
             } else {
                 match self.gateway.result(&job).await {
                     Ok(Some(image)) => {
@@ -714,7 +719,7 @@ impl Gateway {
         if image["type"] != "output" || !filename.ends_with(".png") {
             return Err("unexpected output".into());
         }
-        let mut response = self
+        let response = self
             .http
             .get(format!("{}/view", self.base))
             .query(&[
@@ -725,6 +730,14 @@ impl Gateway {
             .send()
             .await?
             .error_for_status()?;
+        let content = Self::image_bytes(response).await?;
+        if !content.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err("invalid image".into());
+        }
+        Ok(Some(content))
+    }
+
+    async fn image_bytes(mut response: reqwest::Response) -> Result<Vec<u8>, Error> {
         if response
             .content_length()
             .is_some_and(|n| n > MAX_IMAGE as u64)
@@ -738,10 +751,7 @@ impl Gateway {
             }
             content.extend_from_slice(&chunk);
         }
-        if !content.starts_with(b"\x89PNG\r\n\x1a\n") {
-            return Err("invalid image".into());
-        }
-        Ok(Some(content))
+        Ok(content)
     }
 }
 
@@ -1441,7 +1451,7 @@ mod tests {
         let path = output.join(format!("agent-maria-{}.png", job.id));
         std::fs::write(&path, &bytes).unwrap();
         use sha2::Digest;
-        std::fs::write(output.join("comfy-proof.json"),serde_json::to_vec_pretty(&json!({"job_id":job.id,"prompt_id":job.prompt_id,"identity_id":identity.id,"identity_sha256":identity.sha256(),"image_sha256":format!("{:x}",sha2::Sha256::digest(&bytes)),"image_bytes":bytes.len(),"file":path,"channel_posted":false,"expansion":"explicit canonical identity, server fallback","visual_age_check":"pending"})).unwrap()).unwrap();
+        std::fs::write(output.join("comfy-proof.json"),serde_json::to_vec_pretty(&json!({"job_id":job.id,"prompt_id":job.prompt_id,"identity_id":identity.id,"identity_sha256":identity.sha256(),"image_sha256":hex::encode(sha2::Sha256::digest(&bytes)),"image_bytes":bytes.len(),"file":path,"channel_posted":false,"expansion":"explicit canonical identity, server fallback","visual_age_check":"pending"})).unwrap()).unwrap();
     }
 
     #[tokio::test]

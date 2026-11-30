@@ -1,14 +1,12 @@
 import type { AgentApi, IntegrationApi, ProcessApi, ProcessView } from "../api";
 import type { Channel, Circle } from "../types";
 
-/** Reuses the application's authenticated API owners. Secrets are returned once,
- * never persisted here; only the revocation handle survives dialog closure. */
+/** Agent keys are returned to the open form only. Management metadata lives on the server. */
 export function createAdvancedHost(deps: {
   agents: AgentApi; integrations: IntegrationApi; processes: ProcessApi;
   channels(): readonly Channel[]; circles(): ReadonlyMap<string, Circle>;
   capabilities(): { agent: boolean; heart: boolean };
 }) {
-  let agent: { id: string; channelId: string; expiresAt: string } | null = null;
   let agentBusy = false;
   let revision = 0;
   const listeners = new Set<() => void>();
@@ -23,35 +21,35 @@ export function createAdvancedHost(deps: {
   return {
     revision: () => revision,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    agent: () => agent,
+    listAgents: () => deps.agents.list(),
     agentBusy: () => agentBusy,
-    async createAgent(channelId: string) {
+    async createAgent(channelId: string, name: string, scheduled: boolean, send: boolean) {
       if (!deps.capabilities().agent) throw new Error("Agenttilgang er ikkje tilgjengeleg.");
       channel(channelId, true);
-      if (agent || agentBusy) throw new Error("Trekk tilbake den førre agenttilgangen først.");
+      if (!name.trim()) throw new Error("Skriv eit namn på agenten.");
+      if (agentBusy) throw new Error("Vent til førre handling er ferdig.");
       agentBusy = true;
       publish();
-      const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
       try {
-        const created = await deps.agents.create({ displayName: "Kortliva MCP-agent", provider: "sproyt-owner-ui", serviceIdentity: crypto.randomUUID(), purpose: `Kortliva MCP-tilgang til kanal ${channelId}`, rateLimitPerMinute: 30, expiresAt });
-        agent = { id: created.agentId, channelId, expiresAt };
+        const lifetime = scheduled ? 180 * 24 * 60 * 60_000 : 30 * 60_000;
+        const expiresAt = new Date(Date.now() + lifetime).toISOString();
+        const created = await deps.agents.create({
+          displayName: name.trim(), provider: "sproyt-owner-ui", serviceIdentity: crypto.randomUUID(),
+          purpose: `MCP-tilgang til kanal ${channelId}`, rateLimitPerMinute: 30, expiresAt
+        });
         try {
-          for (const scope of ["read_history", "send_messages"] as const) await deps.agents.grant(created.agentId, channelId, scope, expiresAt);
+          await deps.agents.grant(created.agentId, channelId, "read_history", expiresAt);
+          if (send) await deps.agents.grant(created.agentId, channelId, "send_messages", expiresAt);
         } catch (error) {
-          try { await deps.agents.revoke(created.agentId); agent = null; }
+          try { await deps.agents.revoke(created.agentId); }
           catch { throw new Error("Kanalrettane kunne ikkje opprettast, og tilbakekalling feila. Trekk tilbake agenttilgangen før du prøver igjen."); }
           throw error;
         }
-        return created.credential;
+        return created;
       } finally { agentBusy = false; publish(); }
     },
-    async revokeAgent() {
-      if (agentBusy) throw new Error("Vent til førre handling er ferdig.");
-      if (!agent) return;
-      agentBusy = true;
-      publish();
-      try { await deps.agents.revoke(agent.id); agent = null; } finally { agentBusy = false; publish(); }
-    },
+    rotateAgent: (id: string) => deps.agents.rotate(id),
+    revokeAgent: (id: string) => deps.agents.revoke(id),
     async createGrafana(channelId: string) {
       const value = channel(channelId, true);
       if (value.is_direct) throw new Error("Grafana er ikkje tilgjengeleg i direktemeldingar.");
