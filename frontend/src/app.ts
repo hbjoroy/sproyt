@@ -1,4 +1,7 @@
       import { createImageGeneration, imagePrompt } from "./imagegen";
+      import { avatarActions } from "./avatar-api";
+      import { personCardLoader } from "./person-card";
+      import { PersonalSpaceApi } from "./personal-space";
       import { uploadMediaChunks } from "./media-upload";
       import { ProcessPilotApi } from "./process-pilot";
       import { ThreadPreviewApi } from "./thread-previews";
@@ -38,6 +41,11 @@
       import { createSseSocketFactory } from "./sse-socket";
       import { createDurableOutbox, DurableOutboxError, type DurableMedia, type DurableSend } from "./durable-outbox";
       import { NavigationController, readMessageLink, type MessageLink } from "./navigation";
+      import { ChannelEventsApi } from "./channel-events";
+      import { ChannelTopicsApi } from "./channel-topics";
+      import { ChannelReferenceApi } from "./channel-references";
+      import { ChannelWorkApi } from "./channel-work";
+      import { CircleProcessApi } from "./circle-processes";
       import { ViewHistory, readViewTarget, type ViewTarget, type ViewPosition } from "./view-history";
       import { managementParent, type ManagementTarget } from "./application/management-target";
       import { clientCapabilities } from "./application/client-capabilities";
@@ -68,6 +76,7 @@
       let reactionSnapshot: { requestId: string; channelId: string; dirty: boolean } | null = null;
       const developmentReactionErrors = new Map<string, string>();
       const communityRequests = createCommunityRequests();
+      const referenceJoinIntents = new Map<string, () => boolean>();
       const previewInboxRequests = new Map<string, PreviewInboxRequest>();
       function isMermaidApi(value: unknown): value is MermaidApi {
         return isRecord(value) && typeof value.initialize === "function" && typeof value.run === "function";
@@ -512,12 +521,15 @@
           const channel = knownChannels.find(channel => channel.id === target.channelId);
           if (!channel) { navigationNotice = "Denne samtalen er ikkje tilgjengeleg for kontoen din. Vel ei anna samtale."; pendingMessageLink = null; return; }
           pendingMessageLink = null; messageLinkHistoryRequestId = null; messageLinkSearchPages = 0;
+          const keepActiveThread = restored && target.threadId === activeThreadRootId
+            && channel.id === activeChannelId && channel.id === connectionSupervisor.snapshot().subscribedChannelId;
           selectChannel(channel);
           const hasPosition = restored && viewHistory.getSnapshot().positions.some(p => p.key === `channel:${channel.id}`);
           if (target.messageId && !hasPosition) navigateToMessage({ channelId: channel.id, messageId: target.messageId,
             sequence: target.sequence ?? null, threadId: target.threadId ?? null });
-          else if (target.threadId) openThread(target.threadId);
-          else closeThreadState();
+          else if (target.threadId) {
+            if (!keepActiveThread) openThread(target.threadId);
+          } else closeThreadState();
         });
         refreshDevelopmentPreview();
         if (restored) {
@@ -611,7 +623,7 @@
       document.addEventListener("click", event => {
         if (!event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
           const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
-          if (anchor && !anchor.download && (!anchor.target || anchor.target === "_self")) {
+          if (anchor && !anchor.hasAttribute("data-channel-reference") && !anchor.download && (!anchor.target || anchor.target === "_self")) {
             const url = new URL(anchor.href);
             const target = url.origin === window.location.origin && url.pathname === "/" ? readViewTarget(url.href) : null;
             if (target) { event.preventDefault(); navigateView(target); return; }
@@ -816,6 +828,29 @@
         refreshSession: () => sessionController.refresh(true),
         participant: () => new URLSearchParams(window.location.search).get("participant")
       });
+      const avatars = avatarActions(http, () => currentParticipantId, () => accountGeneration);
+      const loadPersonCard = personCardLoader(http, () => currentParticipantId, () => accountGeneration);
+      const personalSpace = new PersonalSpaceApi(http, () => currentParticipantId, () => accountGeneration);
+      const channelEvents = new ChannelEventsApi(http, () => currentParticipantId, () => accountGeneration);
+      const channelTopics = new ChannelTopicsApi(http, () => currentParticipantId, () => accountGeneration);
+      const channelReferences = new ChannelReferenceApi(http);
+      async function openPersonalSpace(owner: string): Promise<void> {
+        const epoch = directNavigationEpoch;
+        const account = accountGeneration;
+        if (owner !== currentParticipantId) return;
+        let channel = knownChannels.find(item => item.is_personal);
+        if (!channel) {
+          const base = await personalSpace.open(owner);
+          if (owner !== currentParticipantId || account !== accountGeneration) return;
+          channel = knownChannels.find(item => item.id === base.id);
+          if (!channel) {
+            channel = { ...channelFromBase(base, "member"), is_personal: true };
+            knownChannels.push(channel);
+          }
+          sendCommand("list_my_channels");
+        }
+        if (epoch === directNavigationEpoch) navigateView({ kind: "conversation", channelId: channel.id });
+      }
       const imageGeneration = createImageGeneration({
         http, before: sendForm, toolbar: composerTools, identity: () => currentParticipantId || "", connected: () => connectionSupervisor.snapshot().connected,
         channel: () => activeChannelId || "", channelName: (id) => knownChannels.find(channel => channel.id === id)?.name || "Opphavleg kanal",
@@ -3225,7 +3260,7 @@
           : channel.name;
         conversationCircle.textContent = channel.circle_id
           ? (knownCircles.get(channel.circle_id)?.name || "Vennekrets")
-          : (channel.is_direct ? "Direktemelding" : "Felles");
+          : channel.is_personal ? "Privat chatlogg" : (channel.is_direct ? "Direktemelding" : "Felles");
         conversationCircle.hidden = false;
         const status = profileStatus(peer);
         if (!peer || !status) return;
@@ -3680,6 +3715,7 @@
         }
         if (event.type === "circle_member_role_changed") { sendCommand("list_my_circles"); return; }
         if (event.type === "circles_changed") {
+          sendCommand("list_my_channels");
           sendCommand("list_my_circles");
           return;
         }
@@ -3782,6 +3818,7 @@
           sendCommand("list_my_circles");
           sendCommand("list_my_channels");
           pendingInvitationChannel = event.payload.invitation.channel.id;
+          pendingReferenceJoin = null;
           return;
         }
         if (event.type === "circle_invitation_accepted") {
@@ -3804,6 +3841,10 @@
           knownChannels = event.payload.channels.map(channel => {
             const previous = knownChannels.find(item => item.id === channel.id);
             return { ...channel,
+              latest_incoming_root_sequence: previous && previous.latest_sequence > channel.latest_sequence
+                ? Math.max(previous.latest_incoming_root_sequence ?? 0, channel.latest_incoming_root_sequence ?? 0) : channel.latest_incoming_root_sequence,
+              has_unread_thread_replies: previous && previous.latest_sequence > channel.latest_sequence ? previous.has_unread_thread_replies : channel.has_unread_thread_replies,
+              latest_excerpt: previous && previous.latest_sequence > channel.latest_sequence ? previous.latest_excerpt : channel.latest_excerpt,
               direct_activity: previous && previous.latest_sequence > channel.latest_sequence && previous.direct_activity
                 ? { ...(channel.direct_activity ?? previous.direct_activity), last_message_at: previous.direct_activity.last_message_at }
                 : channel.direct_activity,
@@ -3818,9 +3859,13 @@
           const restored = knownChannels.find((channel) => channel.id === restoredChannelId);
           // Reconnects (including silent OIDC refresh) must keep the active
           // conversation. The requested slug is only a startup fallback.
+          if (pendingReferenceJoin && !pendingReferenceJoin()) {
+            pendingInvitationChannel = null;
+            pendingReferenceJoin = null;
+          }
           const invited = knownChannels.find((channel) => channel.id === pendingInvitationChannel);
           const next = invited || current || restored || requested || knownChannels[0];
-          if (invited) pendingInvitationChannel = null;
+          if (invited) { pendingInvitationChannel = null; pendingReferenceJoin = null; }
           if (pendingViewTarget && !invited) {
             const target = pendingViewTarget; pendingViewTarget = null;
             // Settings/inbox URLs may still retain a conversation underneath.
@@ -3861,7 +3906,7 @@
 
         if (event.type === "joinable_channels_listed") {
           const channels = event.payload.channels.map((item) => channelFromBase(item.channel, "member", item.description));
-          if (managedCircleId && channels.every((channel) => channel.circle_id === managedCircleId)) {
+          if (!developmentPreviewActive && managedCircleId && channels.every((channel) => channel.circle_id === managedCircleId)) {
             renderManagedJoinableChannels(channels);
           }
           updateOnboardingButtons();
@@ -3869,7 +3914,11 @@
         }
 
         if (event.type === "membership_joined") {
-          pendingInvitationChannel = event.payload.membership.channel_id;
+          const referenceJoin = event.request_id ? referenceJoinIntents.get(event.request_id) : undefined;
+          if (!referenceJoin || referenceJoin()) {
+            pendingInvitationChannel = event.payload.membership.channel_id;
+            pendingReferenceJoin = referenceJoin ?? null;
+          }
           if (circleChannelDialog.open) circleChannelDialog.close();
           sendCommand("list_my_channels");
           if (circleSelect.value) sendCommand("list_joinable_channels", { circle_id: circleSelect.value });
@@ -4026,6 +4075,7 @@
           clearThreadSummaryTimer(); threadSummaryRequestId = null; threadSummaryLoading = false;
           if (result === "retry") { requestThreadSummaries(event.payload.channel_id); return; }
           threadSummaryReady = true; threadSummaryError = "";
+          updateDirectoryThreadUnread();
           renderTimeline({ preserveScroll: true });
           return;
         }
@@ -4068,6 +4118,7 @@
           visibleRead.complete(event.request_id);
           if (result === "stale") return;
           if (result === "retry") { threadSummaryReady = false; requestThreadSummaries(); return; }
+          updateDirectoryThreadUnread();
           renderTimeline({ preserveScroll: true });
           return;
         }
@@ -4085,7 +4136,7 @@
             visibleRead.confirm(`channel:${chatEvent.channel_id}`, chatEvent.sequence);
             renderChannels();
           } else if (chatEvent.type === "message_accepted") {
-            updateLatestSequence(chatEvent.message.channel_id, chatEvent.message.sequence);
+            updateLatestSequence(chatEvent.message);
             updateDirectActivity(chatEvent.message);
             if (chatEvent.message.channel_id === activeChannelId) {
               const revealOwnMessage = pendingMessageToReveal(chatEvent.message);
@@ -4095,12 +4146,14 @@
               renderChannels();
             }
           } else if (chatEvent.type === "message_edited") {
+            refreshEditedExcerpt(chatEvent.message);
             if (chatEvent.message.channel_id === activeChannelId) {
               replaceTimelineMessage(chatEvent.message);
               if (!chatEvent.message.parent_message_id) threadPreviewGeneration++;
               renderTimeline({ preserveScroll: true });
             }
           } else if (chatEvent.type === "message_deleted") {
+            refreshEditedExcerpt(chatEvent.message);
             updateDirectActivity(chatEvent.message);
             messageReactions.delete(chatEvent.message.id);
             if (chatEvent.message.channel_id === activeChannelId) {
@@ -4121,7 +4174,7 @@
         }
 
         if (event.type === "message_accepted") {
-          updateLatestSequence(event.payload.message.channel_id, event.payload.message.sequence);
+          updateLatestSequence(event.payload.message);
           updateDirectActivity(event.payload.message);
           if (event.payload.message.channel_id === activeChannelId) {
             const revealOwnMessage = pendingMessageToReveal(event.payload.message, event.request_id);
@@ -4136,6 +4189,7 @@
         }
 
         if (event.type === "message_edited") {
+          refreshEditedExcerpt(event.payload.message);
           if (event.payload.message.channel_id === activeChannelId) {
             replaceTimelineMessage(event.payload.message);
             if (!event.payload.message.parent_message_id) threadPreviewGeneration++;
@@ -4145,6 +4199,7 @@
         }
 
         if (event.type === "message_deleted") {
+          refreshEditedExcerpt(event.payload.message);
           updateDirectActivity(event.payload.message);
           messageReactions.delete(event.payload.message.id);
           if (event.payload.message.channel_id === activeChannelId) {
@@ -4520,7 +4575,7 @@
           return true;
         };
         let rendered = 0;
-        const shared = knownChannels.filter((channel) => !channel.circle_id && !channel.is_direct);
+        const shared = knownChannels.filter((channel) => !channel.circle_id && !channel.is_direct && !channel.is_personal);
         const direct = knownChannels.filter((channel) => channel.is_direct);
         const personal = knownChannels.filter((channel) => !channel.is_direct && channel.circle_id);
         if (shared.some((channel) => matches(channel.name))) {
@@ -4561,7 +4616,7 @@
         bottomCircleContent.replaceChildren();
         const activeCircle = activeCircleId ? knownCircles.get(activeCircleId) : undefined;
         const activeChannel = knownChannels.find((channel) => channel.id === activeChannelId);
-        const sharedChannels = knownChannels.filter((channel) => !channel.circle_id && !channel.is_direct);
+        const sharedChannels = knownChannels.filter((channel) => !channel.circle_id && !channel.is_direct && !channel.is_personal);
         const directChannels = knownChannels.filter((channel) => channel.is_direct);
         const showingShared = !activeCircle && activeRootScope === "shared";
         const showingDirect = !activeCircle && activeRootScope === "direct";
@@ -5014,6 +5069,7 @@
             ...(pendingMessageLink.sequence ? { sequence: pendingMessageLink.sequence } : {}),
             ...(pendingMessageLink.threadId ? { threadId: pendingMessageLink.threadId } : {}) } : {}) },
           managementTarget?.kind === "community" && ["people", "create-channel"].includes(managementTarget.destination.kind) ? "replace" : "push");
+        if (channel.id !== activeChannelId && activeThreadRootId) quietlyNavigate(closeThreadState);
         if (pendingMessageLink && pendingMessageLink.channelId !== channel.id) pendingMessageLink = null;
         messageLinkHistoryRequestId = null;
         composerScopeGeneration += 1;
@@ -5142,9 +5198,32 @@
         }, 15_000);
       }
 
-      function updateLatestSequence(channelId: string, sequence: number): void {
+      function refreshEditedExcerpt(message: ChatMessage): void {
+        if (message.parent_message_id) return;
+        const channel = knownChannels.find(item => item.id === message.channel_id);
+        if (!channel) return;
+        channel.latest_excerpt = null;
+        renderChannels();
+        sendCommand("list_my_channels");
+      }
+
+      function updateDirectoryThreadUnread(): void {
+        const channel = knownChannels.find(item => item.id === activeChannelId);
+        if (channel && threadSummaryReady) channel.has_unread_thread_replies = [...threadSummaries.values()].some(item => item.unread_count > 0);
+      }
+
+      function updateLatestSequence(message: ChatMessage): void {
+        const { channel_id: channelId, sequence } = message;
         const channel = knownChannels.find((item) => item.id === channelId);
-        if (channel) channel.latest_sequence = Math.max(channel.latest_sequence || 0, sequence);
+        if (!channel) return;
+        if (!message.parent_message_id && !message.deleted_at && message.sender_id !== currentParticipantId && channel.latest_incoming_root_sequence !== undefined) {
+          channel.latest_incoming_root_sequence = Math.max(channel.latest_incoming_root_sequence, sequence);
+        }
+        if (message.parent_message_id && !message.deleted_at && message.sender_id !== currentParticipantId && sequence > channel.latest_sequence) channel.has_unread_thread_replies = true;
+        if (!message.parent_message_id && !message.deleted_at && sequence >= channel.latest_sequence) {
+          channel.latest_excerpt = message.sender_display_name + " · " + Array.from(message.body).slice(0, 96).join("");
+        }
+        channel.latest_sequence = Math.max(channel.latest_sequence || 0, sequence);
       }
 
       function acknowledgeVisible(key: string, messageIds: readonly string[]): void {
@@ -5997,6 +6076,7 @@
       }
 
       let pendingInvitationChannel: string | null = null;
+      let pendingReferenceJoin: (() => boolean) | null = null;
 
       function renderMessageBody(source: string, target: HTMLElement): void {
         const token = /\[\[media:([0-9a-f-]{36})\|([^|\]]+)\|([^\]]*)\]\]/gi;
@@ -6017,9 +6097,24 @@
         attachments.forEach((media) => {
           const figure = document.createElement("figure");
           figure.className = "message-media";
-          const element = media.contentType.startsWith("video/") ? document.createElement("video") : document.createElement("img");
           const participant = new URL(window.location.href).searchParams.get("participant");
           const authQuery = participant ? `?participant=${encodeURIComponent(participant)}` : "";
+          if (!media.contentType.startsWith("image/") && !media.contentType.startsWith("video/")) {
+            const caption = document.createElement("figcaption");
+            caption.textContent = media.name;
+            const download = document.createElement("a");
+            download.href = `/api/v1/media/${media.id}/download${authQuery}`;
+            // The server supplies the normalized filename and typed extension.
+            download.download = "";
+            download.textContent = "Last ned vedlegget";
+            download.setAttribute("aria-label", `Last ned ${media.name}`);
+            download.target = "_blank";
+            download.rel = "noopener noreferrer";
+            figure.append(caption, download);
+            target.append(figure);
+            return;
+          }
+          const element = media.contentType.startsWith("video/") ? document.createElement("video") : document.createElement("img");
           const originalUrl = `/api/v1/media/${media.id}${authQuery}`;
           element.src = media.contentType.startsWith("image/")
             ? `/api/v1/media/${media.id}/preview${authQuery}`
@@ -6436,6 +6531,31 @@
               capabilities: () => availableClientFeatures
             }),
             imageGeneration,
+            loadPersonCard,
+            personalSpace,
+            channelWork: new ChannelWorkApi(http),
+            channelEvents,
+            async uploadEventImage(channelId, file, progress) {
+              const response = await postMediaFile(channelId, file, file.name || "arrangement.png", progress);
+              if (!response.ok) throw new Error(await uploadFailureMessage(response, file.name || "biletet"));
+              const media = mediaFromUpload(await response.json());
+              if (!media || !media.content_type.startsWith("image/")) throw new Error("Opplastinga gav ikkje eit gyldig bilete.");
+              return media.id;
+            },
+            channelTopics,
+            channelReferences,
+            async joinReferencedChannel(channelId, admitted) {
+              let requestId: string | null = null;
+              try {
+                await communityRequests.request("membership_joined", () => {
+                  if (!admitted()) return null;
+                  requestId = sendCommand("join_channel", { channel: { type: "id", value: channelId } });
+                  if (requestId) referenceJoinIntents.set(requestId, admitted);
+                  return requestId;
+                });
+              } finally { if (requestId) referenceJoinIntents.delete(requestId); }
+            },
+            openPersonalSpace,
             chatAgents: circleChatAgentsApi,
             agentLocations: agentLocationApi,
             threadPreviews,
@@ -6447,6 +6567,25 @@
             appUpdate,
             viewHistory,
             favorites: favoriteCircles,
+            async markAllRead(owner) {
+              const generation = accountGeneration;
+              const admitted = () => generation === accountGeneration && currentParticipantId === owner;
+              const through = new Map(knownChannels.map(channel => [channel.id, channel.latest_sequence]));
+              await http.empty("/api/v1/me/mark-all-read", {
+                method: "POST", headers: { "Content-Type": "application/json", "x-sproyt-account": owner },
+                body: JSON.stringify(Object.fromEntries(through)), signal: AbortSignal.timeout(20_000)
+              }, admitted);
+              if (!admitted()) return;
+              for (const channel of knownChannels) {
+                const limit = through.get(channel.id);
+                if (limit === undefined) continue;
+                channel.last_read_sequence = Math.max(channel.last_read_sequence, limit);
+                if (channel.latest_sequence <= limit) channel.has_unread_thread_replies = false;
+              }
+              renderChannels();
+              sendCommand("list_my_channels");
+              requestThreadSummaries();
+            },
             managementTarget: () => managementTarget,
             navigateView,
             openRecentView: target => {
@@ -6478,6 +6617,7 @@
             setRenderMode: mode => { setRenderMode(mode); refreshDevelopmentPreview(); },
             settings: {
               profile: () => activeProfile(currentParticipantId),
+              avatars,
               profileFor: userId => activeProfile(userId),
               saveName: name => savePreviewProfile("profile_updated", () => sendCommand("update_profile", { display_name: name })),
               saveStatus: (text, emoji) => savePreviewProfile("status_updated", () => sendCommand("set_status", { text, emoji, expires_at: null })),
@@ -6507,6 +6647,7 @@
               });
             },
             community: createCommunityHost({
+              http,
               requests: communityRequests, send: sendCommand, openDirect: openDirectChannel,
               openDirectForDelivery: userId => {
                 const requestId = openDirectChannel(userId);
@@ -6518,7 +6659,8 @@
               },
               selfId: () => currentParticipantId, channels: () => knownChannels, circles: () => knownCircles,
               slugify, channelSlug: scopedCircleChannelSlug, invitationToken: invitationValueToToken,
-              enrollment: enrollmentApi, chatAgents: circleChatAgentsApi, agentMemory: agentMemoryApi
+              enrollment: enrollmentApi, chatAgents: circleChatAgentsApi, agentMemory: agentMemoryApi,
+              circleProcesses: new CircleProcessApi(http)
             }),
             inboxState: () => ({
               channels: knownChannels,

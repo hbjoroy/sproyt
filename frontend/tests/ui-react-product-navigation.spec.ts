@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 
@@ -8,7 +9,11 @@ const directId = "00000000-0000-7000-8000-000000007301";
 const otherDirectId = "00000000-0000-7000-8000-000000007302";
 type Command = { type: string; request_id?: string; payload?: { channel_id?: string; circle_id?: string; sequence?: number } };
 
-async function fixture(page: Page, start = `channel=${channelId(29)}`, ranked = false) {
+async function fixture(page: Page, start = `channel=${channelId(29)}`, ranked = false, withHidden = false, withShared = false) {
+  if (process.env.SPROYT_E2E_EMBEDDED_CLIENT !== "1") {
+    const bundle = await readFile(new URL("../dist/app.js", import.meta.url), "utf8");
+    await page.route(/\/assets\/app\/[^/]+\/app.js$/, route => route.fulfill({ contentType: "text/javascript", body: bundle }));
+  }
   let socket: WebSocketRoute;
   let identity = "navigation-owner";
   const commands: Command[] = [];
@@ -26,8 +31,9 @@ async function fixture(page: Page, start = `channel=${channelId(29)}`, ranked = 
     created_by: "owner", created_at: "2026-01-01T00:00:00Z" }));
   const channels = circles.map((circle, index) => ({ id: channelId(index), slug: `channel-${index}`,
     name: `Kanal ${String(index + 1).padStart(2, "0")}`, kind: "private", circle_id: circle.id,
-    direct_user_id: null, is_direct: false, description: "", role: "member", last_read_sequence: 0,
+    direct_user_id: null, is_direct: false, description: "", role: "member", hidden: false, last_read_sequence: 0,
     latest_sequence: index === 0 ? 5 : 0 }));
+  if (withHidden) channels.push(...channels.slice(0, 2).map((channel, index) => ({ ...channel, id: channelId(40 + index), name: `Arkiv ${index + 1}`, hidden: true, latest_sequence: 0 })));
   const directs = [
     { id: directId, slug: "direct-ada", name: "Ada", direct_user_id: "ada" },
     { id: otherDirectId, slug: "direct-bert", name: "Bert", direct_user_id: "bert" }
@@ -51,7 +57,7 @@ async function fixture(page: Page, start = `channel=${channelId(29)}`, ranked = 
         case "ping": reply("pong"); break;
         case "list_users": reply("users_listed", { users: [] }); break;
         case "list_my_circles": reply("circles_listed", { circles: circles.map(circle => [circle, "member"]) }); break;
-        case "list_my_channels": reply("channels_listed", { channels: [...channels, ...directs] }); break;
+        case "list_my_channels": reply("channels_listed", { channels: [...channels, ...directs, ...(withShared ? [{ ...channels[0], id: channelId(70), name: "Fellesprat", circle_id: null, latest_sequence: 0 }] : [])] }); break;
         case "list_mentions": reply("mentions_listed", { mentions: [] }); break;
         case "list_tasks": reply("tasks_listed", { tasks: [] }); break;
         case "list_joinable_channels": reply("joinable_channels_listed", { circle_id: command.payload?.circle_id, channels: [] }); break;
@@ -69,12 +75,33 @@ async function fixture(page: Page, start = `channel=${channelId(29)}`, ranked = 
 }
 
 async function navigation(app: Locator) {
-  const back = app.getByRole("button", { name: "Samtalar", exact: true });
-  if (await back.isVisible()) await back.click();
   const result = app.getByRole("navigation", { name: "Samtalar", exact: true });
+  if (!await result.isVisible()) await app.getByRole("button", { name: "Samtalar", exact: true }).click();
   await expect(result).toBeVisible();
   return result;
 }
+
+test("the personal shortcut stays at the bottom while the conversation menu scrolls", async ({ page }) => {
+  const { app } = await fixture(page);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 600 });
+    const nav = await navigation(app);
+    const more = nav.getByRole("button", { name: /Andre kretsar/ });
+    if (await more.getAttribute("aria-expanded") === "false") await more.click();
+    const list = nav.locator(".sp-product-navigation");
+    const shortcut = nav.getByRole("button", { name: "Området mitt", exact: true });
+    await expect(shortcut).toBeInViewport({ ratio: 1 });
+    const before = (await shortcut.boundingBox())!;
+    const menu = (await nav.boundingBox())!;
+    expect(menu.y + menu.height - before.y - before.height).toBeLessThan(24);
+    expect(await list.evaluate(element => {
+      element.scrollTop = element.scrollHeight;
+      return element.scrollTop;
+    })).toBeGreaterThan(0);
+    await expect(shortcut).toBeInViewport({ ratio: 1 });
+    expect((await shortcut.boundingBox())!.y).toBeCloseTo(before.y, 0);
+  }
+});
 
 test("many circles start compact, retain pins and expansion, and search opens matches temporarily", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
@@ -177,6 +204,54 @@ for (const width of [1280, 320]) test(`direct directory has its own URL, new-mes
   await page.screenshot({ path: testInfo.outputPath(`product-navigation-${width}.png`) });
 });
 
+for (const width of [320, 740, 1280]) test(`Kretsrom keeps directory tabs and search visible at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await page.addInitScript(() => localStorage.setItem("sproyt.design.kretsrom.v1", "on"));
+  const { app } = await fixture(page, `channel=${directId}`);
+  const nav = app.locator(".kr-directory");
+  const circles = nav.getByRole("tab", { name: /^Kretsar/ });
+  const direct = nav.getByRole("tab", { name: /^Direktemeldingar/ });
+  const search = nav.getByRole("button", { name: "Søk i samtalar" });
+  async function expectSwitcher() {
+    for (const control of [circles, direct, search]) await expect(control).toBeInViewport({ ratio: 1 });
+    expect(await nav.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  }
+  await expect(direct).toHaveAttribute("aria-selected", "true");
+  await expectSwitcher();
+  await page.reload();
+  await expect(direct).toHaveAttribute("aria-selected", "true");
+  await expectSwitcher();
+  await circles.click();
+  const more = nav.getByRole("button", { name: "Fleire samtaleval" });
+  await more.click();
+  await expectSwitcher();
+  await more.click();
+  await expectSwitcher();
+  await circles.press("ArrowRight");
+  await expect(direct).toBeFocused();
+  await search.click();
+  const input = nav.getByRole("searchbox", { name: "Finn samtale" });
+  await expect(input).toBeFocused();
+  await input.fill("Ada");
+  await expect(nav.getByRole("button", { name: "Ada", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Bert", exact: true })).toBeHidden();
+  await search.click();
+  await expect(nav.getByRole("button", { name: "Bert", exact: true })).toBeVisible();
+  await nav.getByRole("button", { name: "Ada", exact: true }).click();
+  await expectSwitcher();
+  await search.click();
+  await expect(input).toBeFocused();
+  await input.fill("Bert");
+  await nav.getByRole("button", { name: "Bert", exact: true }).click();
+  await expect(input).toBeHidden();
+  await expectSwitcher();
+  const label = direct.locator("span").first();
+  await expect(label).toHaveCSS("text-overflow", "ellipsis");
+  if (width === 740 || width === 1280) {
+    expect(await label.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(width === 740);
+  }
+});
+
 test("a direct-channel deep link selects the direct tab and retains both direct conversations", async ({ page }) => {
   const { app } = await fixture(page, `channel=${directId}`);
   const nav = await navigation(app);
@@ -217,4 +292,57 @@ test("direct conversations rank server activity and defer movement during keyboa
   await composer.fill("");
   await composer.press("ArrowLeft");
   await expect(rows).toHaveText(["Bert", "Ada"]);
+});
+
+test("hidden channels remain compact within their own circles and searchable", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { app } = await fixture(page, `channel=${channelId(0)}`, false, true);
+  const nav = await navigation(app);
+  const first = nav.locator(`[data-conversation-group="circle:${circleId(0)}"]`);
+  const second = nav.locator(`[data-conversation-group="circle:${circleId(1)}"]`);
+  await nav.getByRole("button", { name: /Andre kretsar/ }).click();
+  await second.getByRole("button", { name: "Krets 02", exact: true }).click();
+  for (const group of [first, second]) await expect(group.getByRole("button", { name: "Andre kanalar (1)", exact: true })).toHaveAttribute("aria-expanded", "false");
+  expect(await first.getByRole("button", { name: "Andre kanalar (1)", exact: true }).evaluate(element => getComputedStyle(element).fontSize)).toBe("13px");
+  await first.getByRole("button", { name: "Andre kanalar (1)", exact: true }).click();
+  await expect(first.getByRole("button", { name: "# Arkiv 1", exact: true })).toBeVisible();
+  await expect(second.getByRole("button", { name: "# Arkiv 2", exact: true })).not.toBeVisible();
+  await expect(nav.getByRole("button", { name: /Gøymde kanalar/ })).toHaveCount(0);
+  await nav.getByRole("searchbox", { name: "Finn samtale" }).fill("Arkiv");
+  await expect(first.getByRole("button", { name: "# Arkiv 1", exact: true })).toBeVisible();
+  await expect(second.getByRole("button", { name: "# Arkiv 2", exact: true })).toBeVisible();
+  await nav.getByRole("searchbox", { name: "Finn samtale" }).fill("");
+  await first.getByRole("button", { name: "# Arkiv 1", exact: true }).click();
+  await expect(first.getByRole("button", { name: "Andre kanalar (1)", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await first.getByRole("button", { name: "Andre kanalar (1)", exact: true }).click();
+  await expect(first.getByRole("button", { name: "# Arkiv 1", exact: true })).not.toBeVisible();
+  for (const mode of ["light", "dark"] as const) for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: mode });
+    await navigation(app);
+    await expect(nav).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    if (process.env.SPROYT_HIDDEN_SCREENSHOTS) await page.screenshot({ path: `${process.env.SPROYT_HIDDEN_SCREENSHOTS}/${testInfo.project.name}-${mode}-${width}.png` });
+  }
+});
+
+test("Kretsrom retains normal circle and channel order with shared and hidden channels", async ({ page }) => {
+  const { app } = await fixture(page, undefined, false, true, true);
+  const groups = app.locator(".sp-product-nav-group");
+  const snapshot = () => groups.evaluateAll(nodes => nodes.map(group => ({
+    id: group.getAttribute("data-conversation-group"),
+    channels: Array.from(group.querySelectorAll(".sp-conversation-name"), el =>
+      el.firstChild?.textContent?.replace(/^#\s*/, "")),
+    folded: Boolean(group.closest(".sp-product-nav-others")),
+  })));
+  await expect(groups).toHaveCount(31);
+  const normal = await snapshot();
+  expect(normal[0]?.id).toBe("scope:shared");
+  expect(normal.some(group => group.folded)).toBe(true);
+  expect(normal.find(group => group.id === "circle:" + circleId(0))?.channels).toEqual(["Kanal 01", "Arkiv 1"]);
+  await page.evaluate(() => localStorage.setItem("sproyt.design.kretsrom.v1", "on"));
+  await page.reload();
+  await expect(app.locator(".kr-shell")).toBeAttached();
+  await expect(groups).toHaveCount(normal.length);
+  expect(await snapshot()).toEqual(normal);
 });

@@ -16,15 +16,14 @@ use crate::domain::{
     ChannelSequence, ChannelSlug, ChannelSummary, ChatMessage, ChatRepository, Circle, CircleId,
     CircleInvitation, CircleMembership, CircleRole, CreateChannel, CreateChatInvitation,
     CreateCircle, CreateCircleInvitation, DeleteCircle, DeleteMessage, DiscoverableChannel,
-    DisplayName, EditMessage, EnrollmentInvitation, EnrollmentInvitationState, ExportedChannel,
-    ExportedCircle, Handle, InboxMention, InvitationId, InvitationPreview, InvitationResponse,
-    InvitationTarget, InvitationTokenCommand, IssuedChatInvitation, IssuedEnrollmentInvitation,
-    IssuedInvitation, JoinChannel, LeaveChannel, LoadRecentMessages, MarkRead, MediaId,
-    MediaObject, MediaUpload, MediaVariant, Membership, MembershipRole, MessageBody, MessageId,
-    PORTABLE_USER_EXPORT_FORMAT, Policy, PortableUserExport, PrepareEnrollmentInvitation,
-    RenameCircle, RepositoryError, RepositoryFuture, SavedStatus, SendMessage, SetCircleMemberRole,
-    UpdateChannelDescription, User, UserId, UserProfile, UserTask, enrollment_email_hash,
-    enrollment_token_hash, generate_enrollment_token,
+    DisplayName, EditMessage, EnrollmentInvitation, EnrollmentInvitationState, Handle,
+    InboxMention, InvitationId, InvitationPreview, InvitationResponse, InvitationTarget,
+    InvitationTokenCommand, IssuedChatInvitation, IssuedEnrollmentInvitation, IssuedInvitation,
+    JoinChannel, LeaveChannel, LoadRecentMessages, MarkRead, MediaId, MediaObject, MediaUpload,
+    MediaVariant, Membership, MembershipRole, MessageBody, MessageId, Policy,
+    PrepareEnrollmentInvitation, RenameCircle, RepositoryError, RepositoryFuture, SavedStatus,
+    SendMessage, SetCircleMemberRole, UpdateChannelDescription, User, UserId, UserProfile,
+    UserTask, enrollment_email_hash, enrollment_token_hash, generate_enrollment_token,
 };
 use crate::integration::{
     AlertState, DeliveryResult, GRAFANA_PROVIDER, IncomingAlert, IncomingReport, IntegrationFuture,
@@ -113,6 +112,10 @@ pub struct SqliteChatRepository {
 
 impl SqliteChatRepository {
     #[cfg(test)]
+    pub(crate) fn event_store_for_test(&self) -> crate::events::EventStore {
+        crate::events::EventStore(crate::topics::TopicStore::Sqlite(self.pool.clone()))
+    }
+    #[cfg(test)]
     pub(crate) fn media_store_for_test(
         &self,
         limits: crate::media_store::UploadLimits,
@@ -141,17 +144,10 @@ impl SqliteChatRepository {
     }
 }
 
-impl ChatRepository for SqliteChatRepository {
-    fn health_check(&self) -> RepositoryFuture<'_, ()> {
-        Box::pin(async move {
-            sqlx::query_scalar::<_, i64>("select 1")
-                .fetch_one(&self.pool)
-                .await
-                .map_err(sql_error)
-                .map(|_| ())
-        })
-    }
-    fn upsert_user<'a>(&'a self, user: User) -> RepositoryFuture<'a, User> {
+use crate::{account_data::AccountExportRepository, domain::ProfileRepository};
+
+impl ProfileRepository for SqliteChatRepository {
+    fn upsert_user(&self, user: User) -> RepositoryFuture<'_, User> {
         Box::pin(async move {
             // Take the SQLite write reservation before checking a candidate
             // handle.  Deferred read transactions deadlock under parallel
@@ -242,6 +238,57 @@ impl ChatRepository for SqliteChatRepository {
             Ok(user)
         })
     }
+}
+
+impl AccountExportRepository for SqliteChatRepository {
+    fn start_user_export(
+        &self,
+        actor: UserId,
+        deadline: tokio::time::Instant,
+        permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> crate::account_data::AccountExportFuture<'_> {
+        use crate::account_data::{AccountExport, AccountExportError};
+
+        Box::pin(async move {
+            // A rollback-journal snapshot can delay SQLite writes. Bound the
+            // local export to less than the configured five-second busy wait.
+            let deadline =
+                deadline.min(tokio::time::Instant::now() + std::time::Duration::from_secs(4));
+            let mut tx = tokio::time::timeout_at(deadline, self.pool.begin())
+                .await
+                .map_err(|_| AccountExportError::Timeout)?
+                .map_err(sql_error)?;
+            Ok(AccountExport::start(
+                deadline,
+                permit,
+                |writer| async move {
+                    super::account_export::write_account_export!(tx, false, actor, writer)
+                },
+            ))
+        })
+    }
+}
+
+impl ChatRepository for SqliteChatRepository {
+    fn profile_avatar(&self, person: UserId) -> RepositoryFuture<'_, Option<Vec<u8>>> {
+        Box::pin(async move {
+            sqlx::query_scalar("select jpeg from profile_avatars where owner_id = $1")
+                .bind(person.to_string())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(sql_error)
+        })
+    }
+
+    fn health_check(&self) -> RepositoryFuture<'_, ()> {
+        Box::pin(async move {
+            sqlx::query_scalar::<_, i64>("select 1")
+                .fetch_one(&self.pool)
+                .await
+                .map_err(sql_error)
+                .map(|_| ())
+        })
+    }
 
     fn signup_ordinal<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Option<u64>> {
         Box::pin(async move {
@@ -313,6 +360,50 @@ impl ChatRepository for SqliteChatRepository {
             let rows = sqlx::query("select id, kind, display_name, handle, external_provider, external_subject, created_at, status_text, status_emoji, status_expires_at, exists(select 1 from signup_ordinals where user_id=users.id and ordinal<=50) early_adopter from users where kind = 'human' order by display_name collate nocase, id")
                 .fetch_all(&self.pool).await.map_err(sql_error)?;
             rows.into_iter().map(user_profile_from_row).collect()
+        })
+    }
+
+    fn person_card<'a>(
+        &'a self,
+        viewer: UserId,
+        person: UserId,
+    ) -> RepositoryFuture<'a, crate::domain::PersonCard> {
+        Box::pin(async move {
+            let row = sqlx::query(
+                "select u.*, o.ordinal, coalesce(o.ordinal <= 50, false) as early_adopter
+                from users u left join signup_ordinals o on o.user_id = u.id
+                where u.id = ? and u.kind = 'human' and exists
+                (select 1 from users viewer where viewer.id = ? and viewer.kind = 'human')",
+            )
+            .bind(person.to_string())
+            .bind(viewer.to_string())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(sql_error)?
+            .ok_or(RepositoryError::NotFound)?;
+            let ordinal = row
+                .try_get::<Option<i64>, _>("ordinal")
+                .map_err(storage)?
+                .map(u64::try_from)
+                .transpose()
+                .map_err(storage)?;
+            let profile = user_profile_from_row(row)?;
+            let rows = sqlx::query(
+                "select m.* from messages m
+                join channel_memberships membership on membership.channel_id = m.channel_id
+                where m.sender_id = ? and membership.user_id = ? and m.deleted_at is null
+                order by m.created_at desc, m.id desc limit 5",
+            )
+            .bind(person.to_string())
+            .bind(viewer.to_string())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(sql_error)?;
+            let messages = rows
+                .into_iter()
+                .map(chat_message)
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(crate::domain::PersonCard::new(profile, ordinal, messages))
         })
     }
 
@@ -542,6 +633,133 @@ impl ChatRepository for SqliteChatRepository {
                 })
             })
             .transpose()
+        })
+    }
+
+    fn open_personal_space(&self, owner: UserId) -> RepositoryFuture<'_, Channel> {
+        Box::pin(async move {
+            let mut tx = self
+                .pool
+                .begin_with("BEGIN IMMEDIATE")
+                .await
+                .map_err(sql_error)?;
+            let channel = open_personal_space(&mut tx, owner).await?;
+            tx.commit().await.map_err(sql_error)?;
+            Ok(channel)
+        })
+    }
+
+    fn personal_note(&self, owner: UserId) -> RepositoryFuture<'_, crate::domain::PersonalNote> {
+        Box::pin(async move {
+            let (markdown, revision) = sqlx::query_as(
+                "select note_markdown,note_revision from personal_spaces where owner_id=?",
+            )
+            .bind(owner.to_string())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(sql_error)?
+            .ok_or(RepositoryError::NotFound)?;
+            Ok(crate::domain::PersonalNote { markdown, revision })
+        })
+    }
+
+    fn save_personal_note(
+        &self,
+        owner: UserId,
+        note: crate::domain::PersonalNote,
+    ) -> RepositoryFuture<'_, crate::domain::PersonalNote> {
+        Box::pin(async move {
+            let revision = sqlx::query_scalar("update personal_spaces set note_markdown=?,note_revision=note_revision+1 where owner_id=? and note_revision=? returning note_revision")
+                .bind(&note.markdown)
+                .bind(owner.to_string())
+                .bind(note.revision)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(sql_error)?
+                .ok_or(RepositoryError::Conflict)?;
+            Ok(crate::domain::PersonalNote { revision, ..note })
+        })
+    }
+
+    fn save_personal_link(
+        &self,
+        owner: UserId,
+        source_id: MessageId,
+    ) -> RepositoryFuture<'_, Option<MessageId>> {
+        Box::pin(async move {
+            let mut tx = self
+                .pool
+                .begin_with("BEGIN IMMEDIATE")
+                .await
+                .map_err(sql_error)?;
+            let channel = open_personal_space(&mut tx, owner.clone()).await?;
+            let source: Option<(String, i64, Option<String>)> = sqlx::query_as(
+                "select m.channel_id,m.sequence,m.parent_message_id from messages m join channel_memberships cm on cm.channel_id=m.channel_id where m.id=? and cm.user_id=? and m.deleted_at is null",
+            )
+            .bind(source_id.as_uuid().to_string())
+            .bind(owner.to_string())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(sql_error)?;
+            let (source_channel, source_sequence, parent) =
+                source.ok_or(RepositoryError::NotFound)?;
+            let source_channel_id =
+                ChannelId::from_uuid(Uuid::parse_str(&source_channel).map_err(storage)?);
+            let existing = sqlx::query_scalar::<_, i64>(
+                "select 1 from personal_saved_links s join messages m on m.id=s.log_message_id where s.owner_id=? and s.source_message_id=? and m.deleted_at is null",
+            )
+            .bind(owner.to_string())
+            .bind(source_id.as_uuid().to_string())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(sql_error)?;
+            if existing.is_some() {
+                tx.commit().await.map_err(sql_error)?;
+                return Ok(None);
+            }
+            let parent = parent
+                .as_deref()
+                .map(Uuid::parse_str)
+                .transpose()
+                .map_err(storage)?
+                .map(MessageId::from_uuid);
+            let body = crate::domain::personal_link_body(
+                &source_channel_id,
+                source_id,
+                ChannelSequence::try_from(source_sequence).map_err(storage)?,
+                parent,
+            );
+            let channel_id = channel.id.to_string();
+            let sequence: i64 = sqlx::query_scalar("update channel_sequences set next_sequence=next_sequence+1 where channel_id=? returning next_sequence-1")
+                .bind(&channel_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(sql_error)?;
+            let message_id = MessageId::generate();
+            let now = persisted_now();
+            // The canonical link contains no mentions or attachments.
+            sqlx::query("insert into messages (id,channel_id,sender_id,sender_display_name,sequence,body,created_at) select ?,?,id,display_name,?,?,? from users where id=?")
+                .bind(message_id.as_uuid().to_string())
+                .bind(&channel_id)
+                .bind(sequence)
+                .bind(body.as_str())
+                .bind(now)
+                .bind(owner.to_string())
+                .execute(&mut *tx)
+                .await
+                .map_err(sql_error)?;
+            sqlx::query("insert into personal_saved_links (id,owner_id,source_channel_id,source_message_id,log_message_id,saved_at) values (?,?,?,?,?,?) on conflict(owner_id,source_message_id) do update set log_message_id=excluded.log_message_id,saved_at=excluded.saved_at")
+                .bind(Uuid::now_v7().to_string())
+                .bind(owner.to_string())
+                .bind(source_channel)
+                .bind(source_id.as_uuid().to_string())
+                .bind(message_id.as_uuid().to_string())
+                .bind(now)
+                .execute(&mut *tx)
+                .await
+                .map_err(sql_error)?;
+            tx.commit().await.map_err(sql_error)?;
+            Ok(Some(message_id))
         })
     }
 
@@ -859,100 +1077,6 @@ impl ChatRepository for SqliteChatRepository {
                 });
             }
             Ok(())
-        })
-    }
-
-    fn export_user_data<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, PortableUserExport> {
-        Box::pin(async move {
-            let mut transaction = self.pool.begin().await.map_err(sql_error)?;
-            let row = sqlx::query("select id, kind, display_name, handle, external_provider, external_subject, created_at from users where id = ?")
-                .bind(actor.to_string())
-                .fetch_optional(&mut *transaction)
-                .await
-                .map_err(sql_error)?
-                .ok_or(RepositoryError::NotFound)?;
-            let kind: String = row.try_get("kind").map_err(storage)?;
-            let user = User {
-                id: UserId::new(row.try_get::<String, _>("id").map_err(storage)?)
-                    .map_err(storage)?,
-                kind: crate::domain::PrincipalKind::parse(&kind)
-                    .ok_or_else(|| storage("invalid principal kind"))?,
-                display_name: DisplayName::new(
-                    row.try_get::<String, _>("display_name").map_err(storage)?,
-                )
-                .map_err(storage)?,
-                handle: row
-                    .try_get::<Option<String>, _>("handle")
-                    .map_err(storage)?
-                    .map(Handle::new)
-                    .transpose()
-                    .map_err(storage)?,
-                external_provider: row.try_get("external_provider").map_err(storage)?,
-                external_subject: row.try_get("external_subject").map_err(storage)?,
-                created_at: row.try_get("created_at").map_err(storage)?,
-            };
-            let signup_ordinal = sqlx::query_scalar::<_, i64>(
-                "select ordinal from signup_ordinals where user_id = ?",
-            )
-            .bind(actor.to_string())
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(sql_error)?
-            .map(|ordinal| u64::try_from(ordinal).map_err(|_| storage("invalid signup ordinal")))
-            .transpose()?;
-            let circle_rows = sqlx::query("select c.id, c.slug, c.name, c.created_by, c.created_at, m.role from circles c join circle_memberships m on m.circle_id = c.id where m.user_id = ? order by c.slug")
-                .bind(actor.to_string()).fetch_all(&mut *transaction).await.map_err(sql_error)?;
-            let circles = circle_rows
-                .into_iter()
-                .map(circle_with_role)
-                .map(|result| result.map(|(circle, role)| ExportedCircle { circle, role }))
-                .collect::<Result<Vec<_>, _>>()?;
-            let channel_rows = sqlx::query("select c.id,c.slug,c.name,c.kind,c.circle_id,c.description,(select case when d.user_a_id=? then d.user_b_id else d.user_a_id end from direct_conversations d where d.channel_id=c.id) as direct_user_id,case when exists(select 1 from direct_conversations d where d.channel_id=c.id) or exists(select 1 from direct_group_conversations g where g.channel_id=c.id) then 1 else 0 end as is_direct,m.role,m.last_read_sequence,coalesce((select max(sequence) from messages where channel_id=c.id),0) as latest_sequence from channels c join channel_memberships m on m.channel_id=c.id where m.user_id=? order by c.slug")
-                .bind(actor.to_string()).bind(actor.to_string()).fetch_all(&mut *transaction).await.map_err(sql_error)?;
-            let summaries = channel_rows
-                .into_iter()
-                .map(channel_summary)
-                .collect::<Result<Vec<_>, _>>()?;
-            let mut channels = Vec::with_capacity(summaries.len());
-            for channel in summaries {
-                let rows = sqlx::query("select id, channel_id, parent_message_id, sender_id, sender_display_name, sequence, body, created_at, edited_at, deleted_at from messages where channel_id = ? order by sequence")
-                    .bind(channel.id.to_string()).fetch_all(&mut *transaction).await.map_err(sql_error)?;
-                channels.push(ExportedChannel {
-                    channel,
-                    messages: rows
-                        .into_iter()
-                        .map(chat_message)
-                        .collect::<Result<Vec<_>, _>>()?,
-                });
-            }
-            let saved_emojis = sqlx::query_scalar(
-                "select emoji from personal_emojis where user_id=? order by slot",
-            )
-            .bind(actor.to_string())
-            .fetch_all(&mut *transaction)
-            .await
-            .map_err(sql_error)?;
-            let saved_statuses = sqlx::query(r#"select text,emoji,save_count,last_used_at from personal_statuses where user_id=? order by save_count desc,last_used_at desc,text,emoji"#)
-                .bind(actor.to_string()).fetch_all(&mut *transaction).await.map_err(sql_error)?
-                .into_iter().map(saved_status_from_row).collect::<Result<Vec<_>, _>>()?;
-            let agent_memories =
-                crate::chatbot::memory::repository::export_memory!(transaction, false, actor);
-            let favorite_circles = sqlx::query_scalar::<_, String>("select circle_id from circle_memberships where user_id=? and is_favorite=1 order by circle_id")
-                .bind(actor.to_string()).fetch_all(&mut *transaction).await.map_err(sql_error)?
-                .into_iter().map(|id| Uuid::parse_str(&id).map(CircleId::from_uuid).map_err(storage)).collect::<Result<Vec<_>, _>>()?;
-            transaction.commit().await.map_err(sql_error)?;
-            Ok(PortableUserExport {
-                format: PORTABLE_USER_EXPORT_FORMAT.to_owned(),
-                exported_at: Utc::now(),
-                user,
-                signup_ordinal,
-                saved_emojis,
-                saved_statuses,
-                favorite_circles,
-                circles,
-                channels,
-                agent_memories,
-            })
         })
     }
 
@@ -1314,6 +1438,15 @@ impl ChatRepository for SqliteChatRepository {
                     .execute(&mut *transaction)
                     .await
                     .map_err(sql_error)?;
+                let channel_id =
+                    circle_prat_id(&mut transaction, &circle_id, &command.actor.to_string())
+                        .await?;
+                sqlx::query("insert into channel_memberships(channel_id,user_id,role) values(?,?,'member') on conflict(channel_id,user_id) do nothing")
+                    .bind(channel_id)
+                    .bind(command.actor.to_string())
+                    .execute(&mut *transaction)
+                    .await
+                    .map_err(sql_error)?;
                 let row = sqlx::query(
                     "select role,joined_at from circle_memberships where circle_id=? and user_id=?",
                 )
@@ -1424,13 +1557,8 @@ impl ChatRepository for SqliteChatRepository {
                 InvitationTarget::Circle { circle_id } => {
                     sqlx::query("insert into circle_memberships(circle_id,user_id,role) values(?,?,'member') on conflict(circle_id,user_id) do nothing")
                         .bind(circle_id.to_string()).bind(command.actor.to_string()).execute(&mut *tx).await.map_err(sql_error)?;
-                    let existing: Option<String> = sqlx::query_scalar("select id from channels where circle_id=? and lower(name)='prat' order by id limit 1")
-                        .bind(circle_id.to_string()).fetch_optional(&mut *tx).await.map_err(sql_error)?;
-                    let id = existing.unwrap_or_else(|| Uuid::new_v4().to_string());
-                    sqlx::query("insert into channels(id,slug,name,kind,circle_id,created_by) values(?,?,'Prat','private',?,?) on conflict(slug) do nothing")
-                        .bind(&id).bind(format!("{}-prat", circle_id.to_string().replace('-', ""))).bind(circle_id.to_string()).bind(command.actor.to_string())
-                        .execute(&mut *tx).await.map_err(sql_error)?;
-                    id
+                    circle_prat_id(&mut tx, &circle_id.to_string(), &command.actor.to_string())
+                        .await?
                 }
                 InvitationTarget::Channel {
                     circle_id,
@@ -1572,25 +1700,59 @@ impl ChatRepository for SqliteChatRepository {
     fn list_joinable_channels<'a>(
         &'a self,
         actor: UserId,
-        circle_id: CircleId,
+        circle_id: Option<CircleId>,
     ) -> RepositoryFuture<'a, Vec<DiscoverableChannel>> {
         Box::pin(async move {
-            let member: Option<i64> = sqlx::query_scalar(
-                "select 1 from circle_memberships where circle_id=? and user_id=?",
+            let circle_id = circle_id.map(|id| id.to_string());
+            let admitted = sqlx::query_scalar::<_, i64>(
+                "select 1 from users where id=?1 and (?2 is null or exists(select 1 from circle_memberships cm where cm.circle_id=?2 and cm.user_id=?1))",
             )
-            .bind(circle_id.to_string())
             .bind(actor.to_string())
+            .bind(circle_id.as_deref())
             .fetch_optional(&self.pool)
             .await
             .map_err(sql_error)?;
-            if member.is_none() {
+            if admitted.is_none() {
                 return Err(RepositoryError::PermissionDenied);
             }
-            let rows = sqlx::query("select c.id,c.slug,c.name,c.kind,c.circle_id,c.created_by,c.description from channels c join circle_memberships cm on cm.circle_id=c.circle_id and cm.user_id=? left join channel_memberships m on m.channel_id=c.id and m.user_id=? where c.circle_id=? and c.kind!='private' and m.user_id is null order by c.slug")
-                .bind(actor.to_string()).bind(actor.to_string()).bind(circle_id.to_string()).fetch_all(&self.pool).await.map_err(sql_error)?;
+            let rows = sqlx::query(
+                "select c.id,c.slug,c.name,c.kind,c.circle_id,c.created_by,c.description
+                 from channels c
+                 where ((?2 is null and c.circle_id is null) or c.circle_id=?2)
+                   and c.kind in ('public','local')
+                   and exists(select 1 from users u where u.id=?1)
+                   and (?2 is null or exists(select 1 from circle_memberships cm where cm.circle_id=?2 and cm.user_id=?1))
+                   and not exists(select 1 from channel_memberships m where m.channel_id=c.id and m.user_id=?1)
+                 order by c.slug",
+            )
+            .bind(actor.to_string())
+            .bind(circle_id.as_deref())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(sql_error)?;
             rows.into_iter()
                 .map(discoverable_channel_from_row)
                 .collect()
+        })
+    }
+
+    fn resolve_channel_references(
+        &self,
+        actor: UserId,
+        source: ChannelId,
+        slugs: Vec<ChannelSlug>,
+    ) -> RepositoryFuture<'_, Vec<crate::domain::ResolvedChannelReference>> {
+        Box::pin(async move {
+            use super::channel_references::{ChannelReferenceRow, decode, statement};
+            let encoded = serde_json::to_string(&slugs).map_err(storage)?;
+            let rows = sqlx::query_as::<_, ChannelReferenceRow>(&statement(false))
+                .bind(actor.to_string())
+                .bind(source.to_string())
+                .bind(encoded)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(sql_error)?;
+            decode(rows)
         })
     }
 
@@ -1599,7 +1761,13 @@ impl ChatRepository for SqliteChatRepository {
         command: AddChannelMember,
     ) -> RepositoryFuture<'a, Membership> {
         Box::pin(async move {
-            let allowed: Option<i64> = sqlx::query_scalar("select 1 from channels c join channel_memberships owner on owner.channel_id=c.id and owner.user_id=? and owner.role in ('owner','moderator') join circle_memberships target on target.circle_id=c.circle_id and target.user_id=? where c.id=?")
+            let allowed: Option<i64> = sqlx::query_scalar(
+                "select 1 from channels c join channel_memberships owner on owner.channel_id=c.id \
+                 and owner.user_id=?1 and owner.role in ('owner','moderator') where c.id=?3 and (\
+                   (c.circle_id is null and c.kind in ('public','local') \
+                    and exists(select 1 from users u where u.id=?2 and u.kind='human')) \
+                   or exists(select 1 from circle_memberships target where target.circle_id=c.circle_id and target.user_id=?2))",
+            )
                 .bind(command.actor.to_string()).bind(command.user_id.to_string()).bind(command.channel_id.to_string()).fetch_optional(&self.pool).await.map_err(sql_error)?;
             if allowed.is_none() {
                 return Err(RepositoryError::PermissionDenied);
@@ -1612,18 +1780,18 @@ impl ChatRepository for SqliteChatRepository {
 
     fn leave_channel<'a>(&'a self, command: LeaveChannel) -> RepositoryFuture<'a, ()> {
         Box::pin(async move {
-            let row: Option<(String, String, Option<String>)> = sqlx::query_as(
-                "select m.role,c.name,c.circle_id from channel_memberships m join channels c on c.id=m.channel_id where m.channel_id = ? and m.user_id = ?",
+            let row: Option<(String, String, Option<String>, i64)> = sqlx::query_as(
+                "select m.role,c.name,c.circle_id,case when exists(select 1 from personal_spaces p where p.channel_id=c.id) then 1 else 0 end from channel_memberships m join channels c on c.id=m.channel_id where m.channel_id = ? and m.user_id = ?",
             )
             .bind(command.channel_id.to_string())
             .bind(command.actor.to_string())
             .fetch_optional(&self.pool)
             .await
             .map_err(sql_error)?;
-            let Some((role, name, circle_id)) = row else {
+            let Some((role, name, circle_id, is_personal)) = row else {
                 return Err(RepositoryError::NotFound);
             };
-            if circle_id.is_some() && name.eq_ignore_ascii_case("Prat") {
+            if is_personal != 0 || (circle_id.is_some() && name.eq_ignore_ascii_case("Prat")) {
                 return Err(RepositoryError::PermissionDenied);
             }
             let role = MembershipRole::parse(&role);
@@ -1652,12 +1820,116 @@ impl ChatRepository for SqliteChatRepository {
         })
     }
 
+    fn set_channel_events_enabled(
+        &self,
+        actor: UserId,
+        channel: ChannelId,
+        enabled: bool,
+    ) -> RepositoryFuture<'_, ()> {
+        Box::pin(async move {
+            let mut tx = self.pool.begin().await.map_err(sql_error)?;
+            if sqlx::query("update channels set events_enabled=events_enabled where id=?1 and not exists(select 1 from direct_conversations where channel_id=?1) and not exists(select 1 from direct_group_conversations where channel_id=?1) and not exists(select 1 from personal_spaces where channel_id=?1)").bind(channel.to_string()).execute(&mut *tx).await.map_err(sql_error)?.rows_affected()!=1 {return Err(RepositoryError::PermissionDenied)}
+            let result=sqlx::query("update channels set events_enabled=?1 where id=?2 and exists(select 1 from channel_memberships m where m.channel_id=?2 and m.user_id=?3 and m.role in ('owner','moderator') and (channels.circle_id is null or exists(select 1 from circle_memberships cm where cm.circle_id=channels.circle_id and cm.user_id=m.user_id)))").bind(enabled).bind(channel.to_string()).bind(actor.to_string()).execute(&mut *tx).await.map_err(sql_error)?;
+            if result.rows_affected() != 1 {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            let payload = serde_json::json!({"enabled":enabled});
+            sqlx::query("insert into audit_events(actor_id,action,target_kind,target_id,payload) values(?,'channel.events_availability_changed','channel',?,?)").bind(actor.to_string()).bind(channel.to_string()).bind(payload.to_string()).execute(&mut *tx).await.map_err(sql_error)?;
+            tx.commit().await.map_err(sql_error)?;
+            let _ = self.circle_updates.send(());
+            Ok(())
+        })
+    }
+    fn set_channel_hidden(
+        &self,
+        actor: UserId,
+        channel: ChannelId,
+        hidden: bool,
+    ) -> RepositoryFuture<'_, ()> {
+        Box::pin(async move {
+            let mut tx = self.pool.begin().await.map_err(sql_error)?;
+            if sqlx::query("update channels set hidden=hidden where id=?1 and not exists(select 1 from direct_conversations where channel_id=?1) and not exists(select 1 from direct_group_conversations where channel_id=?1) and not exists(select 1 from personal_spaces where channel_id=?1)").bind(channel.to_string()).execute(&mut *tx).await.map_err(sql_error)?.rows_affected()!=1 { return Err(RepositoryError::PermissionDenied); }
+            let result=sqlx::query("update channels set hidden=?1 where id=?2 and exists(select 1 from channel_memberships where channel_id=?2 and user_id=?3 and role in ('owner','moderator'))").bind(hidden).bind(channel.to_string()).bind(actor.to_string()).execute(&mut *tx).await.map_err(sql_error)?;
+            if result.rows_affected() != 1 {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            let payload = serde_json::json!({"hidden":hidden});
+            sqlx::query("insert into audit_events(actor_id,action,target_kind,target_id,payload) values(?,'channel.visibility_changed','channel',?,?)").bind(actor.to_string()).bind(channel.to_string()).bind(payload.to_string()).execute(&mut *tx).await.map_err(sql_error)?;
+            tx.commit().await.map_err(sql_error)?;
+            let _ = self.circle_updates.send(());
+            Ok(())
+        })
+    }
+    fn set_channel_member_role(
+        &self,
+        actor: UserId,
+        channel: ChannelId,
+        user: UserId,
+        role: MembershipRole,
+    ) -> RepositoryFuture<'_, ()> {
+        Box::pin(async move {
+            if !matches!(role, MembershipRole::Member | MembershipRole::Moderator) {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            let mut tx = self.pool.begin().await.map_err(sql_error)?;
+            if sqlx::query("update channels set hidden=hidden where id=?1 and not exists(select 1 from direct_conversations where channel_id=?1) and not exists(select 1 from direct_group_conversations where channel_id=?1) and not exists(select 1 from personal_spaces where channel_id=?1)").bind(channel.to_string()).execute(&mut *tx).await.map_err(sql_error)?.rows_affected()!=1 { return Err(RepositoryError::PermissionDenied); }
+            let result=sqlx::query("update channel_memberships set role=?1 where channel_id=?2 and user_id=?3 and role<>'owner' and exists(select 1 from channel_memberships a where a.channel_id=?2 and a.user_id=?4 and ((?1='moderator' and a.role in ('owner','moderator')) or (?1='member' and channel_memberships.role='moderator' and (a.role='owner' or (a.role='moderator' and a.user_id=?3)))))").bind(role.as_str()).bind(channel.to_string()).bind(user.to_string()).bind(actor.to_string()).execute(&mut *tx).await.map_err(sql_error)?;
+            if result.rows_affected() != 1 {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            let payload = serde_json::json!({"user_id":user,"role":role});
+            sqlx::query("insert into audit_events(actor_id,action,target_kind,target_id,payload) values(?,'channel.member_role_changed','channel',?,?)").bind(actor.to_string()).bind(channel.to_string()).bind(payload.to_string()).execute(&mut *tx).await.map_err(sql_error)?;
+            tx.commit().await.map_err(sql_error)?;
+            let _ = self.circle_updates.send(());
+            Ok(())
+        })
+    }
+    fn channel_governance(
+        &self,
+        actor: UserId,
+        channel: ChannelId,
+    ) -> RepositoryFuture<'_, crate::domain::ChannelGovernance> {
+        Box::pin(async move {
+            let rows=sqlx::query("select c.hidden,coalesce(c.events_enabled,exists(select 1 from channel_events ce where ce.channel_id=c.id)) as events_enabled,m.user_id,m.role from channels c join channel_memberships a on a.channel_id=c.id join channel_memberships m on m.channel_id=c.id where c.id=?1 and a.user_id=?2 order by m.user_id").bind(channel.to_string()).bind(actor.to_string()).fetch_all(&self.pool).await.map_err(sql_error)?;
+            let row = rows.first().ok_or(RepositoryError::PermissionDenied)?;
+            let events_enabled = row.try_get::<bool, _>("events_enabled").map_err(storage)?;
+            let hidden = row.try_get::<i64, _>("hidden").map_err(storage)? != 0;
+            let members = rows
+                .into_iter()
+                .map(|row| {
+                    Ok(crate::domain::ChannelMemberRole {
+                        user_id: UserId::new(row.try_get::<String, _>("user_id").map_err(storage)?)
+                            .map_err(storage)?,
+                        role: MembershipRole::parse(
+                            &row.try_get::<String, _>("role").map_err(storage)?,
+                        )
+                        .ok_or_else(|| storage("invalid membership role"))?,
+                    })
+                })
+                .collect::<Result<Vec<_>, RepositoryError>>()?;
+            Ok(crate::domain::ChannelGovernance {
+                hidden,
+                events_enabled,
+                members,
+            })
+        })
+    }
     fn list_channels_for_user<'a>(
         &'a self,
         actor: UserId,
     ) -> RepositoryFuture<'a, Vec<ChannelSummary>> {
         Box::pin(async move {
-            let rows = sqlx::query("select c.id,c.slug,c.name,c.kind,c.circle_id,c.description,(select case when d.user_a_id=? then d.user_b_id else d.user_a_id end from direct_conversations d where d.channel_id=c.id) as direct_user_id,case when exists(select 1 from direct_conversations d where d.channel_id=c.id) or exists(select 1 from direct_group_conversations g where g.channel_id=c.id) then 1 else 0 end as is_direct,m.role,m.last_read_sequence,coalesce((select max(sequence) from messages where channel_id=c.id),0) as latest_sequence from channels c join channel_memberships m on m.channel_id=c.id where m.user_id=? order by c.slug")
+            let rows = sqlx::query("select c.id,c.slug,c.name,c.kind,c.circle_id,c.description,c.hidden,coalesce(c.events_enabled,exists(select 1 from channel_events ce where ce.channel_id=c.id)) as events_enabled,(select case when d.user_a_id=? then d.user_b_id else d.user_a_id end from direct_conversations d where d.channel_id=c.id) as direct_user_id,case when exists(select 1 from direct_conversations d where d.channel_id=c.id) or exists(select 1 from direct_group_conversations g where g.channel_id=c.id) then 1 else 0 end as is_direct,case when exists(select 1 from personal_spaces p where p.channel_id=c.id) then 1 else 0 end as is_personal,
+                (select sender_display_name || ' · ' || substr(body,1,96) from messages
+                 where channel_id=c.id and parent_message_id is null and deleted_at is null
+                 order by sequence desc limit 1) as latest_excerpt,
+                coalesce((select r.sequence from messages r where r.channel_id=c.id and r.parent_message_id is null
+                  and r.deleted_at is null and r.sender_id<>m.user_id order by r.sequence desc limit 1),0) as latest_incoming_root_sequence,
+                exists(select 1 from messages r left join thread_read_markers t
+                  on t.root_message_id=r.parent_message_id and t.user_id=m.user_id
+                  where r.channel_id=c.id and r.parent_message_id is not null and r.deleted_at is null
+                  and r.sender_id<>m.user_id and r.sequence>coalesce(t.last_read_sequence,0)) as has_unread_thread_replies,
+                m.role,m.last_read_sequence,coalesce((select max(sequence) from messages where channel_id=c.id),0) as latest_sequence from channels c join channel_memberships m on m.channel_id=c.id where m.user_id=? order by c.slug")
                 .bind(actor.to_string()).bind(actor.to_string())
                 .fetch_all(&self.pool)
                 .await
@@ -2189,6 +2461,32 @@ impl ChatRepository for SqliteChatRepository {
         })
     }
 
+    fn mark_all_read<'a>(
+        &'a self,
+        actor: UserId,
+        through: std::collections::BTreeMap<uuid::Uuid, i64>,
+    ) -> RepositoryFuture<'a, ()> {
+        Box::pin(async move {
+            let limits = serde_json::to_string(&through).map_err(storage)?;
+            let mut tx = self.pool.begin().await.map_err(sql_error)?;
+            sqlx::query("with limits as (select key as channel_id, value as cutoff from json_each(?1))
+                update channel_memberships as cm set last_read_sequence = (
+                    select max(m.sequence) from messages m where m.channel_id=cm.channel_id and m.sequence<=limits.cutoff
+                ) from limits where cm.channel_id=limits.channel_id and cm.user_id=?2
+                  and exists(select 1 from messages m where m.channel_id=cm.channel_id and m.sequence>cm.last_read_sequence and m.sequence<=limits.cutoff)").bind(&limits).bind(actor.to_string()).execute(&mut *tx).await.map_err(sql_error)?;
+            sqlx::query("with limits as (select key as channel_id, value as cutoff from json_each(?1))
+                insert into thread_read_markers(root_message_id,user_id,last_read_sequence,updated_at)
+                select m.parent_message_id,cm.user_id,max(m.sequence),?3 from limits
+                join channel_memberships cm on cm.channel_id=limits.channel_id and cm.user_id=?2
+                join messages m on m.channel_id=cm.channel_id and m.sequence<=limits.cutoff
+                where m.parent_message_id is not null group by m.parent_message_id,cm.user_id
+                on conflict(root_message_id,user_id) do update set last_read_sequence=excluded.last_read_sequence,updated_at=excluded.updated_at
+                where thread_read_markers.last_read_sequence<excluded.last_read_sequence").bind(&limits).bind(actor.to_string()).bind(persisted_now()).execute(&mut *tx).await.map_err(sql_error)?;
+            tx.commit().await.map_err(sql_error)?;
+            Ok(())
+        })
+    }
+
     fn mark_thread_read<'a>(
         &'a self,
         actor: UserId,
@@ -2439,6 +2737,13 @@ impl ChatRepository for SqliteChatRepository {
 }
 
 impl ProcessRepository for SqliteChatRepository {
+    fn circle_processes<'a>(
+        &'a self,
+        query: crate::process::CircleProcessQuery,
+    ) -> ProcessRepositoryFuture<'a, crate::process::CircleProcessPage> {
+        Box::pin(crate::process::overview::list_sqlite(&self.pool, query))
+    }
+
     fn configure_task_route<'a>(
         &'a self,
         command: crate::process::ConfigureTaskRoute,
@@ -2682,7 +2987,8 @@ impl ProcessRepository for SqliteChatRepository {
                     definition_name: command.definition_name.clone(),
                     version: command.definition_version.clone(),
                     metadata: command.metadata,
-                },
+                }
+                .with_process_link(link_id)?,
             };
             sqlx::query("insert into process_links (id, channel_id, namespace, definition_name, definition_version, initiated_by, request_id, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)")
                 .bind(link_id.as_uuid().to_string()).bind(command.channel_id.to_string()).bind(&command.namespace)
@@ -2997,6 +3303,16 @@ impl ProcessRepository for SqliteChatRepository {
 }
 
 impl AgentRepository for SqliteChatRepository {
+    fn owned_access(&self, owner: UserId) -> AgentFuture<'_, Vec<crate::agent::OwnedAgentAccess>> {
+        Box::pin(async move {
+            sqlx::query_as(super::OWNED_AGENT_ACCESS)
+                .bind(owner.to_string())
+                .fetch_all(&self.pool)
+                .await
+                .map_err(sql_error)
+        })
+    }
+
     fn create_agent<'a>(&'a self, command: CreateAgent) -> AgentFuture<'a, CreatedAgent> {
         Box::pin(async move {
             if command.provider == crate::agent::CIRCLE_CHAT_PROVIDER
@@ -3391,6 +3707,56 @@ async fn load_membership(
     })
 }
 
+async fn open_personal_space(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    owner: UserId,
+) -> Result<Channel, RepositoryError> {
+    let human = sqlx::query_scalar::<_, i64>("select 1 from users where id=? and kind='human'")
+        .bind(owner.to_string())
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(sql_error)?;
+    if human.is_none() {
+        return Err(RepositoryError::PermissionDenied);
+    }
+    let existing = sqlx::query("select c.id,c.slug,c.name,c.kind,c.circle_id,c.created_by from personal_spaces p join channels c on c.id=p.channel_id where p.owner_id=?")
+        .bind(owner.to_string())
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(sql_error)?;
+    if let Some(row) = existing {
+        return channel_from_row(row);
+    }
+    let channel = crate::domain::personal_channel(owner.clone());
+    sqlx::query("insert into channels (id,slug,name,kind,created_by) values (?,?,?,'private',?)")
+        .bind(channel.id.to_string())
+        .bind(channel.slug.as_str())
+        .bind(channel.name.as_str())
+        .bind(owner.to_string())
+        .execute(&mut **tx)
+        .await
+        .map_err(sql_error)?;
+    sqlx::query("insert into channel_sequences (channel_id) values (?)")
+        .bind(channel.id.to_string())
+        .execute(&mut **tx)
+        .await
+        .map_err(sql_error)?;
+    // A member can use chat and media and has no delegation rights.
+    sqlx::query("insert into channel_memberships (channel_id,user_id,role) values (?,?,'member')")
+        .bind(channel.id.to_string())
+        .bind(owner.to_string())
+        .execute(&mut **tx)
+        .await
+        .map_err(sql_error)?;
+    sqlx::query("insert into personal_spaces (owner_id,channel_id) values (?,?)")
+        .bind(owner.to_string())
+        .bind(channel.id.to_string())
+        .execute(&mut **tx)
+        .await
+        .map_err(sql_error)?;
+    Ok(channel)
+}
+
 fn channel_summary(row: sqlx::sqlite::SqliteRow) -> Result<ChannelSummary, RepositoryError> {
     let id: String = row.try_get("id").map_err(storage)?;
     let slug: String = row.try_get("slug").map_err(storage)?;
@@ -3404,6 +3770,17 @@ fn channel_summary(row: sqlx::sqlite::SqliteRow) -> Result<ChannelSummary, Repos
     let last_read_sequence: i64 = row.try_get("last_read_sequence").map_err(storage)?;
     let latest_sequence: i64 = row.try_get("latest_sequence").map_err(storage)?;
     Ok(ChannelSummary {
+        latest_incoming_root_sequence: Some(
+            ChannelSequence::try_from(
+                row.try_get::<i64, _>("latest_incoming_root_sequence")
+                    .map_err(storage)?,
+            )
+            .map_err(storage)?,
+        ),
+        has_unread_thread_replies: row.try_get("has_unread_thread_replies").map_err(storage)?,
+        latest_excerpt: row.try_get("latest_excerpt").map_err(storage)?,
+        events_enabled: row.try_get::<bool, _>("events_enabled").map_err(storage)?,
+        hidden: row.try_get::<i64, _>("hidden").map_err(storage)? != 0,
         direct_activity: None,
         id: ChannelId::new(id).map_err(storage)?,
         slug: ChannelSlug::new(slug).map_err(storage)?,
@@ -3418,11 +3795,43 @@ fn channel_summary(row: sqlx::sqlite::SqliteRow) -> Result<ChannelSummary, Repos
             .transpose()
             .map_err(storage)?,
         is_direct: is_direct != 0,
+        is_personal: row.try_get::<i64, _>("is_personal").map_err(storage)? != 0,
         description,
         role: MembershipRole::parse(&role).ok_or_else(|| storage("invalid membership role"))?,
         last_read_sequence: ChannelSequence::try_from(last_read_sequence).map_err(storage)?,
         latest_sequence: ChannelSequence::try_from(latest_sequence).map_err(storage)?,
     })
+}
+
+async fn circle_prat_id(
+    connection: &mut sqlx::SqliteConnection,
+    circle_id: &str,
+    actor: &str,
+) -> Result<String, RepositoryError> {
+    const LOOKUP: &str =
+        "select id from channels where circle_id=? and lower(name)='prat' order by id limit 1";
+    if let Some(id) = sqlx::query_scalar(LOOKUP)
+        .bind(circle_id)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(sql_error)?
+    {
+        return Ok(id);
+    }
+    let slug = format!("{}-prat", circle_id.replace('-', ""));
+    sqlx::query("insert into channels(id,slug,name,kind,circle_id,created_by) values(?,?,'Prat','private',?,?) on conflict(slug) do nothing")
+        .bind(Uuid::new_v4().to_string())
+        .bind(slug)
+        .bind(circle_id)
+        .bind(actor)
+        .execute(&mut *connection)
+        .await
+        .map_err(sql_error)?;
+    sqlx::query_scalar(LOOKUP)
+        .bind(circle_id)
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(sql_error)
 }
 
 fn discoverable_channel_from_row(
@@ -3950,6 +4359,100 @@ mod tests {
     use super::*;
     use crate::domain::{MessageLimit, PrincipalKind, User};
     use tokio::sync::Barrier;
+
+    #[tokio::test]
+    async fn bundled_sqlite_contains_the_wal_page_size_security_fix() {
+        let repository = SqliteChatRepository::connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let version: String = sqlx::query_scalar("select sqlite_version()")
+            .fetch_one(&repository.pool)
+            .await
+            .unwrap();
+        let parts: Vec<u32> = version
+            .split('.')
+            .map(|part| part.parse().unwrap())
+            .collect();
+        assert_eq!(parts.len(), 3, "unexpected SQLite version: {version}");
+        assert!(
+            (parts[0], parts[1], parts[2]) >= (3, 54, 0),
+            "bundled SQLite {version} predates the RUSTSEC-2026-0459 fix"
+        );
+        repository.pool.close().await;
+    }
+
+    async fn remove_temporary_sqlite_file(path: &std::path::Path) -> std::io::Result<()> {
+        let mut retries = 0;
+        loop {
+            match std::fs::remove_file(path) {
+                // A closed pool's SQLite worker can briefly retain its Windows
+                // file handle. Retry only that sharing violation, for 200 ms.
+                Err(error) if cfg!(windows) && error.raw_os_error() == Some(32) && retries < 10 => {
+                    retries += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                result => return result,
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn sqlite_portable_export_deadline_releases_a_waiting_writer() {
+        use futures_util::{StreamExt, pin_mut};
+        use std::time::Duration;
+        use tokio::{sync::Semaphore, time::Instant};
+
+        let path = std::env::temp_dir().join(format!("sproyt-export-{}.sqlite", Uuid::now_v7()));
+        let url = format!("sqlite://{}", path.to_string_lossy().replace('\\', "/"));
+        let repository = SqliteChatRepository::connect(&url).await.unwrap();
+        repository.migrate().await.unwrap();
+        let owner = UserId::named("export-sqlite-owner");
+        sqlx::query("insert into users(id,kind,display_name) values(?,'human','Export owner')")
+            .bind(owner.to_string())
+            .execute(&repository.pool)
+            .await
+            .unwrap();
+
+        let permit = Arc::new(Semaphore::new(1)).try_acquire_owned().unwrap();
+        let export = repository
+            .start_user_export(owner, Instant::now() + Duration::from_secs(1), permit)
+            .await
+            .unwrap();
+        let stream = export.into_stream();
+        pin_mut!(stream);
+        assert!(
+            stream
+                .next()
+                .await
+                .unwrap()
+                .unwrap()
+                .starts_with(b"{\"format\":")
+        );
+
+        let pool = repository.pool.clone();
+        let writer = tokio::spawn(async move {
+            sqlx::query(
+                "insert into users(id,kind,display_name) values(?,'human','Concurrent writer')",
+            )
+            .bind(UserId::named("export-sqlite-writer").to_string())
+            .execute(&pool)
+            .await
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            !writer.is_finished(),
+            "the rollback-journal reader must still hold its snapshot"
+        );
+        tokio::time::timeout(Duration::from_secs(3), writer)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(stream.next().await.unwrap().is_err());
+
+        repository.pool.close().await;
+        remove_temporary_sqlite_file(&path).await.unwrap();
+    }
 
     #[tokio::test]
     async fn moderator_migration_preserves_memberships_and_does_not_fabricate_join_audits() {
@@ -4562,7 +5065,7 @@ mod tests {
             .unwrap();
         assert!(reopened.saved_statuses(owner).await.unwrap().is_empty());
         reopened.pool.close().await;
-        std::fs::remove_file(path).unwrap();
+        remove_temporary_sqlite_file(&path).await.unwrap();
     }
 
     #[tokio::test]
@@ -4594,7 +5097,7 @@ mod tests {
             .unwrap();
         assert!(reopened.saved_emojis(owner).await.unwrap().is_empty());
         reopened.pool.close().await;
-        std::fs::remove_file(path).unwrap();
+        remove_temporary_sqlite_file(&path).await.unwrap();
     }
 
     #[tokio::test]

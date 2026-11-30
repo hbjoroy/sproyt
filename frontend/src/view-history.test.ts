@@ -25,6 +25,11 @@ const anchor = (anchorId: string, sequence: number) => [{ key: "channel:a", posi
 
 const agentId = "00000000-0000-7000-8000-000000001001";
 const agentChannel = "00000000-0000-7000-8000-000000001002";
+test("event deep links survive canonical history serialization and retain channel scope", () => {
+  const target: ViewTarget = { kind: "conversation", channelId: "channel-one", eventId: "event-one" };
+  assert.deepEqual(readViewTarget(viewHref(target, "https://chat.test/?event=old&invite=secret")), target);
+  assert.equal(readViewTarget("https://chat.test/?event=event-one"), null);
+});
 test("agent settings panels and resource context round-trip as independent destinations", () => {
   const pages: ManagementTarget[] = [
     { kind: "chat-agents", circleId: "c" },
@@ -127,6 +132,23 @@ test("two visits to the same conversation restore distinct anchors and retain un
   f.history.forward(); f.history.restore(f.port.history.state);
   assert.equal(f.history.getSnapshot().positions[0]?.position.anchorId, "a-20");
   assert.equal((f.port.history.state as {otherFeature:string}).otherFeature, "keep");
+});
+
+test("browser Back to the directory remembers the outgoing thread and its reading positions", () => {
+  const f = fixture(); f.history.bindOwner("alice");
+  const directory: ViewTarget = { kind: "directory", scope: "circles" };
+  const thread: ViewTarget = { kind: "conversation", channelId: "a", threadId: "root" };
+  const positions = [...anchor("a-10", 10), { key: "thread:root", position: {
+    anchorId: "reply-12", sequence: 12, anchorOffset: -8, distanceFromBottom: 80
+  } }];
+  f.history.navigate(directory);
+  f.history.navigate(thread);
+  f.history.capture(positions);
+  f.history.back();
+  assert.deepEqual(f.history.restore(f.port.history.state), directory);
+  assert.deepEqual(f.history.getSnapshot().recent[0]?.target, thread);
+  f.history.openRecent(thread);
+  assert.deepEqual(f.history.getSnapshot().positions, positions);
 });
 
 test("refresh publications do not grow history; a new branch clears forward traversal", () => {

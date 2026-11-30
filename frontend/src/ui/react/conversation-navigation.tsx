@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { KretsromContext } from "./kretsrom-layout";
+import { useContext, useEffect, useLayoutEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
 import { Button, Status, TextField } from "@sproyt/ui/react";
 import type { ConversationGroup, ConversationNavigationProps } from "./conversation-view";
@@ -30,6 +31,8 @@ function unreadCount(groups: readonly ConversationGroup[]): number {
 }
 
 function UnreadBadge({ count }: { readonly count: number }) {
+  const kretsrom = useContext(KretsromContext);
+  if (kretsrom && count > 0) return <span role="img" aria-label="Nye meldingar" className="kr-unread-dot" />;
   return count > 0 ? <span className="sp-badge" aria-label={`${count} uleste`}>{count > 999 ? "999+" : count}</span> : null;
 }
 
@@ -104,6 +107,14 @@ function AccountNavigation(props: NavigationProps) {
   const legacyPins = props.favorites && profileReady ? localPreferences.entries.filter(entry => entry.pinned && !pinned.has(entry.id)
     && props.groups.some(group => group.id === entry.id)).map(entry => entry.id) : [];
   const directGroups = props.groups.filter(group => group.id === directGroupId);
+  const hiddenCount = props.groups.filter(group => group.id !== directGroupId)
+    .reduce((count, group) => count + group.conversations.filter(item => item.hidden).length, 0);
+  const selectedHiddenGroup = selectedGroup?.conversations.some(item => item.id === props.selectedId && item.hidden)
+    ? selectedGroup.id : undefined;
+  const [hiddenOpenGroups, setHiddenOpenGroups] = useState<ReadonlySet<string>>(() => new Set(selectedHiddenGroup ? [selectedHiddenGroup] : []));
+  useEffect(() => {
+    if (selectedHiddenGroup) setHiddenOpenGroups(previous => new Set([...previous, selectedHiddenGroup]));
+  }, [props.selectedId, selectedHiddenGroup]);
   const sharedGroups = props.groups.filter(group => group.id === "scope:shared");
   const circles = props.groups.filter(group => group.id !== directGroupId && group.id !== "scope:shared");
   const { preferred, others } = partitionNavigationCircles(circles, preferences, selectedGroup?.id);
@@ -145,6 +156,10 @@ function AccountNavigation(props: NavigationProps) {
 
   function select(group: ConversationGroup, channelId: string) {
     if (group.id.startsWith("circle:")) update(recordCircleSelection(preferences, group.id));
+    if (kretsrom && searchOpen) {
+      setSearchOpen(false);
+      props.onQueryChange("");
+    }
     props.onSelect(channelId);
   }
 
@@ -157,7 +172,8 @@ function AccountNavigation(props: NavigationProps) {
         <button type="button" className="sp-conversation" aria-current={item.id === props.selectedId ? "page" : undefined}
           onClick={() => select(group, item.id)}>
           {item.directGroup && <svg width="16" height="16" viewBox="0 0 24 24" role="img" aria-label="Gruppesamtale" className="sp-direct-group-icon"><circle cx="9" cy="8" r="3" /><path d="M3 21v-3a6 6 0 0112 0v3M16 5a3 3 0 010 6M18 15a5 5 0 013 4v2" /></svg>}
-          <span className="sp-conversation-name">{item.name}</span><UnreadBadge count={item.unread ?? 0} />
+          <span className="sp-conversation-name">{kretsrom ? item.name.replace(/^# /, "#") : item.name}
+            {kretsrom && item.excerpt && <small className="kr-excerpt">{item.excerpt}</small>}</span><UnreadBadge count={item.unread ?? 0} />
         </button>
         {item.action && <div className="sp-conversation-actions">{item.action}</div>}
       </div>)}
@@ -165,6 +181,9 @@ function AccountNavigation(props: NavigationProps) {
   }
 
   function groupSection(group: ConversationGroup) {
+    const visible = { ...group, conversations: group.conversations.filter(item => !item.hidden) };
+    const hidden = { ...group, conversations: group.conversations.filter(item => item.hidden) };
+    const hiddenOpen = searching || hiddenOpenGroups.has(group.id);
     const preference = preferences.entries.find(entry => entry.id === group.id);
     const isCircle = group.id.startsWith("circle:");
     const open = searching || revealedGroup === group.id || (preference?.expanded ?? selectedGroup?.id === group.id);
@@ -176,6 +195,7 @@ function AccountNavigation(props: NavigationProps) {
         <h2><button type="button" title={group.name} className="sp-product-nav-disclosure" aria-expanded={open} aria-controls={panelId} aria-disabled={searching || undefined}
           onClick={() => { if (searching) return; setRevealedGroup(undefined); update(setCircleExpanded(preferences, group.id, !open)); }}>
           <span className="sp-product-nav-chevron" aria-hidden="true">{open ? "⌄" : "›"}</span>
+          <span className="sp-kretsrom-circle-mark" aria-hidden="true">{Array.from(group.name.trim())[0]}</span>
           <span className="sp-product-nav-name">{group.name}</span><UnreadBadge count={unreadCount([group])} />
         </button></h2>
         {isCircle && <button type="button" className="sp-product-nav-pin" aria-pressed={preference?.pinned ?? false}
@@ -187,7 +207,22 @@ function AccountNavigation(props: NavigationProps) {
         </button>}
         {group.actions && <div className="sp-product-nav-group-actions">{group.actions}</div>}
       </div>
-      <div id={panelId} hidden={!open}>{rows(group)}</div>
+      <div id={panelId} hidden={!open}>
+        {(visible.conversations.length > 0 || hidden.conversations.length === 0) && rows(visible)}
+        {hidden.conversations.length > 0 && <div className="sp-product-nav-others">
+          <button type="button" className="sp-product-nav-disclosure" aria-expanded={hiddenOpen} aria-controls={`${panelId}-hidden`}
+            aria-disabled={searching || undefined}
+            onClick={() => { if (searching) return; setHiddenOpenGroups(previous => {
+              const next = new Set(previous);
+              if (next.has(group.id)) next.delete(group.id); else next.add(group.id);
+              return next;
+            }); }}>
+            <span className="sp-product-nav-chevron" aria-hidden="true">{hiddenOpen ? "⌄" : ">"}</span>
+            <span className="sp-product-nav-name">{props.hiddenChannelsLabel ?? "Andre kanalar"} ({hidden.conversations.length})</span><UnreadBadge count={unreadCount([hidden])} />
+          </button>
+          <div id={`${panelId}-hidden`} hidden={!hiddenOpen}>{rows(hidden)}</div>
+        </div>}
+      </div>
     </section>;
   }
 
@@ -200,20 +235,52 @@ function AccountNavigation(props: NavigationProps) {
     event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-scope="${next}"]`)?.focus();
   }
 
-  return <div ref={navigation} className="sp-product-navigation">
-    <TextField label="Finn samtale" type="search" value={props.query}
-      onChange={event => props.onQueryChange(event.currentTarget.value)} />
-    <div className="sp-product-nav-tabs" role="tablist" aria-label="Samtalar">
-      {(["circles", "direct"] as const).map(value => <button key={value} type="button" role="tab"
-        id={`${id}-${value}-tab`} data-scope={value} aria-selected={scope === value} aria-controls={`${id}-${value}-panel`}
-        tabIndex={scope === value ? 0 : -1} onKeyDown={tabKey} onClick={() => { setScope(value); props.onDirectoryScopeChange?.(value); }}>
-        <span>{value === "circles" ? "Kretsar" : "Direktemeldingar"}</span>
-        <UnreadBadge count={unreadCount(value === "circles" ? [...sharedGroups, ...circles] : directGroups)} />
-        {searching && <span className="sp-product-nav-match-count" aria-label="søkjetreff">
-          {(value === "circles" ? [...sharedGroups, ...circles] : directGroups).reduce((count, group) => count + group.conversations.length, 0)}
-        </span>}
-      </button>)}
-    </div>
+  const kretsrom = useContext(KretsromContext);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [marking, setMarking] = useState(false);
+  const [markError, setMarkError] = useState(false);
+  async function markAllRead() {
+    if (marking || !props.ownerId || !props.markAllRead) return;
+    setMarking(true);
+    setMarkError(false);
+    try { await props.markAllRead(props.ownerId); }
+    catch { setMarkError(true); }
+    finally { setMarking(false); }
+  }
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (searchOpen) searchInput.current?.focus();
+  }, [searchOpen]);
+  const searchField = <TextField ref={searchInput} label="Finn samtale" type="search" value={props.query}
+      onChange={event => props.onQueryChange(event.currentTarget.value)} />;
+  const tabs = <div className="sp-product-nav-tabs" role="tablist" aria-label="Samtalar">
+    {(["circles", "direct"] as const).map(value => <button key={value} type="button" role="tab"
+      id={`${id}-${value}-tab`} data-scope={value} aria-selected={scope === value} aria-controls={`${id}-${value}-panel`}
+      tabIndex={scope === value ? 0 : -1} onKeyDown={tabKey} onClick={() => { setScope(value); props.onDirectoryScopeChange?.(value); }}>
+      <span>{value === "circles" ? "Kretsar" : "Direktemeldingar"}</span>
+      <UnreadBadge count={unreadCount(value === "circles" ? [...sharedGroups, ...circles] : directGroups)} />
+      {searching && <span className="sp-product-nav-match-count" aria-label="søkjetreff">
+        {(value === "circles" ? [...sharedGroups, ...circles] : directGroups).reduce((count, group) => count + group.conversations.length, 0)}
+      </span>}
+    </button>)}
+  </div>;
+  const directory = <div className="sp-product-navigation" data-directory-options={optionsOpen}>
+    {kretsrom && <div className="kr-directory-heading">
+      <span>{scope === "circles" ? "Vennekretsar" : "Direktemeldingar"}</span>
+      <button type="button" aria-label="Fleire samtaleval" aria-expanded={optionsOpen}
+        onClick={() => setOptionsOpen(value => !value)}>•••</button>
+    </div>}
+    {props.ownerId && props.markAllRead && props.directoryReady && (props.hasUnread || marking) &&
+      <div className="sp-mark-all-read">
+        <Button variant="quiet" disabled={marking} onClick={() => void markAllRead()}
+          title="Marker meldingar i alle kanalar, direktemeldingar og trådar som lesne">
+          {marking ? "Markerer som lese …" : "Marker alt som lese"}
+        </Button>
+        {markError && <Status tone="error">Klarte ikkje å markere som lese. Prøv igjen.</Status>}
+      </div>}
+    {!kretsrom && searchField}
+    {!kretsrom && tabs}
     <div role="tabpanel" id={`${id}-circles-panel`} aria-labelledby={`${id}-circles-tab`} hidden={scope !== "circles"}>
       {saved.ownerId === props.ownerId && saved.error && <Status tone="error">{saved.error} <button type="button" onClick={() => props.favorites?.retry(props.ownerId)}>Prøv favorittane på nytt</button></Status>}
       {legacyPins.length > 0 && <details className="sp-product-nav-legacy-pins"><summary>Tidlegare lokale favorittar</summary>
@@ -234,8 +301,8 @@ function AccountNavigation(props: NavigationProps) {
         </button>
         <div id={`${id}-others`} hidden={!othersOpen}>{others.map(groupSection)}</div>
       </div>}
-      {sharedGroups.length + circles.length === 0 && <DirectoryEmptyState scope="circles" searching={searching} onFindChannels={props.onFindChannels} onInvitation={props.onInvitation} />}
-      {sharedGroups.length + circles.length > 0 && !searching && [...sharedGroups, ...circles].every(group => !group.conversations.length)
+      {sharedGroups.length + circles.length === 0 && hiddenCount === 0 && <DirectoryEmptyState scope="circles" searching={searching} onFindChannels={props.onFindChannels} onInvitation={props.onInvitation} />}
+      {sharedGroups.length + circles.length > 0 && hiddenCount === 0 && !searching && [...sharedGroups, ...circles].every(group => !group.conversations.length)
         && <p className="sp-product-nav-empty">Ingen kanalar enno. Opne menyen ved ein krets for å finne eller opprette ein kanal.</p>}
       </>}
     </div>
@@ -252,5 +319,25 @@ function AccountNavigation(props: NavigationProps) {
     {props.onFindChannels && !(scope === "circles" && props.directoryReady !== false && !searching && sharedGroups.length + circles.length === 0)
       && <Button variant="quiet" className="sp-product-nav-guide" onClick={props.onFindChannels}>Finn kretsar og kanalar</Button>}
     {props.footer && <div className="sp-product-nav-footer">{props.footer}</div>}
+  </div>;
+  return <div ref={navigation} className="sp-product-nav-layout">
+    {kretsrom && <div className="kr-directory-controls">
+      <div className="kr-directory-switcher">
+        {tabs}
+        <button className="kr-directory-search" type="button" aria-label="Søk i samtalar" title="Søk i samtalar"
+          aria-expanded={searchOpen} aria-controls={`${id}-search`} onClick={() => {
+            if (searchOpen) props.onQueryChange("");
+            else props.onDirectoryScopeChange?.(scope);
+            setSearchOpen(!searchOpen);
+          }}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="10" cy="10" r="6" /><path d="m15 15 6 6" />
+          </svg>
+        </button>
+      </div>
+      <div id={`${id}-search`} hidden={!searchOpen}>{searchField}</div>
+    </div>}
+    {directory}
+    {props.personalShortcut && <div className="sp-product-nav-shortcut">{props.personalShortcut}</div>}
   </div>;
 }

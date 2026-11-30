@@ -85,6 +85,18 @@ pub struct RotatedCredential {
     pub credential_expires_at: DateTime<Utc>,
 }
 
+/// Non-secret metadata for one channel permission of an owner-managed MCP agent.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct OwnedAgentAccess {
+    pub agent_id: String,
+    pub display_name: String,
+    pub profile_expires_at: Option<DateTime<Utc>>,
+    pub credential_expires_at: Option<DateTime<Utc>>,
+    pub channel_id: Option<String>,
+    pub scope: Option<String>,
+    pub grant_expires_at: Option<DateTime<Utc>>,
+}
+
 #[derive(Clone, Debug)]
 pub struct GrantAgent {
     pub actor: UserId,
@@ -106,6 +118,7 @@ pub struct AgentPrincipal {
 }
 
 pub trait AgentRepository: Send + Sync + 'static {
+    fn owned_access(&self, owner: UserId) -> AgentFuture<'_, Vec<OwnedAgentAccess>>;
     fn create_agent<'a>(&'a self, command: CreateAgent) -> AgentFuture<'a, CreatedAgent>;
     fn grant_agent<'a>(&'a self, command: GrantAgent) -> AgentFuture<'a, Uuid>;
     fn revoke_grant<'a>(&'a self, actor: UserId, grant_id: Uuid) -> AgentFuture<'a, ()>;
@@ -147,6 +160,12 @@ pub struct AgentService {
 impl AgentService {
     pub fn new(repository: SharedAgentRepository) -> Self {
         Self { repository }
+    }
+    pub async fn owned_access(
+        &self,
+        owner: UserId,
+    ) -> Result<Vec<OwnedAgentAccess>, RepositoryError> {
+        self.repository.owned_access(owner).await
     }
     pub async fn create(&self, command: CreateAgent) -> Result<CreatedAgent, RepositoryError> {
         self.repository.create_agent(command).await
