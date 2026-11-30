@@ -1,3 +1,6 @@
+pub mod overview;
+pub use overview::{CircleProcessPage, CircleProcessQuery};
+
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
@@ -199,6 +202,11 @@ pub struct OutboxJob {
 }
 
 pub trait ProcessRepository: Send + Sync + 'static {
+    fn circle_processes<'a>(
+        &'a self,
+        query: CircleProcessQuery,
+    ) -> ProcessRepositoryFuture<'a, CircleProcessPage>;
+
     fn enqueue_start<'a>(
         &'a self,
         command: EnqueueProcessStart,
@@ -278,6 +286,7 @@ pub type SharedProcessRepository = Arc<dyn ProcessRepository>;
 #[derive(Clone)]
 pub struct ProcessService {
     repository: SharedProcessRepository,
+    overview: Option<(Client, String)>,
 }
 
 impl ProcessService {
@@ -288,7 +297,28 @@ impl ProcessService {
         if let Some(gateway) = gateway {
             tokio::spawn(run_outbox(repository.clone(), gateway));
         }
-        Self { repository }
+        Self {
+            repository,
+            overview: None,
+        }
+    }
+
+    pub(crate) fn with_overview_gateway(
+        mut self,
+        gateway: &HeartGateway,
+    ) -> Result<Self, ProcessError> {
+        let http = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| ProcessError::unavailable("could not configure Heart overview client"))?;
+        self.overview = Some((http, gateway.base_url.clone()));
+        Ok(self)
+    }
+
+    pub(crate) fn overview_connection(&self) -> Option<(&Client, &str)> {
+        self.overview
+            .as_ref()
+            .map(|(client, base)| (client, base.as_str()))
     }
 
     pub async fn enqueue_start(
@@ -404,6 +434,13 @@ impl ProcessService {
             return Err(RepositoryError::Conflict);
         }
         self.repository.configure_process_role(command).await
+    }
+
+    pub async fn circle_processes(
+        &self,
+        query: CircleProcessQuery,
+    ) -> Result<CircleProcessPage, RepositoryError> {
+        self.repository.circle_processes(query).await
     }
 
     pub async fn list_process_applications(
@@ -590,6 +627,27 @@ pub struct StartProcess {
     pub definition_name: String,
     pub version: Option<String>,
     pub metadata: Value,
+}
+
+impl StartProcess {
+    pub(crate) fn with_process_link(
+        mut self,
+        link_id: ProcessLinkId,
+    ) -> Result<Self, RepositoryError> {
+        if self.metadata.is_null() {
+            self.metadata = serde_json::json!({});
+        }
+        // Correlation belongs to the durable server-generated link. Never trust
+        // a caller-supplied value or leave this only in the transient worker.
+        self.metadata
+            .as_object_mut()
+            .ok_or(RepositoryError::Conflict)?
+            .insert(
+                "process_link_id".into(),
+                Value::String(link_id.as_uuid().to_string()),
+            );
+        Ok(self)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -870,6 +928,50 @@ mod tests {
         response::IntoResponse,
         routing::{get, post},
     };
+
+    #[test]
+    fn start_metadata_uses_server_process_link() {
+        let link_id = ProcessLinkId::generate();
+        for metadata in [
+            Value::Null,
+            serde_json::json!({"title":"Dinner", "process_link_id":"spoofed"}),
+        ] {
+            let command = StartProcess {
+                namespace: "sproyt".into(),
+                definition_name: "sproyt-event-planning".into(),
+                version: Some("1.0.0".into()),
+                metadata: metadata.clone(),
+            }
+            .with_process_link(link_id)
+            .unwrap();
+            assert_eq!(
+                command.metadata["process_link_id"],
+                link_id.as_uuid().to_string()
+            );
+            if let Some(title) = metadata.get("title") {
+                assert_eq!(&command.metadata["title"], title);
+            }
+        }
+    }
+
+    #[test]
+    fn start_metadata_rejects_non_objects() {
+        for metadata in [
+            serde_json::json!([]),
+            serde_json::json!("value"),
+            serde_json::json!(1),
+            serde_json::json!(true),
+        ] {
+            let result = StartProcess {
+                namespace: "sproyt".into(),
+                definition_name: "sproyt-event-planning".into(),
+                version: Some("1.0.0".into()),
+                metadata,
+            }
+            .with_process_link(ProcessLinkId::generate());
+            assert!(matches!(result, Err(RepositoryError::Conflict)));
+        }
+    }
 
     #[derive(Clone)]
     struct HeartContractState {

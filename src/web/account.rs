@@ -1,7 +1,7 @@
 use axum::{
     Json,
     extract::{Path, Query, State},
-    http::{HeaderMap, HeaderName, HeaderValue},
+    http::HeaderMap,
     response::IntoResponse,
 };
 use serde::Deserialize;
@@ -29,7 +29,7 @@ pub(crate) struct SavedStatusInput {
     emoji: String,
 }
 
-async fn favorite_account(
+async fn current_account(
     state: &AppState,
     query: WsQuery,
     headers: &HeaderMap,
@@ -45,7 +45,7 @@ async fn favorite_account(
     {
         return Err((
             axum::http::StatusCode::CONFLICT,
-            "Kontoen vart endra. Last favorittane på nytt.",
+            "Kontoen vart endra. Prøv igjen på rett konto.",
         )
             .into_response());
     }
@@ -57,12 +57,31 @@ async fn favorite_account(
     Ok(principal)
 }
 
+pub(crate) async fn mark_all_read(
+    State(state): State<AppState>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+    Json(through): Json<std::collections::BTreeMap<uuid::Uuid, i64>>,
+) -> axum::response::Response {
+    let principal = match current_account(&state, query, &headers).await {
+        Ok(principal) => principal,
+        Err(response) => return response,
+    };
+    if through.values().any(|sequence| *sequence < 0) {
+        return axum::http::StatusCode::BAD_REQUEST.into_response();
+    }
+    match state.chat.mark_all_read(principal.user.id, through).await {
+        Ok(()) => axum::http::StatusCode::NO_CONTENT.into_response(),
+        Err(error) => chat_error_response(error),
+    }
+}
+
 pub(crate) async fn favorite_circles(
     State(state): State<AppState>,
     Query(query): Query<WsQuery>,
     headers: HeaderMap,
 ) -> axum::response::Response {
-    let principal = match favorite_account(&state, query, &headers).await {
+    let principal = match current_account(&state, query, &headers).await {
         Ok(principal) => principal,
         Err(response) => return response,
     };
@@ -106,7 +125,7 @@ async fn change_favorite_circle(
     headers: HeaderMap,
     favorite: bool,
 ) -> axum::response::Response {
-    let principal = match favorite_account(&state, query, &headers).await {
+    let principal = match current_account(&state, query, &headers).await {
         Ok(principal) => principal,
         Err(response) => return response,
     };
@@ -331,52 +350,6 @@ pub(crate) async fn record_client_event(
     axum::http::StatusCode::NO_CONTENT.into_response()
 }
 
-pub(crate) async fn export_my_data(
-    State(state): State<AppState>,
-    Query(query): Query<WsQuery>,
-    headers: HeaderMap,
-) -> axum::response::Response {
-    let principal = match authenticate_http(&state, query, &headers).await {
-        Ok(principal) => principal,
-        Err(error) => return auth_error_response(error),
-    };
-    if let Err(error) = state.chat.ensure_user(principal.user.clone()).await {
-        return chat_error_response(error);
-    }
-    let export = match state.chat.export_user_data(principal.user.id.clone()).await {
-        Ok(export) => export,
-        Err(error) => return chat_error_response(error),
-    };
-    let body = match serde_json::to_vec_pretty(&export) {
-        Ok(body) => body,
-        Err(_) => return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    };
-    let filename = format!(
-        "attachment; filename=\"sproyt-export-{}.json\"",
-        principal.user.id
-    );
-    let Ok(disposition) = HeaderValue::from_str(&filename) else {
-        return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
-    let mut response = body.into_response();
-    response.headers_mut().insert(
-        axum::http::header::CONTENT_TYPE,
-        HeaderValue::from_static("application/json; charset=utf-8"),
-    );
-    response
-        .headers_mut()
-        .insert(axum::http::header::CONTENT_DISPOSITION, disposition);
-    response.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
-        HeaderValue::from_static("no-store"),
-    );
-    response.headers_mut().insert(
-        HeaderName::from_static("x-content-type-options"),
-        HeaderValue::from_static("nosniff"),
-    );
-    response
-}
-
 pub(crate) async fn notification_settings(
     State(state): State<AppState>,
     Query(query): Query<WsQuery>,
@@ -489,4 +462,23 @@ pub(crate) async fn unsubscribe_push(
         Ok(()) => axum::http::StatusCode::NO_CONTENT.into_response(),
         Err(error) => repository_response(error),
     }
+}
+
+pub(crate) async fn person_card(
+    State(state): State<AppState>,
+    Path(person): Path<uuid::Uuid>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+) -> Result<axum::response::Response, axum::response::Response> {
+    let viewer = crate::web::personal_space::authenticated_user(&state, query, &headers).await?;
+    let card = state
+        .chat
+        .person_card(viewer.id, crate::domain::UserId::from_uuid(person))
+        .await
+        .map_err(chat_error_response)?;
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "private, no-store")],
+        Json(card),
+    )
+        .into_response())
 }

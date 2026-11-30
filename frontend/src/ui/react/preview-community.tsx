@@ -1,3 +1,4 @@
+import { PersonCardButton } from "./person-card";
 import { DestinationPage } from "./workspace-page";
 import { ChannelChatAgentsPanel } from "./channel-chat-agents";
 import channelSettingsCss from "./channel-settings.css";
@@ -5,6 +6,7 @@ import { Button, PersonList, Status, TextField } from "@sproyt/ui/react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CircleChatAgentApi } from "../../chat-agents";
 import type { AgentMemoryApi } from "../../agent-memory";
+import type { CircleProcessApi } from "../../circle-processes";
 import type { Channel, Circle, UserProfile } from "../../types";
 import type { ConversationSnapshot } from "../../application/conversation-snapshot";
 import { MarkdownContent } from "./markdown-content";
@@ -14,8 +16,13 @@ import { DirectMessagePicker, useCommunityViewScope } from "./direct-message-pic
 import type { CommunityDestination } from "../../application/management-target";
 export type { CommunityDestination } from "../../application/management-target";
 export interface CommunityHost {
+  channelGovernance?(channelId: string): Promise<import("../../channel-governance").ChannelGovernance>;
+  setEventsEnabled?(channelId: string, enabled: boolean): Promise<import("../../channel-governance").ChannelGovernance>;
+  hideChannel?(channelId: string, hidden: boolean): Promise<import("../../channel-governance").ChannelGovernance>;
+  channelMemberRole?(channelId: string, userId: string, role: "member" | "moderator"): Promise<import("../../channel-governance").ChannelGovernance>;
   chatAgents?: CircleChatAgentApi;
   agentMemory?: AgentMemoryApi;
+  circleProcesses?: CircleProcessApi;
   selfId(): string | null;
   users(): Promise<UserProfile[]>;
   members(channelId: string): Promise<UserProfile[]>;
@@ -26,7 +33,7 @@ export interface CommunityHost {
   setCircleMemberRole(circleId: string, userId: string, role: "member" | "moderator"): Promise<void>;
   renameCircle(circleId: string, name: string): Promise<void>;
   createChannel(circleId: string | null, name: string, kind: "public" | "local" | "private"): Promise<void>;
-  joinable(circleId: string): Promise<Array<{ id: string; name: string; description: string }>>;
+  joinable(circleId: string | null): Promise<Array<{ id: string; name: string; description: string }>>;
   join(channelId: string): Promise<void>;
   leaveChannel(channelId: string): Promise<void>;
   leaveCircle(circleId: string): Promise<void>;
@@ -38,6 +45,7 @@ export interface CommunityHost {
   enroll(circleId: string, email: string, name: string): Promise<{ url: string; expiresAt: string }>;
   enrollGlobal(email: string, name: string): Promise<{ url: string; expiresAt: string }>;
   renderIntegration?: (channelId: string) => ReactNode;
+  renderTopicSetting?: (channelId: string) => ReactNode;
 }
 
 function useOperation(capture?: () => () => boolean) {
@@ -78,6 +86,18 @@ function ChannelPeople({ host, channel, snapshot, onClose, onSelectChannel, focu
   const [selected, setSelected] = useState("");
   const [description, setDescription] = useState(channel.description);
   const [loaded, setLoaded] = useState(false);
+  const governanceKey = JSON.stringify([channel.id, channel.role, channel.hidden, channel.events_enabled, scope.owner]);
+  const latestGovernanceKey = useRef(governanceKey);
+  latestGovernanceKey.current = governanceKey;
+  const [governanceState, setGovernanceState] = useState<{ key: string; value: import("../../channel-governance").ChannelGovernance }>();
+  const governance = governanceState?.key === governanceKey ? governanceState.value : undefined;
+  const setGovernance = (value: import("../../channel-governance").ChannelGovernance | undefined) => {
+    // A mutation can refresh channel props before its promise resolves. Do not
+    // overwrite the new key's authoritative read with that older callback.
+    if (latestGovernanceKey.current !== governanceKey) return;
+    setGovernanceState(value ? { key: governanceKey, value } : undefined);
+  };
+  const [governanceError, setGovernanceError] = useState("");
   const [confirmLeave, setConfirmLeave] = useState(false);
   const op = useOperation(scope.capture);
   const memberField = useRef<HTMLSelectElement>(null);
@@ -102,6 +122,27 @@ function ChannelPeople({ host, channel, snapshot, onClose, onSelectChannel, focu
   };
   const direct = !!channel.is_direct;
   const manager = !direct && ["owner", "moderator"].includes(channel.role);
+  const currentRole = governance?.members.find(member => member.user_id === scope.owner)?.role;
+  const governanceManager = !direct && (currentRole === "owner" || currentRole === "moderator");
+  useEffect(() => {
+    let disposed = false, generation = 0;
+    const admitted = scope.capture();
+    const refresh = async () => {
+      const request = ++generation;
+      setGovernance(undefined);
+      if (direct || !host.channelGovernance) return;
+      try {
+        const result = await host.channelGovernance(channel.id);
+        if (!disposed && request === generation && admitted()) { setGovernance(result); setGovernanceError(""); }
+      } catch (error) {
+        if (!disposed && request === generation && admitted()) setGovernanceError(error instanceof Error ? error.message : "Kunne ikkje hente kanalrettane.");
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 10_000);
+    window.addEventListener("focus", refresh);
+    return () => { disposed = true; window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [channel.id, channel.role, channel.hidden, channel.events_enabled, scope.owner]);
   useEffect(() => {
     if (!focusMemberAction || section !== "members" || !loaded || op.busy || memberActionFocused.current || direct) return;
     const frame = requestAnimationFrame(() => {
@@ -148,14 +189,37 @@ function ChannelPeople({ host, channel, snapshot, onClose, onSelectChannel, focu
       <p className="sp-direct-conversation-kind">{channel.direct_user_id ? "Direktemelding" : "Gruppesamtale"}</p>
       <p>Dette er ei samtale mellom medlemmene nedanfor. Vanlege kanaltypar og kanalroller gjeld ikkje her.</p>
       <p>Om du nemner ein ny person med @, kan du starte ei ny gruppesamtale. Den opphavlege samtalen og meldingane hennar blir bevarte.</p>
+      {host.renderTopicSetting?.(channel.id)}
     </section> : <section aria-label="Kanalomtale" role="tabpanel" id={`${sectionId}-panel-about`} aria-labelledby={`${sectionId}-tab-about`} hidden={section !== "about"} tabIndex={0}>
       <h3>Om {channel.name}</h3>
+      {governance?.hidden && <p>Kanalen er gøymd for alle. Medlemskap, meldingar og varsel er bevarte.</p>}
+      {governanceManager && host.hideChannel && <section aria-label="Synlegheit for kanalen">
+        <Button variant="quiet" disabled={op.busy} onClick={() => void op.run(async admitted => {
+          const hidden = !governance!.hidden;
+          const result = await host.hideChannel!(channel.id, hidden);
+          if (admitted()) setGovernance(result);
+        }, governance?.hidden ? "Kanalen er synleg att." : "Kanalen er gøymd for alle.")}>{governance?.hidden ? "Ta fram kanal" : "Gøym kanalen for alle"}</Button>
+        <p>Gøymde kanalar ligg under «Andre kanalar» i sin eigen krets. Ta fram kanalen her for å vise han i den vanlege kanallista att. Varsel og tilgang blir bevarte.</p>
+      </section>}
+      {governanceError && <Status tone="error">{governanceError}</Status>}
+      {governanceManager && !channel.is_personal && host.setEventsEnabled && <section className="sp-settings-group" aria-label="Arrangement i kanalen">
+        <h3>Arrangement</h3>
+        <label className="sp-topic-setting"><input type="checkbox" role="switch" checked={governance!.events_enabled ?? false} disabled={op.busy} onChange={event => {
+          const enabled = event.currentTarget.checked;
+          void op.run(async admitted => {
+            const result = await host.setEventsEnabled!(channel.id, enabled);
+            if (admitted()) setGovernance(result);
+          }, enabled ? "Arrangement er slått på." : "Arrangement er slått av. Tidlegare arrangement og svar er bevarte.");
+        }} /> Arrangement</label>
+        <p>Vis arrangementsoversikt og filter i denne kanalen. Når du slår av, blir arrangement, bilete og svar bevarte som eit lesbart arkiv.</p>
+      </section>}
       {channel.description ? <Markdown text={channel.description} /> : <p>Ingen kanalomtale enno.</p>}
       {channel.role === "owner" && <form onSubmit={event => { event.preventDefault(); void op.run(() => host.description(channel.id, description), "Omtalen er lagra."); }}>
         <label htmlFor="community-description">Kanalomtale (Markdown)</label>
         <textarea id="community-description" value={description} onChange={event => setDescription(event.target.value)} rows={4} />
         <Button type="submit" busy={op.busy}>Lagre omtale</Button>
       </form>}
+      {section === "about" && host.renderTopicSetting?.(channel.id)}
     </section>}
     <section aria-label="Kanalmedlemmer" role={direct ? undefined : "tabpanel"} id={`${sectionId}-panel-members`} aria-labelledby={direct ? undefined : `${sectionId}-tab-members`} hidden={!direct && section !== "members"} tabIndex={0}>
     {!direct && <h3>Medlemmer</h3>}
@@ -163,9 +227,23 @@ function ChannelPeople({ host, channel, snapshot, onClose, onSelectChannel, focu
     {(!direct || op.error) && <Button variant="quiet" onClick={() => void load()} busy={op.busy}>{direct ? "Prøv igjen" : "Last personlista på nytt"}</Button>}
     {!loaded && !op.error && <Status>Hentar medlemmer …</Status>}
     {loaded && <PersonList people={visible.map(person => ({ id: person.id, name: person.display_name, detail: [person.handle ? `@${person.handle}` : "", person.status_emoji, person.status_text].filter(Boolean).join(" · ") }))}
-      emptyLabel="Ingen personar passar søket." actions={person => person.id === scope.owner ? null
-        : <Button className="sp-community-direct" variant="quiet" aria-label={`${existingDirectChannel(snapshot.channels, person.id) ? "Opne" : "Start"} samtale med ${person.name}`} title={`${existingDirectChannel(snapshot.channels, person.id) ? "Opne" : "Start"} samtale med ${person.name}`}
-          disabled={op.busy} onClick={() => void openPerson(person.id)}><span aria-hidden="true">→</span></Button>} />}
+      emptyLabel="Ingen personar passar søket." actions={person => <>
+        <PersonCardButton id={person.id} name={person.name} />
+        {person.id !== scope.owner && <Button className="sp-community-direct" variant="quiet" aria-label={`${existingDirectChannel(snapshot.channels, person.id) ? "Opne" : "Start"} samtale med ${person.name}`} title={`${existingDirectChannel(snapshot.channels, person.id) ? "Opne" : "Start"} samtale med ${person.name}`} disabled={op.busy} onClick={() => void openPerson(person.id)}>↗</Button>}
+        {(() => {
+          const role = governance?.members.find(member => member.user_id === person.id)?.role;
+          if (!role || direct) return null;
+          const grant = governanceManager && role !== "owner" && role !== "moderator";
+          const revoke = role === "moderator" && (currentRole === "owner" || (person.id === scope.owner && currentRole === "moderator"));
+          return <><span>{role === "owner" ? "Eigar" : role === "moderator" ? "Moderator" : ""}</span>
+            {(grant || revoke) && host.channelMemberRole && <Button variant="quiet" disabled={op.busy} onClick={() => void op.run(async admitted => {
+              setGovernance(undefined);
+              const result = await host.channelMemberRole!(channel.id, person.id, grant ? "moderator" : "member");
+              if (admitted()) setGovernance(result);
+            }, grant ? "Moderatorrettane er tildelte." : "Moderatorrettane er fjerna.")}>{grant ? `Gjer ${person.name} til moderator` : person.id === scope.owner ? "Tre ut som moderator" : `Fjern moderatorrettar for ${person.name}`}</Button>}</>;
+        })()}
+      </>} />}
+
     {manager && <section aria-label="Legg til kanalmedlem">
       <h3>Legg til kanalmedlem</h3>
       <label htmlFor="community-member">Vel person</label>
@@ -223,9 +301,10 @@ function CirclePeople({ host, circle }: { host: CommunityHost; circle: Readonly<
     {loaded && <PersonList people={members.map(([person,role])=>({id:person.id,name:person.display_name,detail:role==="owner"?"Eigar":role==="moderator"?"Moderator":"Medlem"}))}
       emptyLabel="Ingen medlemmer." actions={item=>{
         const [person,role]=members.find(([person])=>person.id===item.id)!;
-        return circle.role==="owner" && person.kind==="human" && role!=="owner" ? <Button variant="quiet" disabled={op.busy}
+        return <><PersonCardButton id={person.id} name={person.display_name} />
+          {circle.role==="owner" && person.kind==="human" && role!=="owner" && <Button variant="quiet" disabled={op.busy}
           aria-label={role==="moderator"?`Fjern moderatorrolla frå ${person.display_name}`:`Gjer ${person.display_name} til moderator`}
-          onClick={()=>void op.run(async()=>{await host.setCircleMemberRole(circle.id,person.id,role==="moderator"?"member":"moderator");await load();},"Rolla er oppdatert.")}>{role==="moderator"?"Fjern moderator":"Gjer til moderator"}</Button> : null;
+          onClick={()=>void op.run(async()=>{await host.setCircleMemberRole(circle.id,person.id,role==="moderator"?"member":"moderator");await load();},"Rolla er oppdatert.")}>{role==="moderator"?"Fjern moderator":"Gjer til moderator"}</Button>}</>;
       }} />}{op.feedback}</section>;
 }
 
@@ -256,16 +335,34 @@ function ScopeChannels({ host, circle, channels, onClose, onNavigate, onSelectCh
     const frame = requestAnimationFrame(() => nameField.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [createOnly]);
-  const [joinable, setJoinable] = useState<Array<{ id: string; name: string; description: string }>>([]);
-  const [confirm, setConfirm] = useState(false); const op = useOperation();
-  const load = () => circle && op.run(async () => setJoinable(await host.joinable(circle.id)));
-  useEffect(() => { if (circle && !createOnly) void load(); }, [circle?.id]);
+  const [joinable, setJoinable] = useState<Array<{ id: string; name: string; description: string }>>();
+  const [confirm, setConfirm] = useState(false);
+  const circleId = circle?.id ?? null;
+  const scope = useCommunityViewScope(host, circleId ?? "Felles");
+  const op = useOperation(scope.capture);
+  const load = () => op.run(async admitted => {
+    const channels = await host.joinable(circleId);
+    if (admitted()) setJoinable(channels);
+  });
+  useEffect(() => { if (!createOnly && scope.owner) void load(); }, [circleId, createOnly, scope.owner]);
   const scopeName = circle?.name ?? "Felles";
   return <>
-    {!createOnly && <><h3>Kanalar du er med i</h3><div className="sp-community-channel-list">{channels.filter(channel => !channel.is_direct && channel.circle_id === (circle?.id ?? null)).map(channel => <div className="sp-community-channel-row" key={channel.id}>
+    {!createOnly && <><h3>Kanalar du er med i</h3><div className="sp-community-channel-list">{channels.filter(channel => !channel.is_direct && !channel.is_personal && channel.circle_id === circleId).map(channel => <div className="sp-community-channel-row" key={channel.id}>
       <Button variant="quiet" onClick={() => onSelectChannel ? onSelectChannel(channel.id) : onNavigate({ kind: "channel", channelId: channel.id })}><span># {channel.name}</span><span>{onSelectChannel ? "Gå inn" : "Vis medlemmer"}</span></Button>
       {onSelectChannel && <Button variant="quiet" aria-label={`Medlemmer i ${channel.name}`} title={`Medlemmer i ${channel.name}`} onClick={() => onNavigate({ kind: "channel", channelId: channel.id })}><span aria-hidden="true">⋯</span></Button>}
     </div>)}</div></>}
+    {!createOnly && <section aria-label="Finn opne kanalar"><h3>Finn opne kanalar</h3>
+      <Button onClick={() => void load()} busy={op.busy}>Last kanalar på nytt</Button>
+      {!joinable && !op.error && <Status>Hentar opne kanalar …</Status>}
+      {joinable?.length === 0 && !op.busy && !op.error && <p>Ingen fleire opne kanalar akkurat no.</p>}
+      {joinable?.map(channel => <section key={channel.id}><h4>{channel.name}</h4><Markdown text={channel.description} />
+        <Button disabled={op.busy} onClick={() => void op.run(async admitted => {
+          await host.join(channel.id);
+          // The routed host opens the joined channel after refreshing memberships.
+          if (!onSelectChannel && admitted()) onClose();
+        })}>Bli med i {channel.name}</Button>
+      </section>)}
+    </section>}
     {onSelectChannel && !createOnly ? <Button variant="quiet" onClick={() => onNavigate({ kind: "create-channel", circleId: circle?.id ?? null })}>Ny kanal i {scopeName}</Button> : <section aria-label="Ny kanal"><h3>Ny kanal i {scopeName}</h3><form onSubmit={event => { event.preventDefault(); void op.run(async () => { await host.createChannel(circle?.id ?? null, name.trim(), kind); onClose(); }); }}>
       <TextField ref={nameField} label="Kanalnamn" value={name} required onChange={event => setName(event.target.value)} />
       <label htmlFor="community-kind">Kanaltype</label><select id="community-kind" value={kind} onChange={event => setKind(event.target.value as typeof kind)}><option value="private">Privat</option><option value="public">Open</option><option value="local">Lokal</option></select>
@@ -274,9 +371,7 @@ function ScopeChannels({ host, circle, channels, onClose, onNavigate, onSelectCh
     {!createOnly && !circle && <section aria-label="Registreringsinvitasjon til Sprøyt"><h3>Inviter ny brukar til Sprøyt</h3>
       <Button onClick={() => onNavigate({ kind: "global-invite" })}>Lag registreringsinvitasjon</Button>
     </section>}
-    {!createOnly && circle && <><h3>Finn opne kanalar</h3><Button onClick={() => void load()} busy={op.busy}>Last kanalar på nytt</Button>
-      {!joinable.length && <p>Ingen fleire opne kanalar akkurat no.</p>}
-      {joinable.map(channel => <section key={channel.id}><h4>{channel.name}</h4><Markdown text={channel.description} /><Button disabled={op.busy} onClick={() => void op.run(async () => { await host.join(channel.id); onClose(); })}>Bli med i {channel.name}</Button></section>)}
+    {!createOnly && circle && <>
       <Button variant="danger" disabled={op.busy} onClick={() => setConfirm(true)}>{circle.role === "owner" ? "Slett vennekrets" : "Forlat vennekrets"}</Button>
       {confirm && <div role="group" aria-label="Stadfest kretsendring"><p>{circle.role === "owner" ? `Slett ${circle.name} og all chat- og prosesshistorikk permanent?` : `Forlat ${circle.name}? Du mistar tilgang til kanalane i kretsen.`}</p><Button onClick={() => setConfirm(false)}>Avbryt</Button><Button variant="danger" disabled={op.busy} onClick={() => void op.run(async () => { await (circle.role === "owner" ? host.deleteCircle(circle.id) : host.leaveCircle(circle.id)); onClose(); })}>Ja, {circle.role === "owner" ? "slett kretsen" : "forlat kretsen"}</Button></div>}</>}
     {op.feedback}
