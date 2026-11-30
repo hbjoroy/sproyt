@@ -103,3 +103,141 @@ async fn postgres_historical_0081_checksum_compatibility() {
     }
     admin.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback PostgreSQL in SPROYT_POSTGRES_TEST_URL"]
+async fn postgres_family_foundation_from_current_schema() {
+    let url = std::env::var("SPROYT_POSTGRES_TEST_URL").unwrap();
+    let target = reqwest::Url::parse(&url).unwrap();
+    assert!(matches!(
+        target.host_str(),
+        Some("localhost" | "127.0.0.1" | "[::1]")
+    ));
+    let admin = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&url)
+        .await
+        .unwrap();
+    use crate::domain::{ChannelId, ChatRepository, MessageBody, SendMessage, UserId};
+    for deployed_checksum in [false, true] {
+        let schema = format!("family_current_{}", Uuid::now_v7().simple());
+        sqlx::query(&format!("create schema {schema}"))
+            .execute(&admin)
+            .await
+            .unwrap();
+        let opts = url
+            .parse::<PgConnectOptions>()
+            .unwrap()
+            .options([("search_path", schema.as_str())]);
+        let pool = PgPoolOptions::new()
+            .max_connections(3)
+            .connect_with(opts.clone())
+            .await
+            .unwrap();
+        // Reproduce current main, including every migration through 0084,
+        // without pretending the never-deployed family migration already ran.
+        let mut previous = sqlx::migrate!("./migrations/postgres");
+        previous.migrations.to_mut().retain(|m| m.version != 71);
+        if deployed_checksum {
+            let migration = previous
+                .migrations
+                .to_mut()
+                .iter_mut()
+                .find(|m| m.version == 81)
+                .unwrap();
+            let sql = migration.sql.replace("\r\n", "\n").replace('\n', "\r\n");
+            *migration = Migration::new(
+                migration.version,
+                migration.description.clone(),
+                migration.migration_type,
+                sql.into(),
+                migration.no_tx,
+            );
+        }
+        previous.run(&pool).await.unwrap();
+        let ledger_sql = "select jsonb_agg(to_jsonb(m) order by version)
+                          from _sqlx_migrations m where version<>71";
+        let ledger: serde_json::Value = sqlx::query_scalar(ledger_sql)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let repository = super::PostgresChatRepository::connect_with_pool(&url, pool.clone())
+            .await
+            .unwrap();
+        // The inactive foundation must not make existing application paths
+        // depend on new tables or the membership-epoch columns.
+        let suffix = format!("family-{deployed_checksum}");
+        crate::db::verify_repository_contract(&repository, &suffix).await;
+        let files = "select pg_relation_filenode('channel_memberships'::regclass)::bigint,
+                            pg_relation_filenode('circle_memberships'::regclass)::bigint";
+        let before: (i64, i64) = sqlx::query_as(files).fetch_one(&pool).await.unwrap();
+        let migration_pool = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with(opts.clone())
+            .await
+            .unwrap();
+        let mut blocker = pool.begin().await.unwrap();
+        sqlx::query("lock table channel_memberships in access share mode")
+            .execute(&mut *blocker)
+            .await
+            .unwrap();
+        // The two-second DDL timeout must roll back the complete migration,
+        // including its new tables and ledger entry, and permit a clean retry.
+        assert!(run_migrations(&migration_pool).await.is_err());
+        // Match db::migrate: closing the failed command connection also
+        // releases the session advisory lock before the next command.
+        migration_pool.close().await;
+        let partial: (bool, bool) = sqlx::query_as(
+            "select to_regclass('app_bindings') is not null,
+                    exists(select 1 from _sqlx_migrations where version=71)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(partial, (false, false));
+        blocker.rollback().await.unwrap();
+        let migration_pool = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with(opts)
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            run_migrations(&migration_pool).await.unwrap();
+            let unchanged: serde_json::Value = sqlx::query_scalar(ledger_sql)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(unchanged, ledger, "historical migration ledger changed");
+            let after: (i64, i64) = sqlx::query_as(files).fetch_one(&pool).await.unwrap();
+            assert_eq!(after, before, "membership tables were rewritten");
+        }
+        // Unchanged application queries can still read and write the same
+        // pre-upgrade conversation after the additive migration.
+        repository.health_check().await.unwrap();
+        let channel: Uuid = sqlx::query_scalar("select id from channels where slug=$1")
+            .bind(format!("contract-{suffix}"))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        repository
+            .append_message_idempotent(
+                SendMessage {
+                    actor: UserId::named(format!("contract-actor-{suffix}")),
+                    channel_id: ChannelId::from_uuid(channel),
+                    parent_message_id: None,
+                    body: MessageBody::new("message after family migration").unwrap(),
+                },
+                "family-upgrade-write".into(),
+            )
+            .await
+            .unwrap();
+        migration_pool.close().await;
+        drop(repository);
+        pool.close().await;
+        sqlx::query(&format!("drop schema {schema} cascade"))
+            .execute(&admin)
+            .await
+            .unwrap();
+    }
+    admin.close().await;
+}
