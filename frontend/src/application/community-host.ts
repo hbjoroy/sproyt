@@ -1,12 +1,16 @@
 import type { CircleChatAgentApi } from "../chat-agents";
 import type { AgentMemoryApi } from "../agent-memory";
+import type { CircleProcessApi } from "../circle-processes";
 import type { EnrollmentApi } from "../api";
 import { isEnrollmentNotConfigured } from "../api";
 import type { Channel, Circle, ClientCommand, ClientCommandArguments } from "../types";
 import type { CommunityHost } from "../ui/react/preview-community";
+import { ChannelGovernanceApi } from "../channel-governance";
+import type { HttpClient } from "../api";
 import type { createCommunityRequests } from "./community-requests";
 
 export function createCommunityHost(deps: {
+  http?: HttpClient;
   requests: ReturnType<typeof createCommunityRequests>;
   send: <T extends ClientCommand["type"]>(type: T, ...args: ClientCommandArguments<T>) => string | null;
   openDirect(userId: string): string | null;
@@ -20,7 +24,9 @@ export function createCommunityHost(deps: {
   enrollment: EnrollmentApi;
   chatAgents?: CircleChatAgentApi;
   agentMemory?: AgentMemoryApi;
+  circleProcesses?: CircleProcessApi;
 }): CommunityHost {
+  const governance = deps.http ? new ChannelGovernanceApi(deps.http, deps.selfId, () => deps.requests.generation) : undefined;
   const capture = () => {
     const owner = deps.selfId(), generation = deps.requests.generation;
     return () => {
@@ -49,8 +55,25 @@ export function createCommunityHost(deps: {
     return value;
   };
   return {
+    channelGovernance: governance ? id => governance.request(id) : undefined,
+    setEventsEnabled: governance ? async (id, enabled) => {
+      const result = await governance.request(id, "/events-enabled", { enabled });
+      await request("channels_listed", () => deps.send("list_my_channels"));
+      return result;
+    } : undefined,
+    hideChannel: governance ? async (id, hidden) => {
+      const result = await governance.request(id, "/hidden", { hidden });
+      await request("channels_listed", () => deps.send("list_my_channels"));
+      return result;
+    } : undefined,
+    channelMemberRole: governance ? async (id, userId, role) => {
+      const result = await governance.request(id, `/members/${encodeURIComponent(userId)}/role`, { role });
+      await request("channels_listed", () => deps.send("list_my_channels"));
+      return result;
+    } : undefined,
     chatAgents: deps.chatAgents,
     agentMemory: deps.agentMemory,
+    circleProcesses: deps.circleProcesses,
     selfId: deps.selfId,
     users: async () => (await request("users_listed", () => deps.send("list_users"))).payload.users,
     members: async id => (await request("channel_users_listed", () => deps.send("list_channel_users", { channel_id: id }))).payload.users,
@@ -79,7 +102,12 @@ export function createCommunityHost(deps: {
       if (!slug) throw new Error("Kanalnamnet må innehalde bokstavar eller tal.");
       await request("channel_created", () => deps.send("create_channel", { circle_id: id, name: trimmed, kind, slug }));
     },
-    joinable: async id => { circle(id); return (await request("joinable_channels_listed", () => deps.send("list_joinable_channels", { circle_id: id }))).payload.channels.map(item => ({ id: item.channel.id, name: item.channel.name, description: item.description })); },
+    joinable: async id => {
+      if (id !== null) circle(id);
+      const { payload } = await request("joinable_channels_listed", () => deps.send("list_joinable_channels", { circle_id: id }));
+      return payload.channels.filter(item => item.channel.circle_id === id)
+        .map(item => ({ id: item.channel.id, name: item.channel.name, description: item.description }));
+    },
     join: async id => { await request("membership_joined", () => deps.send("join_channel", { channel: { type: "id", value: id } })); },
     leaveChannel: async id => { channel(id); await request("membership_left", () => deps.send("leave_channel", { channel_id: id })); },
     leaveCircle: async id => { if (circle(id).role === "owner") throw new Error("Eigaren kan ikkje forlate kretsen."); await request("circle_left", () => deps.send("leave_circle", { circle_id: id })); },

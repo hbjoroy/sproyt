@@ -28,6 +28,25 @@ const fn default_agent_rate_limit() -> u16 {
     60
 }
 
+pub(crate) async fn list_owned_agents(
+    State(state): State<AppState>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let principal = match authenticate_http(&state, query, &headers).await {
+        Ok(value) => value,
+        Err(error) => return auth_error_response(error),
+    };
+    match state.agents.owned_access(principal.user.id).await {
+        Ok(access) => (
+            [(axum::http::header::CACHE_CONTROL, "no-store")],
+            Json(access),
+        )
+            .into_response(),
+        Err(error) => repository_response(error),
+    }
+}
+
 pub(crate) async fn create_agent(
     State(state): State<AppState>,
     Query(query): Query<WsQuery>,
@@ -190,6 +209,39 @@ pub(crate) async fn approve_agent_message(
         .await
     {
         Ok(()) => axum::http::StatusCode::NO_CONTENT.into_response(),
+        Err(error) => repository_response(error),
+    }
+}
+
+pub(crate) async fn rotate_agent_credential(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let principal = match authenticate_http(&state, query, &headers).await {
+        Ok(value) => value,
+        Err(error) => return auth_error_response(error),
+    };
+    let agent_id = match UserId::new(id) {
+        Ok(value) => value,
+        Err(error) => {
+            return (axum::http::StatusCode::BAD_REQUEST, error.to_string()).into_response();
+        }
+    };
+    match state
+        .agents
+        .rotate_credential(principal.user.id, agent_id)
+        .await
+    {
+        Ok(created) => {
+            let mut response = Json(created).into_response();
+            response.headers_mut().insert(
+                axum::http::header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store"),
+            );
+            response
+        }
         Err(error) => repository_response(error),
     }
 }

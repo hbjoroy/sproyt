@@ -4,6 +4,8 @@ This is the living architecture document for Sproyt. It describes the code
 that runs today; update it when an architectural decision becomes code.
 The [scaling assessment plan](docs/architecture-scaling-assessment-plan.md)
 tracks proposals that have not yet been accepted as architecture.
+The [19 November architecture review](docs/architecture-review-2026-11-19.md)
+records quality targets, ownership, measured constraints and open decisions.
 
 ## Goals
 
@@ -188,6 +190,16 @@ cargo test
 See [docs/development.md](docs/development.md) for the full local and CI gate,
 and [docs/protocol.md](docs/protocol.md) for the stable WebSocket and MCP
 contracts.
+
+## Capacity observations
+
+Capacity observations separate chat admission, time in the mailbox and actor
+execution. Every actor producer uses the same measured mailbox, preserving its
+bounded Tokio queue and accepted-command behaviour. Selected PostgreSQL
+acquisitions are measured separately from SQL execution; the web runtime also
+exposes snapshots of its existing shared pool. These measurements introduce no
+new pools or admission limits. Coverage, fixed labels and cancellation semantics
+are documented in [operations](docs/operations.md#database-and-chat-capacity-observations).
 
 ## Deployment
 

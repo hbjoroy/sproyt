@@ -73,7 +73,7 @@ avgrensa og normaliserte på serveren. Deaktivering er første versjons
 UI viser **Agentar** i kretsadministrasjonen, med éin verdi per linje
 for triggeruttrykk og svarfrasar, lagring og ein aktivbrytar. Når
 modellarbeidaren er utilgjengeleg, skal det visast; aktivering skal
-ikkje late som eit svar vil kome. Kortliva «Agenttilgang» for MCP er
+ikkje late som eit svar vil kome. «Tilgang for eksterne agentar» for MCP er
 ein annan funksjon og vert verande skild.
 
 ## Trigger, kontekst og prompt
