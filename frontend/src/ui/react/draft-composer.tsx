@@ -1,12 +1,14 @@
-import { Button, type Composer } from "@sproyt/ui/react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { KretsromContext } from "./kretsrom-layout";
+import { Button, KretsromComposerRow, type Composer } from "@sproyt/ui/react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 
 /** Application-owned composition keeps attachments and text in one draft.
  * The library's visual vocabulary is retained; tools open only on request. */
 export function DraftComposer({ value, onChange, onSend, label, leading, tools,
-  toolsLabel = "Skriveverktøy", placeholder = "Skriv ei melding …", hint,
+  toolsLabel = "Skriveverktøy", placeholder, hint,
   disabled = false, busy = false, error, sendOnEnter = false,
   hasAttachments = false }: ComponentProps<typeof Composer> & { hasAttachments?: boolean }) {
+  const kretsrom = useContext(KretsromContext);
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -14,8 +16,12 @@ export function DraftComposer({ value, onChange, onSend, label, leading, tools,
     const element = field.current;
     if (!element || !element.clientWidth || !element.getClientRects().length) return;
     const available = window.visualViewport?.height ?? window.innerHeight;
+    const style = getComputedStyle(element);
+    const minHeight = parseFloat(style.minHeight);
+    const fourLines = 4 * parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    const maxHeight = Math.min(fourLines, Math.max(76, available * .32));
     element.style.height = "0px";
-    element.style.height = `${Math.min(Math.max(44, element.scrollHeight), Math.max(76, Math.min(240, available * .32)))}px`;
+    element.style.height = `${Math.max(minHeight, Math.min(element.scrollHeight, maxHeight))}px`;
   };
   useLayoutEffect(resize, [value]);
   useLayoutEffect(() => {
@@ -53,28 +59,31 @@ export function DraftComposer({ value, onChange, onSend, label, leading, tools,
   const submit = () => {
     if (!disabled && !busy && (value.trim() || hasAttachments)) onSend(value.trim());
   };
-  return <form className="sp-composer sp-draft-composer" data-tools-open={toolsOpen || undefined}
-    onSubmit={event => { event.preventDefault(); submit(); }}>
-    <div className="sp-draft-context">{leading}</div>
-    <label className="sp-label" htmlFor={id}>{label}</label>
-    <textarea ref={field} id={id} className="sp-textarea" rows={1} value={value}
-      onChange={event => onChange(event.currentTarget.value)} placeholder={placeholder}
+  const fieldElement = <textarea ref={field} id={id} className="sp-textarea" rows={1} value={value}
+      onChange={event => onChange(event.currentTarget.value)} placeholder={placeholder ?? (kretsrom ? `Skriv i ${kretsrom.title} …` : "Skriv ei melding …")}
       disabled={disabled || busy} aria-describedby={`${id}-help`} aria-invalid={Boolean(error) || undefined}
       onKeyDown={event => {
         if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229
           && (event.ctrlKey || event.metaKey || (sendOnEnter && !event.shiftKey))) {
           event.preventDefault(); submit();
         }
-      }} />
-    <span id={`${id}-help`} className={`sp-help sp-draft-help${error ? " sp-error" : ""}`} role={error ? "alert" : undefined}>{error || hint}</span>
-    <div className="sp-composer-footer">
-      {tools && <Button variant="quiet" aria-label={toolsLabel} title={toolsLabel} aria-controls={`${id}-tools`}
-        aria-expanded={toolsOpen} onClick={() => setToolsOpen(open => !open)}>＋</Button>}
-      <Button type="submit" variant="primary" disabled={disabled || (!value.trim() && !hasAttachments)} busy={busy}
+      }} />;
+  const toolButton = tools && <Button variant="quiet" aria-label={toolsLabel} title={toolsLabel} aria-controls={`${id}-tools`}
+        aria-expanded={toolsOpen} onClick={() => setToolsOpen(open => !open)}>＋</Button>;
+  const sendButton = <Button type="submit" variant="primary" disabled={disabled || (!value.trim() && !hasAttachments)} busy={busy}
         aria-label={hasAttachments && !value.trim() ? "Send vedlegg" : "Send ↑"} title="Send melding">
         <span aria-hidden="true">{busy ? "…" : "↑"}</span>
-      </Button>
-    </div>
+      </Button>;
+  return <form className="sp-composer sp-draft-composer" data-tools-open={toolsOpen || undefined}
+    onSubmit={event => { event.preventDefault(); submit(); }}>
+    <div className="sp-draft-context">{leading}</div>
+    <label className="sp-label" htmlFor={id}>{label}</label>
+    {kretsrom ? <KretsromComposerRow tools={toolButton} send={sendButton}>{fieldElement}</KretsromComposerRow> : fieldElement}
+    <span id={`${id}-help`} className={`sp-help sp-draft-help${error ? " sp-error" : ""}`} role={error ? "alert" : undefined}>{error || hint}</span>
+    {!kretsrom && <div className="sp-composer-footer">
+      {toolButton}
+      {sendButton}
+    </div>}
     {tools && <div id={`${id}-tools`} className="sp-composer-tools" hidden={!toolsOpen}>{tools}</div>}
   </form>;
 }

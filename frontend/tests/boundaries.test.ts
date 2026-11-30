@@ -1,4 +1,7 @@
+import { messageExcerpt } from "../src/message-excerpt";
 import "./dice-roll.test";
+import "./channel-events.test";
+import "./event-composer-context.test";
 import { uploadMediaChunks } from "../src/media-upload";
 import assert from "node:assert/strict";
 import "./conversation-snapshot.test";
@@ -25,8 +28,10 @@ import "./device-install.test";
 import "./device-push.test";
 import "./share-target.test";
 import "../src/process-pilot.test";
+import "../src/channel-work.test";
 import "../src/work-items.test";
 import "../src/view-history.test";
+import "../src/personal-space.test";
 import "../src/connection-presentation.test";
 import "./inbox-counts.test";
 import "../src/circle-favorites.test";
@@ -767,6 +772,22 @@ test("typed HTTP endpoints decode Rust-shaped responses and keep participant plu
   assert.match(calls[8]?.init?.body?.toString() ?? "", /ny@example.com/);
 });
 
+test("agent overview uses the earliest deadline for each permission and keeps incomplete setups revocable", async () => {
+  const grant = {
+    agent_id: "weekly", display_name: "Vekerapport", profile_expires_at: "2027-04-01T00:00:00Z",
+    credential_expires_at: "2027-02-01T00:00:00Z", channel_id: "prat", scope: "read_history",
+    grant_expires_at: "2027-03-01T00:00:00Z"
+  };
+  const rows = [grant, { ...grant, scope: "send_messages", grant_expires_at: "2027-01-01T00:00:00Z" },
+    { ...grant, agent_id: "short", profile_expires_at: "2026-12-01T00:00:00Z" },
+    { ...grant, agent_id: "unfinished", channel_id: null, scope: null, grant_expires_at: null }];
+  const agents = new AgentApi(new HttpClient({ fetch: async () => Response.json(rows) }));
+  const [weekly, short, unfinished] = await agents.list();
+  assert.deepEqual(weekly?.grants.map(g => g.effectiveUntil), ["2027-02-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z"]);
+  assert.equal(short?.grants[0]?.effectiveUntil, "2026-12-01T00:00:00.000Z");
+  assert.deepEqual(unfinished?.grants, []);
+});
+
 test("typed HTTP endpoints reject malformed and empty bodies before they reach UI", async () => {
   const malformed = new HttpClient({ fetch: async () => new Response(JSON.stringify({ enabled: true, preferences: { mode: "wrong" } })) });
   await assert.rejects(new NotificationApi(malformed).get(), /Ugyldige varselinnstillingar/);
@@ -1179,6 +1200,9 @@ test("shared Rust client-command fixture covers exactly the TypeScript discrimin
     if (typeof frame.type === "string") variants.add(frame.type);
   }
   assert.deepEqual([...variants].sort(), [...clientCommandTypes].sort());
+  assert.equal(isClientCommand({ type: "list_joinable_channels", payload: { circle_id: null } }), true);
+  assert.equal(isClientCommand({ type: "list_joinable_channels", payload: {} }), true);
+  assert.equal(isClientCommand({ type: "list_joinable_channels", payload: { circle_id: 1 } }), false);
   assert.equal(isClientCommand({ type: "add_channel_member", payload: { channel_id: "c1", participant_id: "u1" } }), false);
   assert.equal(isClientCommand({ type: "send_message", payload: { channel_id: "c1", body: "hei", unexpected: true } }), false);
   assert.equal(isClientCommand({ type: "set_task_done", payload: { task_id: "t1", done: "yes" } }), false);
@@ -1258,3 +1282,17 @@ test("chunk upload retries committed requests with truncated bodies and never re
   } finally { globalThis.fetch = previousFetch; }
 });
 import "../src/direct-activity.test";
+
+test("plain-text excerpts describe media, preserve captions and never expose clipped token data", () => {
+  const image = "[[media:123|image/jpeg|IMG_3042.jpg]]";
+  assert.equal(messageExcerpt("Lotte · Fredag på bryggja!\n" + image), "Lotte · Fredag på bryggja! Bilete");
+  assert.equal(messageExcerpt(image + "\n[[media:456|video/mp4|film.mp4]]"), "Bilete Video");
+  assert.equal(messageExcerpt("[[media:id|audio/mpeg|lyd.mp3]]"), "Lyd");
+  assert.equal(messageExcerpt("[[media:id|application/pdf|Referat%20fr%C3%A5%20turen.pdf]]"), "Referat frå turen.pdf");
+  assert.equal(messageExcerpt("Anne · [[media:id|image/png|langt%2"), "Anne · Bilete");
+  assert.equal(messageExcerpt("Anne · [[media:id|application/pdf|langt%2"), "Anne · Vedlegg");
+  assert.equal(messageExcerpt("[[media:12ab"), "Vedlegg");
+  assert.equal(messageExcerpt("[[media:id|text/plain|%zz]]"), "Vedlegg");
+  assert.equal(messageExcerpt("[[invite:privat-token]]"), "Invitasjon");
+  assert.equal(messageExcerpt("Hei på deg!"), "Hei på deg!");
+});

@@ -1,3 +1,4 @@
+mod account_data;
 mod agent;
 mod auth;
 mod chat;
@@ -6,6 +7,7 @@ mod config;
 mod db;
 mod domain;
 mod enrollment;
+mod events;
 mod github;
 mod imagegen;
 mod imagegen_prompt;
@@ -18,7 +20,9 @@ mod operations;
 mod process;
 mod process_pilot;
 mod protocol;
+mod release_news;
 mod server;
+mod topics;
 mod web;
 mod work_items;
 mod ws;
@@ -65,6 +69,10 @@ use web::assets::{PWA_MANIFEST, SERVICE_WORKER, WAVE_LOGO_192, WAVE_LOGO_512};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("release-news") {
+        return release_news::run(args).await;
+    }
     server::run().await
 }
 

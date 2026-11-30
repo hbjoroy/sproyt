@@ -8,7 +8,7 @@ export interface UserProfile { id: string; kind: "human" | "agent"; display_name
 export interface ChannelBase { id: string; slug: string; name: string; kind: "public" | "local" | "private"; circle_id: string | null; created_by: string; }
 /** Rust ChannelSummary: deliberately does not include Channel.created_by. */
 export interface DirectActivity { last_message_at: string | null; score: number; calculated_at: string; }
-export interface Channel { direct_activity?: DirectActivity | null; id: string; slug: string; name: string; kind: "public" | "local" | "private"; circle_id: string | null; direct_user_id: string | null; /** Missing only while a new browser overlaps an older pod. */ is_direct?: boolean; description: string; role: "owner" | "moderator" | "member" | "observer"; last_read_sequence: number; latest_sequence: number; }
+export interface Channel { latest_incoming_root_sequence?: number; has_unread_thread_replies?: boolean; latest_excerpt?: string | null; events_enabled?: boolean; hidden?: boolean; direct_activity?: DirectActivity | null; id: string; slug: string; name: string; kind: "public" | "local" | "private"; circle_id: string | null; direct_user_id: string | null; /** Missing only while a new browser overlaps an older pod. */ is_direct?: boolean; is_personal?: boolean; description: string; role: "owner" | "moderator" | "member" | "observer"; last_read_sequence: number; latest_sequence: number; }
 export interface ChatMessage { id: string; channel_id: string; parent_message_id: string | null; sender_id: string; sender_display_name: string; body: string; sequence: number; sent_at: string; edited_at: string | null; deleted_at: string | null; }
 export interface CircleBase { id: string; slug: string; name: string; created_by: string; created_at: string; }
 export interface Circle extends CircleBase { role: "owner" | "moderator" | "member"; }
@@ -47,7 +47,7 @@ export type ClientCommand =
   | Command<"leave_channel", { channel_id: string }>
   | Command<"list_channel_users", { channel_id: string }>
   | Command<"update_channel_description", { channel_id: string; description: string }>
-  | Command<"list_joinable_channels", { circle_id: string }>
+  | Command<"list_joinable_channels", { circle_id?: string | null }>
   | Command<"add_channel_member", { channel_id: string; user_id: string }>
   | Command<"load_recent_messages", { channel_id: string; limit?: number | null; after?: number | null; before?: number | null }>
   | Command<"load_thread", { root_message_id: string }>
@@ -128,17 +128,21 @@ const listOf = <T>(guard: (value: unknown) => value is T) => (value: unknown): v
 type WireUserProfile = Omit<UserProfile, "handle" | "early_adopter"> & { handle?: string | null; early_adopter?: boolean };
 const isUser = (value: unknown): value is WireUserProfile => objectWith(value, { id: isString, kind: (v) => isOneOf(v, ["human", "agent"]), display_name: isString, handle: (entry) => entry === undefined || isNullableString(entry), external_provider: isNullableString, external_subject: isNullableString, created_at: isString, status_text: isString, status_emoji: isString, status_expires_at: isNullableString, early_adopter: (entry) => entry === undefined || isBoolean(entry) });
 const userFromWire = (user: WireUserProfile): UserProfile => ({ ...user, handle: user.handle ?? null, early_adopter: user.early_adopter ?? false });
-const isChannelBase = (value: unknown): value is ChannelBase => objectWith(value, { id: isString, slug: isString, name: isString, kind: (v) => isOneOf(v, ["public", "local", "private"]), circle_id: isNullableString, created_by: isString });
+export const isChannelBase = (value: unknown): value is ChannelBase => objectWith(value, { id: isString, slug: isString, name: isString, kind: (v) => isOneOf(v, ["public", "local", "private"]), circle_id: isNullableString, created_by: isString });
 const isDirectActivity = (value: unknown): boolean => value === undefined || value === null || objectWith(value, {
   last_message_at: entry => entry === null || (isString(entry) && Number.isFinite(Date.parse(entry))),
   score: entry => typeof entry === "number" && Number.isFinite(entry) && entry >= 0,
   calculated_at: entry => isString(entry) && Number.isFinite(Date.parse(entry))
 });
-const isChannel = (value: unknown): value is Channel => objectWith(value, { direct_activity: isDirectActivity, id: isString, slug: isString, name: isString, kind: (v) => isOneOf(v, ["public", "local", "private"]), circle_id: isNullableString, direct_user_id: isNullableString, is_direct: (entry) => entry === undefined || isBoolean(entry), description: isString, role: (v) => isOneOf(v, ["owner", "moderator", "member", "observer"]), last_read_sequence: isCount, latest_sequence: isCount });
+const isChannel = (value: unknown): value is Channel => objectWith(value, { latest_incoming_root_sequence: entry => entry === undefined || isCount(entry), has_unread_thread_replies: entry => entry === undefined || isBoolean(entry), latest_excerpt: entry => entry === undefined || isNullableString(entry), events_enabled: (entry) => entry === undefined || isBoolean(entry), hidden: (entry) => entry === undefined || isBoolean(entry), direct_activity: isDirectActivity, id: isString, slug: isString, name: isString, kind: (v) => isOneOf(v, ["public", "local", "private"]), circle_id: isNullableString, direct_user_id: isNullableString, is_direct: (entry) => entry === undefined || isBoolean(entry), is_personal: (entry) => entry === undefined || isBoolean(entry), description: isString, role: (v) => isOneOf(v, ["owner", "moderator", "member", "observer"]), last_read_sequence: isCount, latest_sequence: isCount });
 type WireMessage = Omit<ChatMessage, "parent_message_id" | "edited_at" | "deleted_at"> & { parent_message_id?: string | null; edited_at?: string | null; deleted_at?: string | null };
 const isOptionalNullableString = (value: unknown): value is string | null | undefined => value === undefined || isNullableString(value);
 const isMessage = (value: unknown): value is WireMessage => objectWith(value, { id: isString, channel_id: isString, parent_message_id: isOptionalNullableString, sender_id: isString, sender_display_name: isString, body: isString, sequence: isCount, sent_at: isString, edited_at: isOptionalNullableString, deleted_at: isOptionalNullableString });
 const messageFromWire = (message: WireMessage): ChatMessage => ({ ...message, parent_message_id: message.parent_message_id ?? null, edited_at: message.edited_at ?? null, deleted_at: message.deleted_at ?? null });
+export function decodeChatMessage(value: unknown): ChatMessage {
+  if (!isMessage(value)) throw new Error("Ugyldig melding.");
+  return messageFromWire(value);
+}
 const isMembership = (value: unknown): value is Membership => objectWith(value, { channel_id: isString, user_id: isString, role: (v) => isOneOf(v, ["owner", "moderator", "member", "observer"]), last_read_sequence: isCount });
 const isSummary = (value: unknown): value is ThreadSummary => objectWith(value, { root_message_id: isString, reply_count: isCount, unread_count: isCount, latest_sequence: isCount });
 const isReaction = (value: unknown): value is MessageReactionSummary => objectWith(value, { message_id: isString, emoji: isString, count: isCount, reacted_by_me: isBoolean, user_ids: isStringArray });

@@ -170,6 +170,10 @@ pub(crate) struct TaskView {
 }
 
 impl ProcessPilot {
+    pub(crate) fn overview_connection(&self) -> (&reqwest::Client, &str) {
+        (&self.http, &self.base)
+    }
+
     pub async fn from_env(
         config: &DatabaseConfig,
         pool: Option<&PgPool>,
@@ -727,7 +731,13 @@ mod tests {
         }
         (pilot, owner, reader, channel)
     }
-    async fn exercise(pilot: ProcessPilot, owner: UserId, reader: UserId, channel: String) {
+    async fn exercise(
+        pilot: ProcessPilot,
+        owner: UserId,
+        reader: UserId,
+        channel: String,
+        queue: Option<&crate::work_items::WorkItems>,
+    ) {
         assert!(
             !pilot
                 .configuration(&owner, &channel)
@@ -806,6 +816,31 @@ mod tests {
                 .await
                 .is_err()
         );
+        if let Some(queue) = queue {
+            let channel_id = Uuid::parse_str(&channel).unwrap();
+            let page = queue
+                .task_queue(owner.clone(), Some(channel_id), None, 1, Some(&pilot))
+                .await
+                .unwrap();
+            let page = serde_json::to_value(page).unwrap();
+            assert_eq!(page["tasks"].as_array().unwrap().len(), 1);
+            assert_eq!(page["tasks"][0]["kind"], "process_pilot");
+            assert_eq!(page["tasks"][0]["task"]["id"], task.id.to_string());
+            assert_eq!(page["tasks"][0]["task"]["can_complete"], true);
+
+            let after = format!("{message}:process_pilot").parse().unwrap();
+            let page = queue
+                .task_queue(
+                    owner.clone(),
+                    Some(channel_id),
+                    Some(after),
+                    1,
+                    Some(&pilot),
+                )
+                .await
+                .unwrap();
+            assert_eq!(serde_json::to_value(page).unwrap()["tasks"], json!([]));
+        }
         let completion = Uuid::now_v7();
         let view = pilot
             .complete(
@@ -897,7 +932,7 @@ mod tests {
     #[tokio::test]
     async fn sqlite_projection_permissions_and_completion_receipts() {
         let (p, o, r, c) = fixture(None).await;
-        exercise(p, o, r, c).await;
+        exercise(p, o, r, c, None).await;
     }
     #[tokio::test]
     async fn scheduler_reaches_runs_beyond_first_batch_even_when_heart_is_down() {
@@ -1014,7 +1049,14 @@ mod tests {
     async fn postgres_projection_permissions_and_completion_receipts() {
         let url = std::env::var("SPROYT_TEST_DATABASE_URL").unwrap();
         let (p, o, r, c) = fixture(Some(&url)).await;
-        exercise(p, o, r, c).await;
+        let Store::Pg(pool) = &p.store else {
+            unreachable!()
+        };
+        let config = DatabaseConfig::new(url).unwrap();
+        let queue = crate::work_items::WorkItems::from_env(&config, Some(pool))
+            .await
+            .unwrap();
+        exercise(p, o, r, c, Some(&queue)).await;
     }
 
     #[tokio::test]
@@ -1170,11 +1212,10 @@ mod tests {
         pilot.store.execute("insert into process_pilot_runs(id,channel_id,actor_id,assignee_id,request_id,instance_id,status) values(?,?uuid,?uuid,?uuid,?,?,'waiting')", &[run.clone(),channel.clone(),owner.to_string(),owner.to_string(),Uuid::now_v7().to_string(),Uuid::now_v7().to_string()]).await.unwrap();
         pilot.store.execute("insert into messages(id,channel_id,sender_id,sender_display_name,sequence,body) values(?uuid,?uuid,?uuid,'Tester',1,?)", &[message.clone(),channel.clone(),owner.to_string(),format!("[[process-task:{task}]]")]).await.unwrap();
         pilot.store.execute("insert into process_pilot_tasks(id,run_id,message_id,node_id,status,command_id,delivery_status) values(?,?,?uuid,'first','pending',?,'pending')", &[task.clone(),run.clone(),message.clone(),command.clone()]).await.unwrap();
-        let audits = pilot
-            .store
-            .values("select cast(count(*) as text) from audit_events", &[])
-            .await
-            .unwrap();
+        let audit_history = "select cast(sequence as text) || '|' || coalesce(cast(actor_id as text),'') || '|' ||
+            action || '|' || target_kind || '|' || target_id || '|' || cast(payload as text) || '|' ||
+            cast(occurred_at as text) from audit_events order by sequence";
+        let audits = pilot.store.values(audit_history, &[]).await.unwrap();
         match &pilot.store {
             Store::Sqlite(pool) => sqlx::migrate!("./migrations/sqlite")
                 .run(pool)
@@ -1185,14 +1226,9 @@ mod tests {
                 .await
                 .unwrap(),
         }
-        assert_eq!(
-            pilot
-                .store
-                .values("select cast(count(*) as text) from audit_events", &[])
-                .await
-                .unwrap(),
-            audits
-        );
+        let upgraded_audits = pilot.store.values(audit_history, &[]).await.unwrap();
+        // Provisioning can append audit events. Every historical row must survive unchanged.
+        assert_eq!(upgraded_audits.get(..audits.len()), Some(audits.as_slice()));
         assert_eq!(pilot.store.values("select id || '|' || heart_task_id || '|' || command_id || '|' || delivery_status from process_pilot_tasks", &[]).await.unwrap(),vec![format!("{task}|{task}|{command}|pending")]);
         assert_eq!(
             pilot

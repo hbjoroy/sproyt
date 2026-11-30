@@ -45,3 +45,10 @@
   .sp-theme .sp-settings-page { inline-size: 100%; }
   .sp-theme .sp-settings-row.sp-button { padding-block: .75rem; }
 }
+
+.sp-theme .sp-agent-access-form,
+.sp-theme .sp-agent-access-form > label {
+  display: grid;
+  gap: 0.5rem;
+}
+.sp-theme .sp-agent-access-form select { max-inline-size: 100%; }

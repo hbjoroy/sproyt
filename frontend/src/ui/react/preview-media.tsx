@@ -1,8 +1,10 @@
 import { Button, Dialog, Status } from "@sproyt/ui/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaObject } from "../../types";
 import { ImageDownloadLink } from "./image-download-link";
 import { ImageViewer } from "./image-viewer";
+
+import { useConversationImageGallery } from "./conversation-image-gallery";
 
 /** URLs are constructed from validated server IDs, never from user-authored URLs. */
 function mediaUrl(id: string, suffix: "" | "/preview" | "/download" = "") {
@@ -10,7 +12,7 @@ function mediaUrl(id: string, suffix: "" | "/preview" | "/download" = "") {
   return `/api/v1/media/${id}${suffix}${participant ? `?participant=${encodeURIComponent(participant)}` : ""}`;
 }
 
-function PreviewImage({ id, name }: { id: string; name: string }) {
+export function PreviewImage({ id, name, className }: { id: string; name: string; className?: string }) {
   const image = useRef<HTMLImageElement>(null);
   const [state, setState] = useState("pending");
   useEffect(() => {
@@ -38,25 +40,41 @@ function PreviewImage({ id, name }: { id: string; name: string }) {
     return () => { active = false; observer.disconnect(); controller.abort(); if (timer) clearTimeout(timer); };
   }, [id]);
   const url = mediaUrl(id, "/preview");
-  return <><img ref={image} src={state === "ready" ? `${url}${url.includes("?") ? "&" : "?"}ready=1` : url} alt={name} loading="lazy" />
+  return <><img ref={image} className={className} src={state === "ready" ? `${url}${url.includes("?") ? "&" : "?"}ready=1` : url} alt={name} loading="lazy" />
     {state === "failed" && <span role="status">Førehandsvisinga kunne ikkje lagast. Originalen er tilgjengeleg.</span>}</>;
 }
 
 function MediaFigure({ id, contentType, name, onOpen, fullResolution = false }: {
   id: string; contentType: string; name: string; onOpen?: () => void; fullResolution?: boolean;
 }) {
+  const gallery = useConversationImageGallery();
+  const thumbnail = useRef<HTMLButtonElement | null>(null);
+  const register = useCallback((button: HTMLButtonElement | null) => {
+    thumbnail.current = button;
+    if (button && gallery) return gallery.register(button, { src: mediaUrl(id), downloadSrc: mediaUrl(id, "/download"), name });
+  }, [gallery, id, name]);
+  const open = () => {
+    if (gallery && thumbnail.current) gallery.select(thumbnail.current);
+    else onOpen?.();
+  };
   const isVideo = contentType.startsWith("video/");
+  if (!isVideo && !contentType.startsWith("image/")) return <figure className="sp-media-figure">
+    <figcaption><span title={name}>{name}</span>
+      <a href={mediaUrl(id, "/download")} download target="_blank" rel="noopener noreferrer"
+        aria-label={`Last ned ${name}`}>Last ned vedlegget</a>
+    </figcaption>
+  </figure>;
   return <figure className="sp-media-figure">
     {isVideo
       ? <video src={mediaUrl(id)} controls preload="metadata" aria-label={name} />
       : onOpen
-        ? <button type="button" aria-label={`Vis ${name} i full storleik`} onClick={onOpen}
+        ? <button type="button" aria-label={`Vis ${name} i full storleik`} ref={register} onClick={open}
             className="sp-media-open">
             <PreviewImage id={id} name={name} />
           </button>
         : fullResolution ? <img src={mediaUrl(id)} alt={name} /> : <PreviewImage id={id} name={name} />}
     <figcaption><span title={name}>{name}</span>{onOpen
-      ? <button type="button" className="sp-media-original" onClick={onOpen}
+      ? <button type="button" className="sp-media-original" onClick={open}
           aria-label="Vis originalbiletet">Original</button>
       : isVideo && <a href={mediaUrl(id)} target="_blank" rel="noopener noreferrer">Original ↗</a>}
     {(onOpen || isVideo) && <ImageDownloadLink className="sp-media-download" href={mediaUrl(id, "/download")} name={name} nativeOnly={isVideo} />}</figcaption>

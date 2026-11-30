@@ -1,3 +1,5 @@
+mod account_export;
+mod channel_references;
 mod postgres;
 mod sqlite;
 
@@ -10,14 +12,29 @@ use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::account_data::AccountExportRepository;
 use crate::agent::{AgentRepository, SharedAgentRepository};
 use crate::config::{DatabaseConfig, DatabaseKind};
-use crate::domain::{ChatRepository, MediaId, MessageBody, RepositoryError};
+use crate::domain::{ChatRepository, MediaId, MessageBody, ProfileRepository, RepositoryError};
 use crate::integration::{IntegrationRepository, SharedIntegrationRepository};
 use crate::process::{ProcessRepository, SharedProcessRepository};
 
+// Keep profiles with no grants visible so the owner can clean up interrupted setup.
+const OWNED_AGENT_ACCESS: &str = "
+    select cast(p.agent_id as text) as agent_id, u.display_name, p.expires_at as profile_expires_at,
+           (select max(c.expires_at) from agent_credentials c
+            where c.agent_id=p.agent_id and c.revoked_at is null) as credential_expires_at,
+           cast(g.channel_id as text) as channel_id, g.scope, g.expires_at as grant_expires_at
+    from agent_profiles p join users u on u.id=p.agent_id
+    left join agent_grants g on g.agent_id=p.agent_id and g.channel_id is not null
+                            and g.circle_id is null and g.revoked_at is null
+    where p.owner_id=$1 and p.provider='sproyt-owner-ui' and p.revoked_at is null
+    order by p.created_at desc, p.agent_id, g.channel_id, g.scope";
+
 pub struct Repositories {
     pub chat: Arc<dyn ChatRepository>,
+    pub profiles: Arc<dyn ProfileRepository>,
+    pub(crate) account_exports: Arc<dyn AccountExportRepository>,
     pub process: SharedProcessRepository,
     pub agent: SharedAgentRepository,
     pub integration: SharedIntegrationRepository,
@@ -63,9 +80,13 @@ pub async fn connect_repositories(
             let chat: Arc<dyn ChatRepository> = repository.clone();
             let process: Arc<dyn ProcessRepository> = repository.clone();
             let agent: Arc<dyn AgentRepository> = repository.clone();
+            let profiles: Arc<dyn ProfileRepository> = repository.clone();
+            let account_exports: Arc<dyn AccountExportRepository> = repository.clone();
             let integration: Arc<dyn IntegrationRepository> = repository;
             Ok(Repositories {
                 chat,
+                profiles,
+                account_exports,
                 process,
                 agent,
                 integration,
@@ -79,9 +100,13 @@ pub async fn connect_repositories(
             let chat: Arc<dyn ChatRepository> = repository.clone();
             let process: Arc<dyn ProcessRepository> = repository.clone();
             let agent: Arc<dyn AgentRepository> = repository.clone();
+            let profiles: Arc<dyn ProfileRepository> = repository.clone();
+            let account_exports: Arc<dyn AccountExportRepository> = repository.clone();
             let integration: Arc<dyn IntegrationRepository> = repository;
             Ok(Repositories {
                 chat,
+                profiles,
+                account_exports,
                 process,
                 agent,
                 integration,
@@ -114,6 +139,17 @@ pub(crate) fn storage(error: impl std::fmt::Display) -> RepositoryError {
 
 pub(crate) fn sql_error(error: sqlx::Error) -> RepositoryError {
     match &error {
+        sqlx::Error::Database(database)
+            if matches!(database.code().as_deref(), Some("40P01" | "40001")) =>
+        {
+            RepositoryError::Conflict
+        }
+        sqlx::Error::Database(database) if database.message() == "SPROYT_EVENT_CODE" => {
+            RepositoryError::Conflict
+        }
+        sqlx::Error::Database(database) if database.message() == "SPROYT_EVENT_MEMBERSHIP" => {
+            RepositoryError::PermissionDenied
+        }
         sqlx::Error::Database(database) if database.message() == "SPROYT_MEDIA_QUOTA" => {
             RepositoryError::Quota
         }
@@ -258,9 +294,9 @@ async fn verify_media_reads_contract<R: ChatRepository>(repository: &R, suffix: 
 }
 
 #[cfg(test)]
-pub async fn verify_chat_repository_contract<R>(repository: &R, suffix: &str)
+pub(crate) async fn verify_chat_repository_contract<R>(repository: &R, suffix: &str)
 where
-    R: ChatRepository,
+    R: ChatRepository + AccountExportRepository,
 {
     use crate::domain::{
         AcceptCircleInvitation, AddChannelMember, ChannelKind, ChannelRef, ChannelSequence,
@@ -277,6 +313,7 @@ where
     verify_saved_status_history_contract(repository, suffix).await;
     verify_circle_favorites_contract(repository, suffix).await;
     verify_circle_moderator_contract(repository, suffix).await;
+    verify_channel_governance_contract(repository, suffix).await;
     verify_enrollment_invitation_contract(repository, &format!("{suffix}-enrollment")).await;
     let actor = UserId::named(format!("chat-contract-actor-{suffix}"));
     repository
@@ -324,7 +361,7 @@ where
         .await
         .unwrap();
     let later_human_ordinal = repository
-        .signup_ordinal(later_human)
+        .signup_ordinal(later_human.clone())
         .await
         .unwrap()
         .unwrap();
@@ -390,6 +427,74 @@ where
         })
         .await
         .unwrap();
+    assert_eq!(
+        repository
+            .add_channel_member(AddChannelMember {
+                actor: actor.clone(),
+                channel_id: channel.id.clone(),
+                user_id: later_human.clone(),
+            })
+            .await,
+        Err(RepositoryError::PermissionDenied),
+        "a circle channel still requires circle membership"
+    );
+    for kind in [
+        ChannelKind::Public,
+        ChannelKind::Local,
+        ChannelKind::Private,
+    ] {
+        let unscoped = repository
+            .create_channel(CreateChannel {
+                actor: actor.clone(),
+                slug: ChannelSlug::new(format!("chat-{}-{suffix}", kind.as_str())).unwrap(),
+                name: DisplayName::new("Unscoped channel").unwrap(),
+                kind: kind.clone(),
+                circle_id: None,
+            })
+            .await
+            .unwrap();
+        let result = repository
+            .add_channel_member(AddChannelMember {
+                actor: actor.clone(),
+                channel_id: unscoped.id.clone(),
+                user_id: later_human.clone(),
+            })
+            .await;
+        if kind == ChannelKind::Private {
+            assert_eq!(result, Err(RepositoryError::PermissionDenied));
+            continue;
+        }
+        assert_eq!(result.unwrap().user_id, later_human);
+        assert_eq!(
+            repository
+                .add_channel_member(AddChannelMember {
+                    actor: later_human.clone(),
+                    channel_id: unscoped.id,
+                    user_id: actor.clone(),
+                })
+                .await,
+            Err(RepositoryError::PermissionDenied),
+            "ordinary channel members cannot add people"
+        );
+    }
+    let direct = repository
+        .open_direct_channel(actor.clone(), later_human.clone())
+        .await
+        .unwrap();
+    let personal = repository.open_personal_space(actor.clone()).await.unwrap();
+    for restricted in [direct, personal] {
+        assert_eq!(
+            repository
+                .add_channel_member(AddChannelMember {
+                    actor: actor.clone(),
+                    channel_id: restricted.id,
+                    user_id: later_human.clone(),
+                })
+                .await,
+            Err(RepositoryError::PermissionDenied),
+            "direct and personal channels do not allow membership management"
+        );
+    }
     let general_id = match repository
         .create_channel(CreateChannel {
             actor: actor.clone(),
@@ -663,6 +768,10 @@ where
         .unwrap();
     assert_eq!(summary.last_read_sequence, ChannelSequence::new(1));
     assert_eq!(summary.latest_sequence, ChannelSequence::new(3));
+    assert_eq!(
+        summary.latest_excerpt,
+        Some("Renamed chat contract actor · third".to_owned())
+    );
 
     assert_eq!(
         repository
@@ -806,7 +915,44 @@ where
         .unwrap();
     assert_eq!(summary.reply_count, 1);
     assert_eq!(summary.unread_count, 1);
+    assert!(
+        repository
+            .list_channels_for_user(thread_reader.clone())
+            .await
+            .unwrap()
+            .iter()
+            .any(|entry| entry.id == channel.id && entry.has_unread_thread_replies)
+    );
+
     assert_eq!(summary.latest_sequence, reply.sequence);
+    // A reply arriving beyond the captured channel limit stays unread. A retry
+    // with an older limit cannot rewind either marker.
+    for (limit, expected_unread, expected_marker) in [
+        (second.sequence, true, second.sequence),
+        (reply.sequence, false, reply.sequence),
+        (second.sequence, false, reply.sequence),
+    ] {
+        repository
+            .mark_all_read(
+                thread_reader.clone(),
+                [(
+                    *channel.id.as_uuid(),
+                    i64::try_from(u64::from(limit)).unwrap(),
+                )]
+                .into(),
+            )
+            .await
+            .unwrap();
+        let entry = repository
+            .list_channels_for_user(thread_reader.clone())
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|c| c.id == channel.id)
+            .unwrap();
+        assert_eq!(entry.has_unread_thread_replies, expected_unread);
+        assert_eq!(entry.last_read_sequence, expected_marker);
+    }
     let roots = repository
         .thread_root_previews(
             thread_reader.clone(),
@@ -1010,6 +1156,114 @@ where
         })
         .await
         .unwrap();
+    let mut global_channels = Vec::new();
+    for (slug, kind) in [
+        ("public", ChannelKind::Public),
+        ("local", ChannelKind::Local),
+        ("private", ChannelKind::Private),
+    ] {
+        global_channels.push(
+            repository
+                .create_channel(CreateChannel {
+                    actor: actor.clone(),
+                    slug: ChannelSlug::new(format!("felles-{slug}-{suffix}")).unwrap(),
+                    name: DisplayName::new(format!("Felles {slug}")).unwrap(),
+                    kind,
+                    circle_id: None,
+                })
+                .await
+                .unwrap(),
+        );
+    }
+    let [public, local, private] = global_channels.as_slice() else {
+        unreachable!();
+    };
+    let discoverable = repository
+        .list_joinable_channels(outsider.clone(), None)
+        .await
+        .unwrap();
+    assert!(discoverable.iter().any(|item| item.channel.id == public.id));
+    assert!(discoverable.iter().any(|item| item.channel.id == local.id));
+    assert!(discoverable.iter().all(|item| {
+        item.channel.circle_id.is_none()
+            && item.channel.kind != ChannelKind::Private
+            && item.channel.id != private.id
+    }));
+    assert!(
+        !repository
+            .list_joinable_channels(actor.clone(), None)
+            .await
+            .unwrap()
+            .iter()
+            .any(|item| item.channel.id == public.id || item.channel.id == local.id)
+    );
+    assert_eq!(
+        repository
+            .list_joinable_channels(
+                UserId::named(format!("chat-contract-unknown-{suffix}")),
+                None
+            )
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    assert_eq!(
+        repository
+            .list_joinable_channels(outsider.clone(), Some(circle.id.clone()))
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    let joined = repository
+        .join_channel(JoinChannel {
+            actor: outsider.clone(),
+            channel: ChannelRef::Id(public.id.clone()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(joined.channel_id, public.id);
+    let resolved = repository
+        .resolve_channel_references(
+            outsider.clone(),
+            public.id.clone(),
+            vec![
+                public.slug.clone(),
+                local.slug.clone(),
+                private.slug.clone(),
+                circle_channel.slug.clone(),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(resolved.len(), 2);
+    assert!(
+        resolved
+            .iter()
+            .any(|target| target.id == public.id && target.is_member)
+    );
+    assert!(
+        resolved
+            .iter()
+            .any(|target| target.id == local.id && !target.is_member)
+    );
+    assert_eq!(
+        repository
+            .resolve_channel_references(
+                outsider.clone(),
+                local.id.clone(),
+                vec![public.slug.clone()]
+            )
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+
+    assert!(
+        !repository
+            .list_joinable_channels(outsider.clone(), None)
+            .await
+            .unwrap()
+            .iter()
+            .any(|item| item.channel.id == public.id)
+    );
+
     assert_eq!(
         repository
             .list_circle_user_profiles(outsider.clone(), circle.id.clone())
@@ -1021,6 +1275,67 @@ where
             .add_channel_member(AddChannelMember {
                 actor: actor.clone(),
                 channel_id: circle_channel.id.clone(),
+                user_id: outsider.clone(),
+            })
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    let shared_channel = repository
+        .create_channel(CreateChannel {
+            actor: actor.clone(),
+            slug: ChannelSlug::new(format!("chat-shared-{suffix}")).unwrap(),
+            name: DisplayName::new("Shared channel").unwrap(),
+            kind: ChannelKind::Public,
+            circle_id: None,
+        })
+        .await
+        .unwrap();
+    let owner_membership = repository
+        .add_channel_member(AddChannelMember {
+            actor: actor.clone(),
+            channel_id: shared_channel.id.clone(),
+            user_id: actor.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(owner_membership.role, crate::domain::MembershipRole::Owner);
+    for _ in 0..2 {
+        let membership = repository
+            .add_channel_member(AddChannelMember {
+                actor: actor.clone(),
+                channel_id: shared_channel.id.clone(),
+                user_id: outsider.clone(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(membership.user_id, outsider);
+        assert_eq!(membership.role, crate::domain::MembershipRole::Member);
+    }
+    assert_eq!(
+        repository
+            .add_channel_member(AddChannelMember {
+                actor: outsider.clone(),
+                channel_id: shared_channel.id,
+                user_id: member.clone(),
+            })
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    let private_channel = repository
+        .create_channel(CreateChannel {
+            actor: actor.clone(),
+            slug: ChannelSlug::new(format!("chat-private-outsider-{suffix}")).unwrap(),
+            name: DisplayName::new("Private channel").unwrap(),
+            kind: ChannelKind::Private,
+            circle_id: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        repository
+            .add_channel_member(AddChannelMember {
+                actor: actor.clone(),
+                channel_id: private_channel.id,
                 user_id: outsider,
             })
             .await,
@@ -1036,7 +1351,7 @@ where
     );
     assert!(
         repository
-            .list_joinable_channels(member.clone(), circle.id.clone())
+            .list_joinable_channels(member.clone(), Some(circle.id.clone()))
             .await
             .unwrap()
             .iter()
@@ -1059,6 +1374,60 @@ where
         })
         .await
         .unwrap();
+    let alias = ChannelSlug::new(format!(
+        "turprat-{}",
+        suffix.chars().take(24).collect::<String>()
+    ))
+    .unwrap();
+    let prefixed = repository
+        .create_channel(CreateChannel {
+            actor: actor.clone(),
+            slug: ChannelSlug::new(format!("{}-{alias}", circle.id.as_uuid().simple())).unwrap(),
+            name: DisplayName::new("Turprat").unwrap(),
+            kind: ChannelKind::Public,
+            circle_id: Some(circle.id.clone()),
+        })
+        .await
+        .unwrap();
+    let resolved = repository
+        .resolve_channel_references(
+            member.clone(),
+            circle_channel.id.clone(),
+            vec![
+                alias.clone(),
+                alias.clone(),
+                prefixed.slug.clone(),
+                public.slug.clone(),
+                later_circle_channel.slug.clone(),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(resolved.len(), 2);
+    assert!(
+        resolved
+            .iter()
+            .all(|target| target.id == prefixed.id && !target.is_member)
+    );
+    assert!(resolved.iter().any(|target| target.slug == alias));
+    assert!(resolved.iter().any(|target| target.slug == prefixed.slug));
+    repository
+        .create_channel(CreateChannel {
+            actor: actor.clone(),
+            slug: alias.clone(),
+            name: DisplayName::new("Another Turprat").unwrap(),
+            kind: ChannelKind::Local,
+            circle_id: Some(circle.id.clone()),
+        })
+        .await
+        .unwrap();
+    assert!(
+        repository
+            .resolve_channel_references(member.clone(), circle_channel.id.clone(), vec![alias])
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(
         !repository
             .list_channels_for_user(member.clone())
@@ -1245,7 +1614,10 @@ where
 }
 
 #[cfg(test)]
-async fn verify_saved_status_history_contract<R: ChatRepository>(repository: &R, suffix: &str) {
+async fn verify_saved_status_history_contract<R: ChatRepository + AccountExportRepository>(
+    repository: &R,
+    suffix: &str,
+) {
     use crate::domain::{DisplayName, PrincipalKind, RepositoryError, User, UserId};
     use chrono::{Duration, Utc};
     let owner = UserId::named(format!("status-owner-{suffix}"));
@@ -1453,7 +1825,10 @@ async fn postgres_saved_status_history_contract() {
 }
 
 #[cfg(test)]
-async fn verify_circle_favorites_contract<R: ChatRepository>(repository: &R, suffix: &str) {
+async fn verify_circle_favorites_contract<R: ChatRepository + AccountExportRepository>(
+    repository: &R,
+    suffix: &str,
+) {
     use crate::domain::{
         AcceptCircleInvitation, ChannelSlug, CircleId, CreateCircle, CreateCircleInvitation,
         DeleteCircle, DisplayName, LeaveCircle, PrincipalKind, User, UserId,
@@ -1652,7 +2027,10 @@ async fn postgres_circle_favorites_contract() {
 }
 
 #[cfg(test)]
-async fn verify_saved_emoji_contract<R: ChatRepository>(repository: &R, suffix: &str) {
+async fn verify_saved_emoji_contract<R: ChatRepository + AccountExportRepository>(
+    repository: &R,
+    suffix: &str,
+) {
     use crate::domain::{DisplayName, PrincipalKind, User, UserId};
     let owner = UserId::named(format!("emoji-owner-{suffix}"));
     let other = UserId::named(format!("emoji-other-{suffix}"));
@@ -1801,6 +2179,22 @@ where
         .await
         .unwrap();
 
+    let mut initial_channels = Vec::new();
+    for (slug, name) in [("welcome", "Prat"), ("private", "Privat")] {
+        initial_channels.push(
+            repository
+                .create_channel(crate::domain::CreateChannel {
+                    actor: owner.clone(),
+                    slug: ChannelSlug::new(format!("{slug}-{suffix}")).unwrap(),
+                    name: DisplayName::new(name).unwrap(),
+                    kind: crate::domain::ChannelKind::Private,
+                    circle_id: Some(circle.id.clone()),
+                })
+                .await
+                .unwrap(),
+        );
+    }
+
     let ordinary = repository
         .create_circle_invitation(CreateCircleInvitation {
             actor: owner.clone(),
@@ -1920,6 +2314,22 @@ where
     assert_eq!(membership.circle_id, circle.id);
     assert_eq!(membership.user_id, invitee.clone());
     assert_eq!(membership.role, crate::domain::CircleRole::Member);
+
+    let visible = repository
+        .list_channels_for_user(invitee.clone())
+        .await
+        .unwrap();
+    assert!(visible.iter().any(|ch| ch.id == initial_channels[0].id));
+    assert!(!visible.iter().any(|ch| ch.id == initial_channels[1].id));
+    repository
+        .append_message(crate::domain::SendMessage {
+            actor: invitee.clone(),
+            channel_id: initial_channels[0].id.clone(),
+            parent_message_id: None,
+            body: crate::domain::MessageBody::new("Hei frå ein ny brukar").unwrap(),
+        })
+        .await
+        .unwrap();
 
     // An account already using Sprøyt can join another circle through enrollment.
     let second_circle = repository
@@ -2082,9 +2492,9 @@ where
 }
 
 #[cfg(test)]
-pub async fn verify_repository_contract<R>(repository: &R, suffix: &str)
+pub(crate) async fn verify_repository_contract<R>(repository: &R, suffix: &str)
 where
-    R: ChatRepository + ProcessRepository + AgentRepository,
+    R: ChatRepository + AccountExportRepository + ProcessRepository + AgentRepository,
 {
     use crate::{
         agent::{AgentScope, CreateAgent, GrantAgent},
@@ -2193,7 +2603,7 @@ where
         namespace: "contract".to_owned(),
         definition_name: "contract".to_owned(),
         definition_version: None,
-        metadata: serde_json::json!({}),
+        metadata: serde_json::json!({"title":"Contract event", "process_link_id":"client-spoof"}),
     };
     assert_eq!(
         repository.enqueue_start(process_start.clone()).await,
@@ -2643,6 +3053,17 @@ where
         .unwrap();
     assert_eq!(job.id, abandoned_job.id, "expired lease was not recovered");
     assert_eq!(job.process_link_id, link.id);
+    let crate::process::OutboxOperation::Start { command } = &job.operation else {
+        panic!("expected a durable START command");
+    };
+    assert_eq!(
+        command.metadata,
+        serde_json::json!({
+            "title": "Contract event",
+            "process_link_id": link.id.as_uuid().to_string(),
+        }),
+        "persisted START must use the server-generated link ID, including after replay and lease recovery"
+    );
     let completed_job = job.clone();
     let instance_id = uuid::Uuid::now_v7();
     repository
@@ -3253,4 +3674,488 @@ async fn verify_circle_moderator_contract<R: ChatRepository>(repository: &R, suf
             .iter()
             .any(|(id, _)| *id == moderator)
     );
+}
+
+#[cfg(test)]
+async fn verify_channel_governance_contract<R: ChatRepository>(repository: &R, suffix: &str) {
+    use crate::domain::*;
+    use chrono::Utc;
+    let owner = UserId::named(format!("governance-owner-{suffix}"));
+    let moderator = UserId::named(format!("governance-mod-{suffix}"));
+    let member = UserId::named(format!("governance-member-{suffix}"));
+    let outsider = UserId::named(format!("governance-outsider-{suffix}"));
+    for id in [&owner, &moderator, &member, &outsider] {
+        repository
+            .upsert_user(User {
+                id: id.clone(),
+                kind: PrincipalKind::Human,
+                display_name: DisplayName::new("Governance contract").unwrap(),
+                handle: None,
+                external_provider: None,
+                external_subject: None,
+                created_at: Utc::now(),
+            })
+            .await
+            .unwrap();
+    }
+    // The outsider owns the circle, but that does not confer private-channel authority.
+    let circle = repository
+        .create_circle(CreateCircle {
+            actor: outsider.clone(),
+            slug: ChannelSlug::new(format!("governance-{suffix}")).unwrap(),
+            name: DisplayName::new("Governance circle").unwrap(),
+        })
+        .await
+        .unwrap();
+    for id in [&owner, &moderator, &member] {
+        let invitation = repository
+            .create_circle_invitation(CreateCircleInvitation {
+                actor: outsider.clone(),
+                circle_id: circle.id.clone(),
+            })
+            .await
+            .unwrap();
+        repository
+            .accept_circle_invitation(AcceptCircleInvitation {
+                actor: id.clone(),
+                token: invitation.token,
+            })
+            .await
+            .unwrap();
+    }
+    let channel = repository
+        .create_channel(CreateChannel {
+            actor: owner.clone(),
+            slug: ChannelSlug::new(format!("governance-private-{suffix}")).unwrap(),
+            name: DisplayName::new("Private governance").unwrap(),
+            kind: ChannelKind::Private,
+            circle_id: Some(circle.id.clone()),
+        })
+        .await
+        .unwrap();
+    for id in [&moderator, &member] {
+        repository
+            .add_channel_member(AddChannelMember {
+                actor: owner.clone(),
+                channel_id: channel.id.clone(),
+                user_id: id.clone(),
+            })
+            .await
+            .unwrap();
+    }
+    assert!(
+        !repository
+            .channel_governance(owner.clone(), channel.id.clone())
+            .await
+            .unwrap()
+            .events_enabled
+    );
+    repository
+        .set_channel_events_enabled(owner.clone(), channel.id.clone(), true)
+        .await
+        .unwrap();
+    assert!(
+        repository
+            .list_channels_for_user(member.clone())
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == channel.id)
+            .unwrap()
+            .events_enabled
+    );
+    let original = repository
+        .append_message(SendMessage {
+            actor: owner.clone(),
+            channel_id: channel.id.clone(),
+            parent_message_id: None,
+            body: MessageBody::new("History survives hiding").unwrap(),
+        })
+        .await
+        .unwrap();
+
+    for actor in [&member, &outsider] {
+        assert_eq!(
+            repository
+                .set_channel_events_enabled(actor.clone(), channel.id.clone(), false)
+                .await,
+            Err(RepositoryError::PermissionDenied)
+        );
+
+        assert_eq!(
+            repository
+                .set_channel_hidden(actor.clone(), channel.id.clone(), true)
+                .await,
+            Err(RepositoryError::PermissionDenied)
+        );
+        assert_eq!(
+            repository
+                .set_channel_member_role(
+                    actor.clone(),
+                    channel.id.clone(),
+                    moderator.clone(),
+                    MembershipRole::Moderator
+                )
+                .await,
+            Err(RepositoryError::PermissionDenied)
+        );
+    }
+    assert_eq!(
+        repository
+            .channel_governance(outsider.clone(), channel.id.clone())
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    assert_eq!(
+        repository
+            .set_channel_member_role(
+                owner.clone(),
+                channel.id.clone(),
+                outsider.clone(),
+                MembershipRole::Moderator
+            )
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    assert_eq!(
+        repository
+            .set_channel_member_role(
+                owner.clone(),
+                channel.id.clone(),
+                owner.clone(),
+                MembershipRole::Moderator
+            )
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    assert_eq!(
+        repository
+            .set_channel_member_role(
+                owner.clone(),
+                channel.id.clone(),
+                member.clone(),
+                MembershipRole::Owner
+            )
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    repository
+        .set_channel_member_role(
+            owner.clone(),
+            channel.id.clone(),
+            moderator.clone(),
+            MembershipRole::Moderator,
+        )
+        .await
+        .unwrap();
+    repository
+        .set_channel_member_role(
+            moderator.clone(),
+            channel.id.clone(),
+            member.clone(),
+            MembershipRole::Moderator,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        repository
+            .set_channel_member_role(
+                moderator.clone(),
+                channel.id.clone(),
+                member.clone(),
+                MembershipRole::Member
+            )
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    let mut updates = repository.subscribe_circle_updates().unwrap();
+    repository
+        .set_channel_events_enabled(moderator.clone(), channel.id.clone(), false)
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(3), updates.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        !repository
+            .channel_governance(member.clone(), channel.id.clone())
+            .await
+            .unwrap()
+            .events_enabled
+    );
+    repository
+        .set_channel_events_enabled(owner.clone(), channel.id.clone(), true)
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(3), updates.recv())
+        .await
+        .unwrap()
+        .unwrap();
+
+    repository
+        .set_channel_hidden(moderator.clone(), channel.id.clone(), true)
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(3), updates.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    for actor in [&owner, &moderator, &member] {
+        let summary = repository
+            .list_channels_for_user(actor.clone())
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == channel.id)
+            .unwrap();
+        assert!(
+            summary.hidden,
+            "visibility is global and preserves directory membership"
+        );
+        assert!(
+            repository
+                .channel_governance(actor.clone(), channel.id.clone())
+                .await
+                .unwrap()
+                .hidden
+        );
+    }
+    assert_eq!(
+        repository
+            .load_recent_messages(LoadRecentMessages {
+                actor: member.clone(),
+                channel_id: channel.id.clone(),
+                limit: MessageLimit::DEFAULT,
+                after: None,
+                before: None
+            })
+            .await
+            .unwrap()[0]
+            .id,
+        original.id
+    );
+    repository
+        .append_message(SendMessage {
+            actor: member.clone(),
+            channel_id: channel.id.clone(),
+            parent_message_id: None,
+            body: MessageBody::new("Hidden is writable").unwrap(),
+        })
+        .await
+        .unwrap();
+    repository
+        .set_channel_member_role(
+            moderator.clone(),
+            channel.id.clone(),
+            moderator.clone(),
+            MembershipRole::Member,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        repository
+            .set_channel_hidden(moderator.clone(), channel.id.clone(), false)
+            .await,
+        Err(RepositoryError::PermissionDenied),
+        "revoked cached moderator authority must not work"
+    );
+    assert_eq!(
+        repository
+            .set_channel_member_role(
+                moderator.clone(),
+                channel.id.clone(),
+                moderator.clone(),
+                MembershipRole::Moderator
+            )
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    repository
+        .set_channel_member_role(
+            owner.clone(),
+            channel.id.clone(),
+            member.clone(),
+            MembershipRole::Member,
+        )
+        .await
+        .unwrap();
+    repository
+        .set_channel_hidden(owner.clone(), channel.id.clone(), false)
+        .await
+        .unwrap();
+    assert!(
+        !repository
+            .channel_governance(member.clone(), channel.id.clone())
+            .await
+            .unwrap()
+            .hidden
+    );
+    repository
+        .leave_channel(LeaveChannel {
+            actor: member.clone(),
+            channel_id: channel.id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        repository
+            .channel_governance(member.clone(), channel.id.clone())
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    assert_eq!(
+        repository
+            .set_channel_member_role(
+                owner.clone(),
+                channel.id.clone(),
+                member.clone(),
+                MembershipRole::Moderator
+            )
+            .await,
+        Err(RepositoryError::PermissionDenied),
+        "grant cannot recreate membership"
+    );
+    let direct = repository
+        .open_direct_channel(owner.clone(), moderator.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        repository
+            .set_channel_events_enabled(owner.clone(), direct.id.clone(), true)
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    assert_eq!(
+        repository
+            .set_channel_hidden(owner.clone(), direct.id.clone(), true)
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    assert_eq!(
+        repository
+            .set_channel_member_role(
+                owner.clone(),
+                direct.id,
+                moderator,
+                MembershipRole::Moderator
+            )
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+}
+
+#[cfg(test)]
+async fn verify_person_card(repo: &impl ChatRepository) {
+    use crate::domain::*;
+    let author = UserId::from_uuid(uuid::Uuid::now_v7());
+    let viewer = UserId::from_uuid(uuid::Uuid::now_v7());
+    for id in [&author, &viewer] {
+        repo.upsert_user(User {
+            id: id.clone(),
+            kind: PrincipalKind::Human,
+            display_name: DisplayName::new("Lesar").unwrap(),
+            handle: None,
+            external_provider: None,
+            external_subject: None,
+            created_at: chrono::Utc::now(),
+        })
+        .await
+        .unwrap();
+    }
+    let shared = repo
+        .create_channel(CreateChannel {
+            actor: author.clone(),
+            name: DisplayName::new("Delt").unwrap(),
+            slug: ChannelSlug::new(format!("test-{}", uuid::Uuid::now_v7().simple())).unwrap(),
+            kind: ChannelKind::Public,
+            circle_id: None,
+        })
+        .await
+        .unwrap();
+    repo.join_channel(JoinChannel {
+        actor: viewer.clone(),
+        channel: ChannelRef::Id(shared.id.clone()),
+    })
+    .await
+    .unwrap();
+    let private = repo.open_personal_space(author.clone()).await.unwrap();
+    let mut sent = Vec::new();
+    for n in 0..8 {
+        let ch = if n == 6 { &private } else { &shared };
+        let message = repo
+            .append_message(SendMessage {
+                actor: author.clone(),
+                channel_id: ch.id.clone(),
+                parent_message_id: None,
+                body: MessageBody::new(format!("Melding {n}")).unwrap(),
+            })
+            .await
+            .unwrap();
+        sent.push(message.id);
+    }
+    repo.delete_message(DeleteMessage {
+        actor: author.clone(),
+        message_id: sent[7],
+    })
+    .await
+    .unwrap();
+    let card = repo
+        .person_card(viewer.clone(), author.clone())
+        .await
+        .unwrap();
+    let ordinal = repo.signup_ordinal(author.clone()).await.unwrap().unwrap();
+    assert_eq!(card.signup_ordinal, Some(ordinal));
+    assert_eq!(
+        card.messages.iter().map(|m| m.id).collect::<Vec<_>>(),
+        [sent[5], sent[4], sent[3], sent[2], sent[1]]
+    );
+    assert_eq!(
+        repo.person_card(author.clone(), author.clone())
+            .await
+            .unwrap()
+            .messages[0]
+            .id,
+        sent[6]
+    );
+    repo.leave_channel(LeaveChannel {
+        actor: viewer.clone(),
+        channel_id: shared.id,
+    })
+    .await
+    .unwrap();
+    assert!(
+        repo.person_card(viewer, author)
+            .await
+            .unwrap()
+            .messages
+            .is_empty()
+    );
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn memory_person_card() {
+    verify_person_card(&crate::domain::InMemoryChatRepository::default()).await;
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn sqlite_person_card() {
+    let repo = SqliteChatRepository::connect("sqlite::memory:")
+        .await
+        .unwrap();
+    repo.migrate().await.unwrap();
+    verify_person_card(&repo).await;
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn postgres_person_card() {
+    let Ok(url) = std::env::var("SPROYT_POSTGRES_TEST_URL") else {
+        return;
+    };
+    let repo = PostgresChatRepository::connect(&url).await.unwrap();
+    repo.migrate().await.unwrap();
+    verify_person_card(&repo).await;
 }

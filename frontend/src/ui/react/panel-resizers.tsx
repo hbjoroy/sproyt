@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 
 type Panel = "sidebar" | "thread";
@@ -31,8 +31,8 @@ function readWidths(): Widths {
 }
 
 /** Host layout only: resizing never republishes application state or remounts a pane. */
-export function PanelResizers({ discussionRef, threadOpen }: {
-  discussionRef: RefObject<HTMLDivElement | null>; threadOpen: boolean;
+export function PanelResizers({ discussion, threadOpen }: {
+  discussion: HTMLDivElement | null; threadOpen: boolean;
 }) {
   const [layout, setLayout] = useState<Layout | null>(null);
   const current = useRef<Layout | null>(null);
@@ -60,8 +60,7 @@ export function PanelResizers({ discussionRef, threadOpen }: {
   };
 
   useLayoutEffect(() => {
-    const discussion = discussionRef.current;
-    const workspace = discussion?.closest<HTMLElement>(".sp-workspace");
+    const workspace = discussion?.closest<HTMLElement>(".sp-workspace, .kr-layout");
     if (!discussion || !workspace) return;
     widths.current = readWidths();
     measure.current = () => {
@@ -72,7 +71,8 @@ export function PanelResizers({ discussionRef, threadOpen }: {
       const sidebarMax = Math.max(240, Math.min(420, width - contentMinimum));
       const sidebar = { min: 240, max: sidebarMax,
         value: Math.round(clamp(widths.current.sidebar ?? clamp(width * .21, 240, 260), 240, sidebarMax)) };
-      const contentWidth = wide ? width - sidebar.value : width;
+      const contentWidth = workspace.classList.contains("kr-layout")
+        ? discussion.clientWidth : wide ? width - sidebar.value : width;
       const threadMax = Math.max(340, Math.min(720, contentWidth - 440));
       const thread = { min: 340, max: threadMax,
         value: Math.round(clamp(widths.current.thread ?? contentWidth * .4, 340, threadMax)) };
@@ -90,6 +90,7 @@ export function PanelResizers({ discussionRef, threadOpen }: {
       measure.current?.();
     });
     observer.observe(workspace);
+    observer.observe(discussion);
     measure.current();
     const blur = () => finishDrag();
     const escape = (event: KeyboardEvent) => {
@@ -118,7 +119,7 @@ export function PanelResizers({ discussionRef, threadOpen }: {
       discussion.removeAttribute("data-resizable-thread");
       discussion.style.removeProperty("--sp-thread-width");
     };
-  }, [discussionRef]);
+  }, [discussion]);
 
   useLayoutEffect(() => { finishDrag(); measure.current?.(); }, [threadOpen]);
 
