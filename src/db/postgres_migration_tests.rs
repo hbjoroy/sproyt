@@ -131,7 +131,7 @@ async fn postgres_family_foundation_from_current_schema() {
             .options([("search_path", schema.as_str())]);
         let pool = PgPoolOptions::new()
             .max_connections(3)
-            .connect_with(opts)
+            .connect_with(opts.clone())
             .await
             .unwrap();
         // Reproduce current main, including every migration through 0084,
@@ -171,6 +171,11 @@ async fn postgres_family_foundation_from_current_schema() {
         let files = "select pg_relation_filenode('channel_memberships'::regclass)::bigint,
                             pg_relation_filenode('circle_memberships'::regclass)::bigint";
         let before: (i64, i64) = sqlx::query_as(files).fetch_one(&pool).await.unwrap();
+        let migration_pool = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with(opts.clone())
+            .await
+            .unwrap();
         let mut blocker = pool.begin().await.unwrap();
         sqlx::query("lock table channel_memberships in access share mode")
             .execute(&mut *blocker)
@@ -178,7 +183,10 @@ async fn postgres_family_foundation_from_current_schema() {
             .unwrap();
         // The two-second DDL timeout must roll back the complete migration,
         // including its new tables and ledger entry, and permit a clean retry.
-        assert!(run_migrations(&pool).await.is_err());
+        assert!(run_migrations(&migration_pool).await.is_err());
+        // Match db::migrate: closing the failed command connection also
+        // releases the session advisory lock before the next command.
+        migration_pool.close().await;
         let partial: (bool, bool) = sqlx::query_as(
             "select to_regclass('app_bindings') is not null,
                     exists(select 1 from _sqlx_migrations where version=71)",
@@ -188,8 +196,13 @@ async fn postgres_family_foundation_from_current_schema() {
         .unwrap();
         assert_eq!(partial, (false, false));
         blocker.rollback().await.unwrap();
+        let migration_pool = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with(opts)
+            .await
+            .unwrap();
         for _ in 0..2 {
-            run_migrations(&pool).await.unwrap();
+            run_migrations(&migration_pool).await.unwrap();
             let unchanged: serde_json::Value = sqlx::query_scalar(ledger_sql)
                 .fetch_one(&pool)
                 .await
@@ -218,6 +231,7 @@ async fn postgres_family_foundation_from_current_schema() {
             )
             .await
             .unwrap();
+        migration_pool.close().await;
         drop(repository);
         pool.close().await;
         sqlx::query(&format!("drop schema {schema} cascade"))
