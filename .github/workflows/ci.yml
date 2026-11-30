@@ -85,6 +85,7 @@ jobs:
       - name: Check scope selection
         run: |
           python3 tools/test-ci-scope.py
+          python3 tools/test-audit-dependencies.py
           python3 tools/test-browser-shards.py
       - name: Select checks from the complete change range
         id: scope
@@ -442,7 +443,16 @@ jobs:
         # The rsa exception covers public verification and test-only keys.
         # GitHub private-key signing uses ring; all other vulnerability findings
         # still block publication. See docs/security-exceptions.md.
-        run: cargo audit --db "$RUNNER_TEMP/rustsec-advisory-db" --no-fetch --ignore RUSTSEC-2023-0071
+        run: python3 tools/audit-dependencies.py "$RUNNER_TEMP/rustsec-advisory-db" "$RUNNER_TEMP/audit-evidence"
+
+      - name: Retain dependency audit evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dependency-audit-${{ github.sha }}
+          path: ${{ runner.temp }}/audit-evidence
+          retention-days: 30
+          if-no-files-found: warn
 
   recovery-drill:
     name: PostgreSQL backup and restore drill
