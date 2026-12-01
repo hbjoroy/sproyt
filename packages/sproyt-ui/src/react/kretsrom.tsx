@@ -20,6 +20,8 @@ export function KretsromShell({ view, masthead, directory, roomHeader, children 
 
 export interface KretsromMessageProps {
   author: string;
+  continuation?: boolean;
+  headerActions?: ReactNode;
   authorContent?: ReactNode;
   time: string;
   dateTime?: string;
@@ -31,11 +33,12 @@ export interface KretsromMessageProps {
 }
 
 export function KretsromMessage(props: KretsromMessageProps) {
-  return <article className="kr-message">
+  return <article className="kr-message" data-continuation={props.continuation || undefined} aria-label={props.continuation ? props.author : undefined}>
     <span aria-hidden="true" className="kr-avatar">{props.avatar}</span>
     <div className="kr-copy">
-      <header className="kr-byline">{props.authorContent ?? <strong>{props.author}</strong>}
-        <time className="sp-time" dateTime={props.dateTime}>{props.time}</time>{props.status && <small>{props.status}</small>}
+      <header className="kr-byline">{!props.continuation && (props.authorContent ?? <strong>{props.author}</strong>)}
+        <time className="sp-time" dateTime={props.dateTime}>{props.time}</time>{props.status && <small className="sp-message-status">{props.status}</small>}
+        {props.headerActions && <span className="sp-message-header-actions">{props.headerActions}</span>}
       </header>
       <div className="kr-body">{props.children}</div>
       <div className="kr-footer"><div className="kr-reactions">{props.reactions}</div>
