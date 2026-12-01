@@ -74,6 +74,7 @@ async fn postgres_marine_reply_expiring_while_waiting_for_sequence_is_not_publis
             &owner,
             &circle,
             AgentInput {
+                clock_timezone: None,
                 display_name: "Marine expiry contract".into(),
                 trigger_words: vec!["sea".into()],
                 response_phrases: vec!["Use the authorised sea snapshot".into()],

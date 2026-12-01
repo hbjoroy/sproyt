@@ -51,6 +51,7 @@ async fn contract(store: Store) {
     )
     .await;
     let input = || AgentInput {
+        clock_timezone: None,
         display_name: "Routing agent".into(),
         trigger_words: vec!["route".into()],
         response_phrases: vec!["Helpful".into()],

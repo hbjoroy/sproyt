@@ -128,7 +128,7 @@ export function CircleChatAgentsDialog({ api, circleId, circleName, channels = [
   else if (view.agentId === "new") content = <AgentSettingsEditor key="new" api={scopedApi} circleId={circleId} agentId="new" agent={null} part="behaviour"
     catalogue={catalogue} drafts={drafts} admitted={() => guard.current()} onBack={back}
     onReload={async () => { await refresh(); if (guard.current() && live.current && viewRef.current === key) navigate(agentList(), "replace"); }}
-    onSaved={saved => { if (live.current) updateAgent(saved); if (live.current && viewRef.current === key) openAgent(saved.agentId, "overview", "replace"); }} />;
+    onSaved={saved => { if (live.current) updateAgent(saved); if (live.current && viewRef.current === key) openAgent(saved.agentId, drafts.get(circleId, saved.agentId)?.needsRead ? "behaviour" : "overview", "replace"); }} />;
   else if (view.agentId && !agent) content = <><Status>Agenten finst ikkje her, eller du har ikkje tilgang til han.</Status><Button onClick={() => navigate(agentList(), "replace")}>Til agentlista</Button></>;
   else if (agent && editorParts.includes(panel as AgentEditorPart)) content = <AgentSettingsEditor key={`${agent.agentId}:${panel}`} api={scopedApi}
     circleId={circleId} agentId={agent.agentId} agent={agent} part={panel as AgentEditorPart} catalogue={catalogue} drafts={drafts}

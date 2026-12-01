@@ -154,6 +154,7 @@ async fn contract(store: Store) {
         execute(&store, "insert into channel_memberships(channel_id,user_id,role) values(?uuid,?uuid,'observer')", &[id, &observer.to_string()]).await;
     }
     let input = || AgentInput {
+        clock_timezone: None,
         ferry_port: None,
         weather: None,
         sea_temperature: None,

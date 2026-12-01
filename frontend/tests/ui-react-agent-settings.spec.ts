@@ -12,9 +12,10 @@ const secondAgentId = "00000000-0000-7000-8000-000000009012";
 const dialogFor = (page: Page) => destinationSurface(page, "Agentar i Testkrets", true);
 const destination = (channel = privateChannel) => `/?participant=agent-settings-owner&view=settings&section=chat-agents&circle=${circle}&agent=${agentId}&panel=overview&channel=${channel}`;
 
-type FixtureOptions = { enabled?: boolean; channelEnabled?: boolean; modelConfigured?: boolean; optionalOutage?: boolean; circleRole?: "owner" | "member" };
+type FixtureOptions = { enabled?: boolean; channelEnabled?: boolean; modelConfigured?: boolean; optionalOutage?: boolean; circleRole?: "owner" | "member"; clockTimezone?: string | null; oldClockServer?: boolean };
 async function fixture(page: Page, options: FixtureOptions = {}) {
-  let agent = { agent_id: agentId, circle_id: circle, display_name: "Maria", trigger_words: ["hei"], response_phrases: ["Svar venleg"],
+  let oldClockServer = options.oldClockServer ?? false;
+  let agent = { ...(!oldClockServer ? { clock_timezone: options.clockTimezone ?? null } : {}), agent_id: agentId, circle_id: circle, display_name: "Maria", trigger_words: ["hei"], response_phrases: ["Svar venleg"],
     enabled: options.enabled ?? true, revision: 3, worker_available: !options.optionalOutage, memory_enabled: true,
     vision_enabled: !!options.optionalOutage, vision_available: !options.optionalOutage,
     image_generation: options.optionalOutage ? { identity_id: "maria-v1", enabled: true, occasional: false } : null,
@@ -43,6 +44,7 @@ async function fixture(page: Page, options: FixtureOptions = {}) {
       const snapshot = structuredClone({ agents: [agent, second], worker_available: options.modelConfigured ?? true,
         vision_available: !options.optionalOutage, image_generation_available: !options.optionalOutage,
         image_identities: [{ id: "maria-v1", label: "Maria" }] });
+      if (oldClockServer) for (const item of snapshot.agents) delete item.clock_timezone;
       if (holdList) {
         holdList = false;
         await new Promise<void>(resolve => { releaseList = async () => { await route.fulfill({ json: snapshot }); resolve(); }; });
@@ -55,8 +57,12 @@ async function fixture(page: Page, options: FixtureOptions = {}) {
     if (nextFailure) { const status = nextFailure; nextFailure = null; return route.fulfill({ status, body: `Lagringa kunne ikkje stadfestast (${status}).` }); }
     if (body.revision !== agent.revision) return route.fulfill({ status: 409, body: "Utdatert revisjon" });
     const complete = async () => {
-      agent = { ...agent, ...body, revision: agent.revision + 1 };
-      await route.fulfill({ json: agent });
+      const accepted = { ...body };
+      if (oldClockServer) delete accepted.clock_timezone;
+      agent = { ...agent, ...accepted, revision: agent.revision + 1 };
+      const response = { ...agent };
+      if (oldClockServer) delete response.clock_timezone;
+      await route.fulfill({ json: response });
     };
     if (holdSave) {
       holdSave = false;
@@ -118,6 +124,7 @@ async function fixture(page: Page, options: FixtureOptions = {}) {
       channelRole = role;
       emit("membership_joined", { membership: { channel_id: privateChannel, user_id: identity, role, last_read_sequence: 0 } });
     },
+    oldClockServer: (value: boolean) => { oldClockServer = value; },
     failNext: (status: 409 | 503) => { nextFailure = status; },
     externalName: (name: string) => { agent = { ...agent, display_name: name, revision: agent.revision + 1 }; } };
 }
@@ -457,4 +464,47 @@ test("agent internal edits return to their overview and one Back restores the or
   await agentPage.getByRole("button", { name: "Oppførsel", exact: true }).click();
   await expect(name).toHaveValue("Utkast frå kanalen");
   expect(server.mutations).toEqual([]);
+});
+
+test("agent clock setting saves independently, reloads, and keeps a draft after an old-server partial save", async ({ page }) => {
+  const server = await fixture(page);
+  const dialog = await openList(page);
+  await dialog.getByRole("button", { name: "Maria", exact: true }).click();
+  await part(dialog, "Oppførsel");
+  const clock = dialog.getByRole("textbox", { name: "Agenten si klokketidssone", exact: true });
+  await expect(dialog).toContainText("Automatisk: tidssona frå vêrdata");
+  await clock.fill("Europe/Oslo");
+  await dialog.getByRole("button", { name: "Lagre endringar", exact: true }).click();
+  expect(server.mutations.at(-1)?.body.clock_timezone).toBe("Europe/Oslo");
+  expect(server.mutations.at(-1)?.body).not.toHaveProperty("weather");
+  await part(dialog, "Oppførsel");
+  await expect(clock).toHaveValue("Europe/Oslo");
+  await clock.fill("Europe/Athens");
+  await dialog.getByRole("textbox", { name: "Namn", exact: true }).fill("Maria ny");
+  server.oldClockServer(true);
+  await dialog.getByRole("button", { name: "Lagre endringar", exact: true }).click();
+  await expect(dialog).toContainText("Anna agentåtferd kan vere lagra");
+  await expect(clock).toHaveValue("Europe/Athens");
+  await expect(clock).toBeDisabled();
+  await expect(dialog.getByRole("textbox", { name: "Namn", exact: true })).toHaveValue("Maria ny");
+  server.oldClockServer(false);
+  await dialog.getByRole("button", { name: "Hent lagra oppsett", exact: true }).click();
+  await expect(clock).toBeEnabled();
+  await expect(clock).toHaveValue("Europe/Athens");
+  await dialog.getByRole("button", { name: "Behald utkastet mitt", exact: true }).click();
+  await dialog.getByRole("button", { name: "Lagre endringar", exact: true }).click();
+  expect(server.mutations.at(-1)?.body.revision).toBe(5);
+  expect(server.mutations.at(-1)?.body.clock_timezone).toBe("Europe/Athens");
+});
+
+test("an old server reports an unknown clock setting without clearing it", async ({ page }) => {
+  const server = await fixture(page, { oldClockServer: true });
+  const dialog = await openList(page);
+  await dialog.getByRole("button", { name: "Maria", exact: true }).click();
+  await part(dialog, "Oppførsel");
+  await expect(dialog.getByRole("textbox", { name: "Agenten si klokketidssone", exact: true })).toBeDisabled();
+  await expect(dialog).toContainText("Ei tidlegare lagra tidssone kan finnast");
+  await dialog.getByRole("textbox", { name: "Namn", exact: true }).fill("Maria ny");
+  await dialog.getByRole("button", { name: "Lagre endringar", exact: true }).click();
+  expect(server.mutations.at(-1)?.body).not.toHaveProperty("clock_timezone");
 });

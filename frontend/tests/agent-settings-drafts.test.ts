@@ -119,3 +119,33 @@ test("authority epoch changes preserve text while retiring pending save and hand
   store.confirmed(circle, agent());
   assert.equal(next.needsRead, false); assert.equal(next.values.name, "Utkast under rollebyte");
 });
+
+
+test("clock draft reconciles a partial save revision and survives unknown old-server reload", () => {
+  const store = new AgentSettingsDrafts(), original = agent({ clockTimezone: "Europe/Oslo" });
+  const draft = store.start(circle, id, original);
+  store.update(circle, id, { name: "Saved name", clockTimezone: "Europe/Athens" });
+  store.pending(circle, id);
+  store.confirmed(circle, agent({ displayName: "Saved name", revision: 4 }), "behaviour", draft, true);
+  assert.equal(draft.baseline?.revision, 4);
+  assert.equal(draft.values.name, "Saved name");
+  assert.equal(draft.values.clockTimezone, "Europe/Athens");
+  store.confirmed(circle, agent({ displayName: "Saved name", revision: 4, clockTimezone: "Europe/Oslo" }));
+  assert.equal(agentPartInput(draft, "behaviour").clockTimezone, "Europe/Athens");
+  assert.equal(agentPartInput(draft, "behaviour").revision, 4);
+  assert.equal(Object.hasOwn(agentPartInput(draft, "memory"), "clockTimezone"), false);
+});
+
+test("unconfirmed clock create adopts actual identity and preserves its draft for PATCH retry", () => {
+  const store = new AgentSettingsDrafts(), draft = store.start(circle, "new", null);
+  store.update(circle, "new", { name: "New agent", triggers: "hello", phrases: "Brief", clockTimezone: "Europe/Oslo" });
+  store.pending(circle, "new");
+  const saved = agent({ displayName: "New agent", revision: 1 });
+  assert.equal(store.created(circle, saved, draft, true), true);
+  assert.equal(store.get(circle, "new")?.baseline?.agentId, id);
+  assert.equal(store.get(circle, id), draft);
+  assert.equal(draft.values.clockTimezone, "Europe/Oslo");
+  store.confirmed(circle, agent({ displayName: "New agent", revision: 1, clockTimezone: null }));
+  assert.equal(agentPartInput(draft, "behaviour").revision, 1);
+  assert.equal(agentPartInput(draft, "behaviour").clockTimezone, "Europe/Oslo");
+});

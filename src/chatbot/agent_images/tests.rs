@@ -16,6 +16,7 @@ async fn value(store: &Store, query: &str, args: &[&str]) -> String {
 }
 fn input(revision: Option<i64>, config: Option<Option<ImageGenerationConfig>>) -> AgentInput {
     AgentInput {
+        clock_timezone: None,
         display_name: "Picture friend".into(),
         trigger_words: vec!["hjelp".into()],
         response_phrases: vec!["Be warm and natural".into()],

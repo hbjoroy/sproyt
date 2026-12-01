@@ -103,6 +103,7 @@ async fn search_publishes_for_two_users_and_followup_roll_needs_no_model_or_prov
             &actor,
             &circle.to_string(),
             AgentInput {
+                clock_timezone: None,
                 display_name: "Bars".into(),
                 trigger_words: vec!["bars".into()],
                 response_phrases: vec!["Hjelper med barar".into()],

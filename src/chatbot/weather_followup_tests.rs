@@ -136,6 +136,7 @@ fn weather() -> WeatherConfig {
 
 fn input(weather: Option<WeatherConfig>, revision: Option<i64>) -> AgentInput {
     AgentInput {
+        clock_timezone: None,
         ferry_port: None,
         weather: Some(weather),
         sea_temperature: None,
@@ -869,6 +870,7 @@ async fn conversation_contract(store: Store) {
             &owner,
             &circle,
             AgentInput {
+                clock_timezone: None,
                 ferry_port: None,
                 weather: Some(None),
                 sea_temperature: None,
@@ -974,6 +976,7 @@ async fn conversation_contract(store: Store) {
             &owner,
             &circle,
             AgentInput {
+                clock_timezone: None,
                 ferry_port: None,
                 weather: Some(None),
                 sea_temperature: None,

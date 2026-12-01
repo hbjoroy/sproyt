@@ -472,6 +472,7 @@ mod tests {
 
     fn input(revision: Option<i64>, vision: Option<bool>) -> AgentInput {
         AgentInput {
+            clock_timezone: None,
             display_name: "Biletevennen".into(),
             trigger_words: vec!["hjelp".into()],
             response_phrases: vec!["Be natural and describe only visible evidence".into()],

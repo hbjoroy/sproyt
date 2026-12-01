@@ -12,7 +12,7 @@ export const agentPartTitles: Record<AgentEditorPart, string> = {
 const lines = (text: string) => text.split(/\r?\n/u).map(value => value.trim()).filter(Boolean);
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 const fieldLabels: Record<keyof AgentDraftValues, string> = {
-  name: "Namn", triggers: "Triggerfrasar", phrases: "Svarføringar", memoryEnabled: "Minne", visionEnabled: "Bilettolking",
+  name: "Namn", triggers: "Triggerfrasar", phrases: "Svarføringar", clockTimezone: "Agenten si klokketidssone", memoryEnabled: "Minne", visionEnabled: "Bilettolking",
   imagesEnabled: "Biletskaping", imageIdentity: "Visuell identitet", imagesOccasional: "Bilete av og til",
   weatherEnabled: "Vêrdata", location: "Stad", latitude: "Breiddegrad", longitude: "Lengdegrad",
   seaEnabled: "Sjøtemperatur", seaLocations: "Stader", seaDefault: "Standardstad", ferryEnabled: "Fergeruter"
@@ -63,6 +63,17 @@ export function AgentSettingsEditor({ api, circleId, agentId, agent, part, catal
       const saved = baseline ? await api.update(circleId, agentId, input) : await api.create(circleId, input);
       if (!admitted()) return;
       if (saved.circleId !== circleId || (baseline && saved.agentId !== agentId)) throw new Error("Tenaren stadfesta ikkje den venta agenten. Hent oppsettet på nytt.");
+      if (input.clockTimezone !== undefined && saved.clockTimezone !== input.clockTimezone) {
+        if (!baseline) {
+          if (!drafts.created(circleId, saved, draft, true)) return;
+          drafts.failed(circleId, saved.agentId, "Agenten er oppretta, men klokketidssona vart ikkje stadfesta. Klokkeutkastet er bevart på denne agenten; ingen ny agent blir oppretta.", draft);
+          onSaved(saved);
+          return;
+        }
+        drafts.confirmed(circleId, saved, part, draft, true);
+        drafts.failed(circleId, agentId, "Anna agentåtferd kan vere lagra, men klokketidssona vart ikkje stadfesta. Klokkeutkastet er bevart. Hent oppsettet frå ein oppdatert tenar før du prøver igjen.", draft);
+        return;
+      }
       if (baseline ? !drafts.confirmed(circleId, saved, part, draft) : !drafts.created(circleId, saved, draft)) return;
       onSaved(saved);
     } catch (cause) {
@@ -73,6 +84,13 @@ export function AgentSettingsEditor({ api, circleId, agentId, agent, part, catal
   switch (part) {
     case "behaviour": fields = <>
       {!baseline && <p>Agenten blir oppretta avslått. Etterpå vel du ferdigheiter, kanaltilgang og aktivering.</p>}
+      <TextField label="Agenten si klokketidssone" value={v.clockTimezone} maxLength={80}
+        placeholder="Automatisk" disabled={!!baseline && baseline.clockTimezone === undefined}
+        hint="IANA-namn, til dømes Europe/Oslo eller Europe/Athens. Dette er agenten si klokke, ikkje brukarstaden din."
+        onChange={event => update({ clockTimezone: event.target.value })} />
+      {baseline && baseline.clockTimezone === undefined
+        ? <Status>Tenaren rapporterer ikkje klokkeinnstillinga. Ei tidlegare lagra tidssone kan finnast; hent oppsettet frå ein oppdatert tenar for å endre henne.</Status>
+        : <p>{v.clockTimezone.trim() ? `Fast klokketidssone: ${v.clockTimezone.trim()}.` : "Automatisk: tidssona frå vêrdata, deretter ferjedata, elles UTC. Du kan velje ei fast klokketidssone uavhengig av desse tenestene."}</p>}
       <TextField label="Namn" value={v.name} maxLength={80} onChange={event => update({ name: event.target.value })} />
       <label htmlFor="agent-behaviour-triggers">Triggerord eller -frasar, eitt per linje</label>
       <textarea id="agent-behaviour-triggers" rows={3} value={v.triggers} onChange={event => update({ triggers: event.target.value })} />

@@ -2,7 +2,7 @@ import type { CircleChatAgent, CircleChatAgentInput } from "../../chat-agents";
 import type { AgentHandoffDraft } from "./agent-handoff";
 
 export type AgentDraftValues = {
-  name: string; triggers: string; phrases: string;
+  name: string; triggers: string; phrases: string; clockTimezone: string;
   memoryEnabled: boolean; visionEnabled: boolean;
   imagesEnabled: boolean; imageIdentity: string; imagesOccasional: boolean;
   weatherEnabled: boolean; location: string; latitude: string; longitude: string;
@@ -10,7 +10,7 @@ export type AgentDraftValues = {
 };
 export type AgentEditorPart = "behaviour" | "memory" | "vision" | "images" | "weather" | "sea" | "ferry";
 export const agentPartFields: Record<AgentEditorPart, readonly (keyof AgentDraftValues)[]> = {
-  behaviour: ["name", "triggers", "phrases"], memory: ["memoryEnabled"], vision: ["visionEnabled"],
+  behaviour: ["name", "triggers", "phrases", "clockTimezone"], memory: ["memoryEnabled"], vision: ["visionEnabled"],
   images: ["imagesEnabled", "imageIdentity", "imagesOccasional"],
   weather: ["weatherEnabled", "location", "latitude", "longitude"],
   sea: ["seaEnabled", "seaLocations", "seaDefault"], ferry: ["ferryEnabled"]
@@ -24,7 +24,7 @@ const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.s
 const lines = (text: string) => text.split(/\r?\n/u).map(value => value.trim()).filter(Boolean);
 function sameField(field: keyof AgentDraftValues, left: unknown, right: unknown) {
   if (typeof left === "string" && typeof right === "string") {
-    if (field === "name" || field === "location") return left.trim() === right.trim();
+    if (field === "name" || field === "location" || field === "clockTimezone") return left.trim() === right.trim();
     if (field === "triggers" || field === "phrases") return equal(lines(left), lines(right));
     if ((field === "latitude" || field === "longitude") && left.trim() && right.trim()
       && Number.isFinite(Number(left)) && Number.isFinite(Number(right))) return Number(left) === Number(right);
@@ -33,6 +33,7 @@ function sameField(field: keyof AgentDraftValues, left: unknown, right: unknown)
 }
 export function agentValues(agent: CircleChatAgent | null): AgentDraftValues {
   return { name: agent?.displayName ?? "", triggers: agent?.triggerWords.join("\n") ?? "", phrases: agent?.responsePhrases.join("\n") ?? "",
+    clockTimezone: agent?.clockTimezone ?? "",
     memoryEnabled: agent?.memoryEnabled ?? false, visionEnabled: agent?.visionEnabled ?? false,
     imagesEnabled: agent?.imageGeneration?.enabled ?? false, imageIdentity: agent?.imageGeneration?.identityId ?? "",
     imagesOccasional: agent?.imageGeneration?.occasional ?? false,
@@ -55,6 +56,9 @@ export function agentPartInput(draft: AgentEditorDraft, part: AgentEditorPart): 
     enabled: original?.enabled ?? false, ...(original ? { revision: original.revision } : {})
   };
   switch (part) {
+    case "behaviour": return { ...input,
+      ...((original?.clockTimezone !== undefined || (!original && v.clockTimezone.trim()))
+        ? { clockTimezone: v.clockTimezone.trim() || null } : {}) };
     case "memory": return { ...input, memoryEnabled: v.memoryEnabled };
     case "vision": return { ...input, visionEnabled: v.visionEnabled };
     case "images": return { ...input, imageGeneration: v.imageIdentity ? {
@@ -121,7 +125,7 @@ export class AgentSettingsDrafts {
   }
   /** Reconcile confirmed fields, preserving unrelated edits and exposing overlap.
    * A handoff save must read the complete agent before advancing its revision. */
-  confirmed(circleId: string, agent: CircleChatAgent, savedPart?: AgentEditorPart | "activation", expected?: AgentEditorDraft): boolean {
+  confirmed(circleId: string, agent: CircleChatAgent, savedPart?: AgentEditorPart | "activation", expected?: AgentEditorDraft, unconfirmedClock = false): boolean {
     const draft = this.get(circleId, agent.agentId); if (!draft || (expected && draft !== expected)) return false;
     if (draft.baseline && agent.revision < draft.baseline.revision) return false;
     // A read racing an already admitted write cannot resolve that write.
@@ -129,6 +133,8 @@ export class AgentSettingsDrafts {
     const old = agentValues(draft.baseline), latest = agentValues(agent), values = { ...draft.values };
     const conflicts = new Set(draft.conflicts);
     for (const field of Object.keys(values) as (keyof AgentDraftValues)[]) {
+      // An old server cannot confirm or clear a setting it does not report.
+      if (field === "clockTimezone" && (agent.clockTimezone === undefined || unconfirmedClock)) continue;
       const saved = savedPart && savedPart !== "activation" && agentPartFields[savedPart].includes(field);
       if (saved || sameField(field, values[field], old[field]) || sameField(field, values[field], latest[field])) {
         Object.assign(values, { [field]: latest[field] }); conflicts.delete(field);
@@ -136,15 +142,21 @@ export class AgentSettingsDrafts {
     }
     draft.baseline = agent; draft.values = values; draft.conflicts = [...conflicts];
     draft.pending = false; draft.needsRead = false; draft.error = "";
-    if (savedPart) { this.#writeEpoch++; this.#successEpoch++; }
+    if (savedPart) { this.#writeEpoch++; if (!unconfirmedClock) this.#successEpoch++; }
     draft.notice = savedPart ? "Endringa er lagra." : dirty(draft) ? "Lagra oppsett er henta. Utkastet ditt er bevart." : "Du viser det lagra oppsettet.";
     this.#changed(); return true;
   }
-  created(circleId: string, agent: CircleChatAgent, expected: AgentEditorDraft): boolean {
+  created(circleId: string, agent: CircleChatAgent, expected: AgentEditorDraft, unconfirmedClock = false): boolean {
     const draft = this.get(circleId, "new"); if (draft !== expected) return false;
+    const clockDraft = draft.values.clockTimezone;
     draft.baseline = agent; draft.values = agentValues(agent); draft.pending = false; draft.needsRead = false;
+    if (unconfirmedClock) {
+      draft.values.clockTimezone = clockDraft;
+      // Retain the real created identity so a retry is an update, never another POST.
+      this.#drafts.set(key(circleId, agent.agentId), draft);
+    }
     draft.error = ""; draft.notice = "Agenten er oppretta.";
-    this.#writeEpoch++; this.#successEpoch++; this.#changed(); return true;
+    this.#writeEpoch++; if (!unconfirmedClock) this.#successEpoch++; this.#changed(); return true;
   }
   acknowledge(circleId: string, agentId: string, part: AgentEditorPart, useServer: boolean) {
     const draft = this.get(circleId, agentId); if (!draft) return;
