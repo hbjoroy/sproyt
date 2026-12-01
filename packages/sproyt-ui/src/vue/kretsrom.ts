@@ -16,13 +16,13 @@ export const KretsromShell = defineComponent({
 
 export const KretsromMessage = defineComponent({
   name: "KretsromMessage",
-  props: { author: String, time: String, dateTime: String, status: String },
+  props: { author: String, time: String, dateTime: String, status: String, continuation: Boolean },
   setup(props, { slots }) {
-    return () => h("article", { class: "kr-message" }, [
+    return () => h("article", { class: "kr-message", "data-continuation": props.continuation || undefined, "aria-label": props.continuation ? props.author : undefined }, [
       h("span", { class: "kr-avatar", "aria-hidden": "true" }, slots.avatar?.()),
       h("div", { class: "kr-copy" }, [
-        h("header", { class: "kr-byline" }, [slots.author?.() ?? h("strong", props.author),
-          h("time", { class: "sp-time", datetime: props.dateTime }, props.time), props.status && h("small", props.status)]),
+        h("header", { class: "kr-byline" }, [!props.continuation && (slots.author?.() ?? h("strong", props.author)),
+          h("time", { class: "sp-time", datetime: props.dateTime }, props.time), props.status && h("small", { class: "sp-message-status" }, props.status), slots.headerActions && h("span", { class: "sp-message-header-actions" }, slots.headerActions())]),
         h("div", { class: "kr-body" }, slots.default?.()),
         h("div", { class: "kr-footer" }, [h("div", { class: "kr-reactions" }, slots.reactions?.()),
           h("div", { class: "kr-actions" }, slots.actions?.())])

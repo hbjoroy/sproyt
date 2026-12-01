@@ -173,3 +173,8 @@
 .kr-shell .sp-thread-unread::before { content: none; }
 .kr-shell .sp-reading-boundary:has(.sp-unread-boundary)::after { content: none; }
 #sproyt-react-preview .kr-shell .sp-reading-boundary .sp-unread-boundary { flex: 1; border: 0; margin: 0; color: var(--kr-leaf); }
+
+@container sp-app (max-width:600px) {
+  #sproyt-react-preview .kr-message[data-continuation] .kr-body { padding-inline-end: 40px; min-height: 24px; }
+  #sproyt-react-preview [data-mobile-actions=open] .kr-message[data-continuation] .sp-time { opacity: 1; }
+}

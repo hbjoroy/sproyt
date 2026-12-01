@@ -684,3 +684,12 @@
 .sp-person-card li + li { border-top: 1px solid var(--sp-rule); }
 .sp-person-card li a { display: block; padding: .5rem 0; color: inherit; overflow-wrap: anywhere; }
 .sp-person-card li a span { display: block; font-size: .8rem; color: var(--sp-muted); }
+
+/* The host's legacy grid must preserve the shared continuation presentation. */
+#sproyt-react-preview [data-message-id] .sp-message[data-continuation] { grid-template-columns: minmax(0,1fr) auto; }
+#sproyt-react-preview [data-message-id] .sp-message[data-continuation] .sp-message-body { grid-column: 1; grid-row: 1; }
+#sproyt-react-preview [data-message-id] .sp-message[data-continuation] .sp-message-actions { grid-column: 2; grid-row: 1; }
+@container sp-app (max-width:600px) {
+  #sproyt-react-preview [data-message-id] .sp-message[data-continuation] .sp-message-body { grid-column: 1/-1; }
+  #sproyt-react-preview [data-message-id] .sp-message[data-continuation] .sp-message-actions { grid-column: 1/-1; grid-row: 3; }
+}
