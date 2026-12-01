@@ -37,7 +37,7 @@ for (const width of [320, 390, 1440]) for (const theme of ["light", "dark"]) {
     await expect(messages.locator(".sp-message-meta")).toHaveCSS("padding-block-start", "0px");
     await expect(messages.locator(".sp-message-meta")).toHaveCSS("border-bottom-width", "0px");
     await expect(messages).not.toContainText("Sendt");
-    const rule = await pane.locator('[data-message-id] + [data-message-id] .sp-message').first().evaluate(element => {
+    const rule = await pane.locator('.sp-message:not([data-continuation])').first().evaluate(element => {
       const style = getComputedStyle(element, "::before");
       const body = element.querySelector('.sp-message-body')!.getBoundingClientRect();
       const message = element.getBoundingClientRect();
@@ -53,6 +53,11 @@ for (const width of [320, 390, 1440]) for (const theme of ["light", "dark"]) {
     expect(rule.background).not.toBe("rgba(0, 0, 0, 0)");
     expect(rule.pointerEvents).toBe("none");
     expect(rule.content).toBe('""');
+    const continuation = pane.locator('.sp-message[data-continuation]').first();
+    await expect(continuation).toBeVisible();
+    expect(await continuation.evaluate(element => getComputedStyle(element, "::before").display)).toBe("none");
+    await expect(continuation.locator(".sp-time")).toHaveCount(1);
+    await expect(continuation.locator(".sp-message-actions")).toHaveCount(1);
     await field.blur();
     await page.screenshot({ path: `${evidence}/app-${width}-${theme}.png` });
     const resting = (await field.boundingBox())!;
