@@ -83,7 +83,10 @@ async function backToList(page: Page, dialog: Locator) {
 async function createAgent(page: Page, dialog: Locator) {
   await backToList(page, dialog);
   await dialog.getByRole("button", { name: "Ny agent", exact: true }).click();
-  await expect(dialog.getByRole("textbox")).toHaveCount(3);
+  await expect(dialog.getByRole("textbox", { name: "Namn", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "Triggerord eller -frasar, eitt per linje", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "Stikkord og svarføringar, eitt per linje", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "Agenten si klokketidssone", exact: true })).toBeVisible();
   await expect(dialog.getByRole("checkbox")).toHaveCount(0);
   await dialog.getByRole("textbox", { name: "Namn", exact: true }).fill("Ny hjelpar");
   await dialog.getByRole("textbox", { name: "Triggerord eller -frasar, eitt per linje", exact: true }).fill("hjelp");
