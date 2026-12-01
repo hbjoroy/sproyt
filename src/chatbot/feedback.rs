@@ -58,6 +58,7 @@ impl CircleChatAgents {
         Self {
             store: super::Store::Sqlite(pool),
             model: Some(std::sync::Arc::new(VllmChat {
+                default_clock_timezone: None,
                 base,
                 key: None,
                 http: reqwest::Client::new(),

@@ -480,6 +480,7 @@ async fn picture_intent_is_bounded_target_only_and_rejects_unselected_occasions(
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let model = VllmChat {
+        default_clock_timezone: None,
         base: format!("http://{address}/v1"),
         key: None,
         http: reqwest::Client::new(),
@@ -533,6 +534,7 @@ async fn admitted_picture_guidance_is_truthful_and_unavailable_agent_cannot_prom
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let model = VllmChat {
+        default_clock_timezone: None,
         base: format!("http://{address}/v1"),
         key: None,
         http: reqwest::Client::new(),

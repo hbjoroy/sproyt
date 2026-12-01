@@ -54,6 +54,9 @@ data:
   SPROYT_UI_ADVANCED_ENABLED: {{ .Values.config.uiAdvancedEnabled | quote }}
   SPROYT_UI_AGENT_ENABLED: {{ .Values.config.uiAgentEnabled | quote }}
   SPROYT_CHAT_AGENTS_ENABLED: {{ .Values.config.chatAgentsEnabled | quote }}
+  {{- if .Values.config.chatAgentDefaultTimezone }}
+  SPROYT_CHAT_AGENT_DEFAULT_TIMEZONE: {{ .Values.config.chatAgentDefaultTimezone | quote }}
+  {{- end }}
   SPROYT_CHANNEL_CHAT_AGENTS_ENABLED: {{ .Values.config.channelChatAgentsEnabled | quote }}
   SPROYT_WEATHER_URL: {{ .Values.config.weatherUrl | quote }}
   SPROYT_WEATHER_AGENTS_ENABLED: {{ .Values.config.weatherAgentsEnabled | quote }}

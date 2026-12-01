@@ -300,6 +300,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let model = VllmChat {
+            default_clock_timezone: None,
             base: format!("http://{addr}/v1"),
             key: None,
             http: reqwest::Client::new(),
