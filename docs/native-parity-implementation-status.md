@@ -287,4 +287,3 @@ Kjeldeidentitet, resultat frå kontraktprøver, faktisk WinUI-integrasjon og
 hosted CI skal førast i sluttkvitteringa for denne pulja. Denne oppdateringa
 registrerer kodeomfanget; ho godkjenner ikkje live Canary-aksept, fysisk
 input, skjermlesar eller lesesynkronisering mellom to ekte klientar.
-
