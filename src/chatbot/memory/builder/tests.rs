@@ -223,6 +223,7 @@ async fn sqlite_low_traffic_fairness_and_completed_invalid_output() {
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     f.service.model = Some(Arc::new(crate::chatbot::VllmChat {
+        default_clock_timezone: None,
         base,
         key: None,
         http: reqwest::Client::new(),

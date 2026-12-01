@@ -66,6 +66,8 @@ config:
   channelTopicsModel: ""
   channelTopicsModelUrl: "" # Empty reuses vllmUrl and its API key.
   chatAgentsEnabled: false
+  # Optional installation clock fallback; source timezones still take priority.
+  chatAgentDefaultTimezone: ""
   # Enable only after all workers sharing the chat DB run migration-0051 code.
   channelChatAgentsEnabled: false
   weatherUrl: ""

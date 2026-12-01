@@ -86,6 +86,7 @@ async fn search_publishes_for_two_users_and_followup_roll_needs_no_model_or_prov
     let service = CircleChatAgents {
         store: Store::Sqlite(pool.clone()),
         model: Some(Arc::new(VllmChat {
+            default_clock_timezone: None,
             base: format!("http://{address}/v1"),
             key: None,
             http: reqwest::Client::new(),
