@@ -136,3 +136,35 @@ online pilotsnitt, med dei eksisterande grensene for utkast og sendekø.
 Meldingar i kanal og tråd viser Markdown/GFM med tabellar og kode. Bruk **Vis råtekst** for å sjå heile originalen. Mermaid blir vist som kjeldekode, HTML er inaktivt og eksterne bilete blir viste som plasshaldarar. Dokument av typen PDF, ZIP, UTF-8-tekst og CSV kan lagrast med ein filveljar.
 
 Vel **Legg ved** eller lim inn filer og bilete. Utklippstavlebilete blir koda som PNG etter kontroll av ei grense på 16 × 1024 × 1024 pikslar. Windows tek ein privat kopi før overføring, med høgst 512 MiB totalt og åtte jobbar per konto. Køen viser framdrift, avbrot og nytt forsøk. Eit ferdig vedlegg blir lagt i utkastet som vart valt ved start. Du kan fjerne det der eller velje **Send**. Er utkastet for stort, kan du frigjere plass og prøve igjen. Tekst og markørar må til saman få plass i 1024 UTF-8-byte.
+
+## Originalbilete og filslipp
+
+Windows Canary har ein originalvisar med prosent, zoom inn/ut, tilpassing av
+heile biletet og 1:1. 100 % tyder eitt orientert originalpunkt per logisk
+skjermpunkt. Redusert dekoding av store bilete blir merkt tydeleg; **Lagre**
+bevarer originalbyte. Bilete, video og dokument bruker typetilpassa filending.
+Visaren lukkar og slepper den private originalfila ved konto-/familiebyte.
+
+Filer kan sleppast på heile kanal- eller trådkomponisten. Filslipp kopierer
+berre til det fanga utkastet og sender inga melding. Høgst åtte filer om gongen;
+mapper og flytting blir ikkje tekne imot som vedlegg. Uavklart filslipp blir
+avbrote dersom komponistfeltet blir avmontert. Fysisk input og autentisert
+Canary-aksept står framleis att; sjå implementasjonsstatusen for prøveomfang.
+
+## Personar, innboks og profil
+
+**Personar** søkjer på namn eller brukarnamn og opnar ein ein-til-ein-samtale
+etter stadfesta kanaltilgang. **Innboks** viser ulesne kanalar, dei nyaste
+200 omtalingane og eigne tildelte oppgåver. Omtalingar blir merkte lesne med
+eit eige val; oppgåver kan fullførast og opnast att. Ei kjent kjelde opnar
+rett melding eller tråd. Elles er handlinga tydeleg merkt **Opne kanal**.
+
+**Profil** lagrar eige visingsnamn og status berre ved eit uttrykkeleg val.
+Namnet i toppfeltet kjem frå den stadfesta profilen. **Tøm status** fjernar
+tekst og emoji. Ved uviss kvittering hentar **Kontroller** servertilstanden
+utan å sende den same endringa på nytt. Usend samtaletekst og ulagra
+meldingsredigering blir bevarte medan desse flatene er opne.
+
+Gruppesamtalar, oppretting av oppgåver, lagra statusval og varslingsinnstillingar
+står att. Kontraktprøvene og dei syntetiske WinUI-prøvene bruker ingen ekte
+innlogging eller brukardata. Autentisert Canary-aksept står framleis att.

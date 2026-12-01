@@ -11,7 +11,7 @@ using static Microsoft.UI.Reactor.Factories;
 namespace Sproyt.WindowsProbe;
 
 // Uses real server projections. No demo channels or manufactured chat history.
-internal sealed class LiveChatComponent : Component
+internal sealed partial class LiveChatComponent : Component
 {
     internal static Func<Task>? SendForProbe;
     internal static Func<string, Task>? DiscardForProbe;
@@ -25,6 +25,7 @@ internal sealed class LiveChatComponent : Component
     internal static ScrollViewer? ThreadScrollForProbe;
     internal static Func<Task>? SendThreadForProbe;
     internal static Action? WindowActivityChanged;
+    internal static NativeFileDrop? RootDropForProbe, ThreadDropForProbe;
     private ContentDialog? _discardDialog;
     private NativeTimelineViewport? _timeline;
     private NativeTimelineViewport? _threadTimeline;
@@ -35,7 +36,10 @@ internal sealed class LiveChatComponent : Component
     private readonly NativeMessageActionController _rootActions = new(), _threadActions = new();
     private readonly NativeRawMessageState _rawMessages = new();
     private bool _uploadChoosing;
-    private string? _uploadUiUser, _uploadUiFamily, _uploadUiError;
+    private readonly Dictionary<NativeUploadTarget, string> _uploadUiErrors = [];
+    private NativeFileDropContext? _rootDropContext, _threadDropContext;
+    private IDisposable? _rootDropBinding, _threadDropBinding;
+    private readonly Dictionary<FrameworkElement, IDisposable> _dropBindings = [];
     private NativeTimelineContext? _timelineContext;
     private NativeScrollAnchor? _requestedAnchor;
     private bool _surfaceVisible, _previousSurfaceVisible;
@@ -49,6 +53,7 @@ internal sealed class LiveChatComponent : Component
         PilotComponent.InvalidateForClose = () => invalidate(Interlocked.Increment(ref _revision));
         var (dark, setDark) = UseState(Application.Current.RequestedTheme == ApplicationTheme.Dark);
         var (showList, setShowList) = UseState(false);
+        _showPersonalDestination = () => setShowList(false);
         var (showUploads, setShowUploads) = UseState(false);
         bool wide = UseBreakpoint(800);
         UseEffect(() =>
@@ -62,7 +67,14 @@ internal sealed class LiveChatComponent : Component
             return () => { Program.LiveStateChanged -= Changed; if (app is not null) app.Changed -= Changed;
                 _rootActions.Changed -= Changed; _threadActions.Changed -= Changed;
                 _rawMessages.Changed -= Changed;
-                _timeline?.Dispose(); _threadTimeline?.Dispose(); _discardDialog?.Hide(); WindowActivityChanged = null; };
+                _timeline?.Dispose(); _threadTimeline?.Dispose(); _discardDialog?.Hide(); WindowActivityChanged = null;
+                _rootDropContext = _threadDropContext = null;
+                foreach (var binding in _dropBindings.Values) binding.Dispose();
+                _dropBindings.Clear(); _rootDropBinding = _threadDropBinding = null;
+                RootDropForProbe = ThreadDropForProbe = null;
+                if (_personalSurface.Scope is { } personal) _personalApp?.UncoverConversation(personal);
+                _personalSurface.Close(); RetirePersonalControllers();
+                OpenPersonalForProbe = null; ClosePersonalForProbe = null; PersonalScopeForProbe = null; };
         }, app is null ? "starting" : "ready");
         if (app is null)
         {
@@ -76,6 +88,7 @@ internal sealed class LiveChatComponent : Component
                 .OnMount(element => PilotComponent.RootForClose = element).AutomationId("live-startup");
         }
         var state = app.Capture(); var auth = state.Authentication; var chat = state.Chat;
+        SynchronizePersonal(app, state, () => invalidate(Interlocked.Increment(ref _revision)));
         var navigation = state.Navigation;
         var threads = state.Threads;
         bool threadDetail = threads?.DetailOpen == true, threadDirectory = threads?.DirectoryOpen == true;
@@ -96,11 +109,32 @@ internal sealed class LiveChatComponent : Component
             ? (loadedThread.Root is { } parent ? new[] { parent } : Array.Empty<NativeMessage>()).Concat(loadedThread.Replies).ToArray() : [];
         _rootActions.Bind(rootScope); if (rootScope is not null) _rootActions.Observe(rootScope, rows);
         _threadActions.Bind(threadScope); if (threadScope is not null) _threadActions.Observe(threadScope, threadRows);
+        _rootActions.SetCovered(PersonalOpen); _threadActions.SetCovered(PersonalOpen);
         var messageCommands = new NativeMessageActionCommands(app.ExecuteMessageMutationAsync, app.ReadBackMessageMutationAsync);
         string? family = auth.SessionStamp is { } currentStamp && currentStamp.LastIndexOf(':') > 0 ? currentStamp[..currentStamp.LastIndexOf(':')] : null;
         _rawMessages.Bind(auth.UserId, family);
+        foreach (var retired in _uploadUiErrors.Keys.Where(target => target.UserId != auth.UserId || target.FamilyStamp != family).ToArray())
+            _uploadUiErrors.Remove(retired);
+        void ReportUploadIssue(NativeUploadTarget target, string? error)
+        {
+            var latest = app.Authentication;
+            string? currentFamily = latest.SessionStamp is { } stamp && stamp.LastIndexOf(':') > 0 ? stamp[..stamp.LastIndexOf(':')] : null;
+            if (!ReferenceEquals(Program.Live, app) || latest.UserId != target.UserId || currentFamily != target.FamilyStamp) return;
+            if (error is null) _uploadUiErrors.Remove(target);
+            else
+            {
+                if (!_uploadUiErrors.ContainsKey(target) && _uploadUiErrors.Count >= 8) _uploadUiErrors.Remove(_uploadUiErrors.Keys.First());
+                _uploadUiErrors[target] = error;
+            }
+            if (error is null) setShowUploads(true);
+            invalidate(Interlocked.Increment(ref _revision));
+        }
+        bool DropEnabled(NativeMessageActionScope? scope) => !PersonalOpen && scope is not null && state.Uploads is not null && chat.Connected &&
+            auth.Phase == NativeAuthPhase.Active && !Program.CloseAdmissionClosed && !_uploadChoosing && navigation is { Pending: false, Error: null };
+        _rootDropContext = DropEnabled(rootScope) ? new(app, rootScope!, ReportUploadIssue) : null;
+        _threadDropContext = DropEnabled(threadScope) ? new(app, threadScope!, ReportUploadIssue) : null;
         bool UploadBlocked(string targetChannel, string? parent) => NativeUploadPresentation.BlocksSend(state.Uploads, auth.UserId, family, targetChannel, parent);
-        bool canSend = !state.ConfirmPendingSends && navigation is { Pending: false, Error: null } && chat.SelectedChannel == channel && draft is not null && !string.IsNullOrWhiteSpace(draft.Body) && Encoding.UTF8.GetByteCount(draft.Body) <= 1024 &&
+        bool canSend = !PersonalOpen && !state.ConfirmPendingSends && navigation is { Pending: false, Error: null } && chat.SelectedChannel == channel && draft is not null && !string.IsNullOrWhiteSpace(draft.Body) && Encoding.UTF8.GetByteCount(draft.Body) <= 1024 &&
             NativeRichText.AttachmentSuffixVisible(draft.Body, draft.Attachments) && channel is not null && !UploadBlocked(channel, null) &&
             !Program.CloseAdmissionClosed && state.Workspace is { Ready: true, Closing: false, Sending: false, NeedsRetry: false } &&
             state.Workspace.Outbox.Count < 8 && auth.Phase is NativeAuthPhase.Active or NativeAuthPhase.Offline;
@@ -110,8 +144,8 @@ internal sealed class LiveChatComponent : Component
         async void Retry() { if (!Program.CloseAdmissionClosed) await app.ResumeAsync(); }
         async Task ChooseUpload(NativeMessageActionScope captured, bool paste)
         {
-            if (_uploadChoosing || Program.CloseAdmissionClosed) return;
-            _uploadChoosing = true; _uploadUiError = null;
+            if (PersonalOpen || _uploadChoosing || Program.CloseAdmissionClosed) return;
+            _uploadChoosing = true;
             invalidate(Interlocked.Increment(ref _revision));
             try
             {
@@ -123,7 +157,8 @@ internal sealed class LiveChatComponent : Component
                 var latest = app.Authentication;
                 if (latest.UserId == captured.UserId && latest.SessionStamp is { } stamp && stamp.LastIndexOf(':') > 0 &&
                     captured.SessionStamp.LastIndexOf(':') > 0 && stamp[..stamp.LastIndexOf(':')] == captured.SessionStamp[..captured.SessionStamp.LastIndexOf(':')])
-                { _uploadUiUser = captured.UserId; _uploadUiFamily = stamp[..stamp.LastIndexOf(':')]; _uploadUiError = "Fila eller biletet kunne ikkje hentast. Prøv Legg ved på nytt."; }
+                    ReportUploadIssue(new(captured.UserId, stamp[..stamp.LastIndexOf(':')], captured.ChannelId, captured.ThreadRootId),
+                        "Fila eller biletet kunne ikkje hentast. Prøv Legg ved på nytt.");
             }
             finally { _uploadChoosing = false; invalidate(Interlocked.Increment(ref _revision)); }
         }
@@ -142,7 +177,8 @@ internal sealed class LiveChatComponent : Component
                         .AutomationName("Fjern vedlegget " + attachment.Text).AutomationId(prefix + "draft-attachment-remove-" + index).Grid(column: 1))
                     .AutomationId(prefix + "draft-attachment-" + index);
             }).ToArray();
-            string? error = state.UploadError ?? (_uploadUiUser == auth.UserId && _uploadUiFamily == family ? _uploadUiError : null);
+            string? error = state.UploadError is not null && (state.UploadErrorTarget is null || state.UploadErrorTarget == target)
+                ? state.UploadError : target is not null ? _uploadUiErrors.GetValueOrDefault(target) : null;
             return VStack(4,
                 HStack(8,
                     Button(_uploadChoosing ? "Klargjer …" : "Legg ved", async () => { if (scope is not null) await ChooseUpload(scope, false); })
@@ -164,6 +200,23 @@ internal sealed class LiveChatComponent : Component
                         id => { if (auth.UserId is string user && auth.SessionStamp is string stamp) _ = app.RemoveUploadAsync(user, stamp, id); })))
                     .MaxHeight(120).IsVisible(showUploads && (uploads.Jobs.Count > 0 || uploads.StorageError is not null)) : Empty());
         }
+        Element DropHost(Element element, bool thread) => element.AutomationId(thread ? "live-thread-file-drop" : "live-file-drop")
+            .OnMount(host =>
+            {
+                var binding = NativeFileDrop.Attach(host, () => thread ? _threadDropContext : _rootDropContext);
+                _dropBindings[host] = binding;
+                if (thread) { _threadDropBinding = binding;
+                    if (Program.LiveUiProbeDirectory is not null) ThreadDropForProbe = binding as NativeFileDrop; }
+                else { _rootDropBinding = binding;
+                    if (Program.LiveUiProbeDirectory is not null) RootDropForProbe = binding as NativeFileDrop; }
+            })
+            .OnUnmount(host =>
+            {
+                if (!_dropBindings.Remove(host, out var binding)) return;
+                binding.Dispose();
+                if (thread && ReferenceEquals(_threadDropBinding, binding)) { _threadDropBinding = null; ThreadDropForProbe = null; }
+                if (!thread && ReferenceEquals(_rootDropBinding, binding)) { _rootDropBinding = null; RootDropForProbe = null; }
+            });
         void RememberViewport()
         {
             var current = app.Capture().Navigation?.Current;
@@ -177,22 +230,26 @@ internal sealed class LiveChatComponent : Component
         async Task Navigate(NativeNavigationTarget target)
         {
             if (!CurrentNavigationRender()) return;
+            _personalReturn = null; _personalNavigationSerial++;
             RememberViewport(); setShowList(false); await app.NavigateAsync(target);
         }
         async Task Back()
         {
             if (!CurrentNavigationRender()) return;
+            if (await ReturnPersonalAsync(app)) return;
+            _personalReturn = null; _personalNavigationSerial++;
             RememberViewport(); setShowList(false); await app.BackAsync();
         }
         async Task Forward()
         {
             if (!CurrentNavigationRender()) return;
+            _personalReturn = null; _personalNavigationSerial++;
             RememberViewport(); setShowList(false); await app.ForwardAsync();
         }
         bool CurrentNavigationRender()
         {
             var latest = app.Capture();
-            return !Program.CloseAdmissionClosed && latest.Authentication.UserId == auth.UserId && latest.Authentication.SessionStamp == auth.SessionStamp &&
+            return !PersonalOpen && !Program.CloseAdmissionClosed && latest.Authentication.UserId == auth.UserId && latest.Authentication.SessionStamp == auth.SessionStamp &&
                 latest.Navigation?.Current?.Generation == navigation?.Current?.Generation;
         }
         async Task LoadOlder()
@@ -243,7 +300,7 @@ internal sealed class LiveChatComponent : Component
         async Task SendCurrent()
         {
             var latest = app.Capture();
-            if (channel is null || latest.Chat.SelectedChannel != channel || !latest.ShowConversation || Program.CloseAdmissionClosed ||
+            if (PersonalOpen || channel is null || latest.Chat.SelectedChannel != channel || !latest.ShowConversation || Program.CloseAdmissionClosed ||
                 latest.ConfirmPendingSends || latest.Navigation is not { Pending: false, Error: null } || latest.Workspace is not { Ready: true, Closing: false, Sending: false, NeedsRetry: false } ||
                 !latest.Workspace.Drafts.TryGetValue(channel, out var text) || string.IsNullOrWhiteSpace(text.Body) ||
                 Encoding.UTF8.GetByteCount(text.Body) > 1024 || latest.Workspace.Outbox.Count >= 8 ||
@@ -258,7 +315,7 @@ internal sealed class LiveChatComponent : Component
         if (Program.LiveUiProbeDirectory is not null) SendForProbe = SendCurrent;
         async Task DiscardRejected(string requestId)
         {
-            if (Program.CloseAdmissionClosed || _discardDialog is not null || auth.UserId is not string user ||
+            if (PersonalOpen || Program.CloseAdmissionClosed || _discardDialog is not null || auth.UserId is not string user ||
                 auth.SessionStamp is not string stamp || PilotComponent.RootForClose?.XamlRoot is not { } root) return;
             bool SameAccount() => app.Authentication.UserId == user && app.Authentication.SessionStamp == stamp && !Program.CloseAdmissionClosed;
             var dialog = new ContentDialog { XamlRoot = root, Title = "Fjerne den avviste meldinga?",
@@ -290,19 +347,19 @@ internal sealed class LiveChatComponent : Component
             _ => "○ Logga ut",
         };
         bool loginVisible = auth.Phase is NativeAuthPhase.SignedOut or NativeAuthPhase.SigningIn or NativeAuthPhase.AuthRequired;
-        var masthead = Grid([GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto], [GridSize.Auto],
+        var masthead = VStack(0, Grid([GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto], [GridSize.Auto],
             TextBlock("Sprøyt").FontSize(23).Bold().Foreground(palette.Ink).VAlign(VerticalAlignment.Center).Grid(column: 0),
-            VStack(2, TextBlock(auth.DisplayName ?? "Canary").FontSize(13).SemiBold().Foreground(palette.Ink),
+            VStack(2, TextBlock(_canonicalSelf?.DisplayName ?? auth.DisplayName ?? "Canary").AutomationId("live-personal-display-name").FontSize(13).SemiBold().Foreground(palette.Ink),
                 TextBlock(status).FontSize(12).Foreground(palette.Muted)).Margin(16, 0).Grid(column: 1),
             Button(auth.Phase == NativeAuthPhase.SigningIn ? "Avbryt" : loginVisible ? "Logg inn" : "Logg ut", () =>
                 { if (auth.Phase == NativeAuthPhase.SigningIn) Logout(); else if (loginVisible) Login(); else Logout(); })
                 .AutomationId("live-authentication").AutomationName("Innlogging og utlogging").MinHeight(44).Grid(column: 2),
             Button("◐", () => setDark(!dark)).AutomationName("Byt lyst og mørkt tema").Size(44, 44).Margin(8, 0, 0, 0).Grid(column: 3)
-        ).Padding(16, 8).Background(palette.Chrome).Grid(columnSpan: 2);
+        ).Padding(16, 8).Background(palette.Chrome), PersonalToolbar(app, state, palette)).Grid(columnSpan: 2);
 
-        var list = (navigation is not null ? NativeNavigationView.Render(navigation, palette,
+        var list = (navigation is not null ? NativeNavigationView.Render(navigation with { CanBack = navigation.CanBack || CanReturnPersonal(app) }, palette,
             new(app.SetNavigationQuery, app.SetNavigationScope, target => { _ = Navigate(target); }, () => { _ = Back(); }, () => { _ = Forward(); }, app.SetNavigationInteraction))
-            : ScrollViewer(TextBlock("Lastar samtalar …"))).Background(palette.Chrome).IsVisible(state.ShowConversation && (wide || showList))
+            : ScrollViewer(TextBlock("Lastar samtalar …"))).Background(palette.Chrome).IsVisible(!PersonalOpen && state.ShowConversation && (wide || showList))
             .Grid(row: 1, column: 0, columnSpan: wide ? 1 : 2);
 
         bool IsRejected(NativeMessage message) => message.Id.StartsWith("pending:", StringComparison.Ordinal) &&
@@ -363,7 +420,7 @@ internal sealed class LiveChatComponent : Component
             })
             .OnUnmount(_ => { _timeline?.Dispose(); _timeline = null; TimelineForProbe = null; ScrollForProbe = null; })
             .WithKey("live-history").Grid(row: 1);
-        _surfaceVisible = state.ShowConversation && (wide || !showList) && !featureOpen;
+        _surfaceVisible = !PersonalOpen && state.ShowConversation && (wide || !showList) && !featureOpen;
         var currentVisit = navigation?.Current;
         long viewGeneration = chat.History?.ViewGeneration ?? 0;
         if (currentVisit is not null && (_lastVisitGeneration != currentVisit.Generation || _lastViewGeneration != viewGeneration || (!_previousSurfaceVisible && _surfaceVisible)))
@@ -385,6 +442,7 @@ internal sealed class LiveChatComponent : Component
             .OnMount(element =>
             {
                 if (element is not TextBox input) return;
+                input.Tag = rootScope;
                 PilotComponent.EditorForClose = input;
                 input.PreviewKeyDown += (_, args) =>
                 {
@@ -397,12 +455,12 @@ internal sealed class LiveChatComponent : Component
             state.DeliveryRetryPending ? "Sendinga ventar før eit nytt forsøk. Teksten er teken vare på." :
             state.PendingSends > 0 ? $"{state.PendingSends} meldingar ventar på sendekvittering." : "");
         bool canRetryDelivery = state.ConfirmPendingSends || state.PendingSends > 0 || state.Error is not null;
-        var composer = Border(VStack(4, UploadTools(rootScope, draft, false), Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto], editor.Grid(column: 0),
+        var composer = DropHost(Border(VStack(4, UploadTools(rootScope, draft, false), Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto], editor.Grid(column: 0),
             Button("↑", Send).AutomationId("live-send").AutomationName("Send meldinga").Size(48, 48).Margin(8, 0, 0, 0)
                 .Foreground(palette.AccentInk).Background(palette.Accent).IsEnabled(canSend).Grid(column: 1)
-        ))).Padding(12).BorderThickness(new Thickness(0, 2, 0, 0)).BorderBrush(palette.Rule).Grid(row: 3);
+        ))).Padding(12).Background(palette.Chrome).BorderThickness(new Thickness(0, 2, 0, 0)).BorderBrush(palette.Rule).Grid(row: 3), false);
         var conversation = Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto],
-            VStack(4, HStack(12, Button("←", () => { RememberViewport(); setShowList(true); }).AutomationName("Vis samtalar").Size(44, 44).IsVisible(!wide),
+            VStack(4, HStack(12, Button("←", () => { RememberViewport(); setShowList(true); }).AutomationName("Vis samtalar").AutomationId("live-show-channel-list").Size(44, 44).IsVisible(!wide),
                 VStack(2, TextBlock(selected?.IsDirect == true ? "Direkte" : selected?.CircleName ?? "Felles").FontSize(12).Foreground(palette.Muted),
                     TextBlock(selected is null ? "Samtalar" : (selected.IsDirect ? "" : "# ") + selected.Name).FontSize(21).Bold().Foreground(palette.Ink)))
                 .Padding(12, 8),
@@ -426,11 +484,11 @@ internal sealed class LiveChatComponent : Component
                         await app.ConfirmPendingSendsAsync(user, stamp); else Retry(); })
                     .AutomationId("live-delivery-retry").AutomationName("Stadfest ventande meldingar eller oppdater samband").MinHeight(44).IsVisible(notice.Length > 0 && canRetryDelivery)))
                 .Padding(12, 4).IsVisible(notice.Length > 0).Grid(row: 2), composer
-        ).IsVisible(state.ShowConversation && (wide || !showList) && !featureOpen).Grid(row: 1, column: 1);
+        ).IsVisible(!PersonalOpen && state.ShowConversation && (wide || !showList) && !featureOpen).Grid(row: 1, column: 1);
 
         async Task SendThread()
         {
-            if (threadScope is null || Program.CloseAdmissionClosed) return;
+            if (PersonalOpen || threadScope is null || Program.CloseAdmissionClosed) return;
             var latest = app.Capture(); string key = new ComposerTarget(threadScope.ChannelId, threadScope.ThreadRootId).Key;
             if (latest.Threads?.Visit?.Generation != threadScope.ThreadVisit || latest.Authentication.UserId != threadScope.UserId ||
                 latest.Authentication.SessionStamp != threadScope.SessionStamp || latest.Navigation is not { Pending: false, Error: null, Current: { } nav } ||
@@ -444,11 +502,12 @@ internal sealed class LiveChatComponent : Component
         }
         async Task CloseThread()
         {
+            if (PersonalOpen) return;
             RememberViewport(); if (threads?.Visit is { } visit) await app.CloseThreadAsync(visit);
         }
         if (Program.LiveUiProbeDirectory is not null) SendThreadForProbe = SendThread;
         Element feature = Empty();
-        _threadSurfaceVisible = threadDetail && state.ShowConversation && (wide || !showList);
+        _threadSurfaceVisible = !PersonalOpen && threadDetail && state.ShowConversation && (wide || !showList);
         if (threads?.Visit is { } featureVisit)
         {
             async void RetryThread() => await app.RetryThreadAsync(featureVisit);
@@ -462,7 +521,7 @@ internal sealed class LiveChatComponent : Component
                 var pending = (state.Workspace?.Outbox ?? []).Where(item => item.Channel == featureVisit.ChannelId && item.ParentMessageId == featureVisit.RootMessageId)
                     .Select(item => new NativeMessage("pending:" + item.RequestId, item.Channel, auth.UserId ?? "", auth.DisplayName ?? "Du", item.Body,
                         DateTimeOffset.MinValue, ulong.MaxValue, item.ParentMessageId)).ToArray();
-                bool enabled = threadScope is not null && !threads.Loading && threads.Error is null && !threads.AtCapacity && threadDraft is not null &&
+                bool enabled = !PersonalOpen && threadScope is not null && !threads.Loading && threads.Error is null && !threads.AtCapacity && threadDraft is not null &&
                     state.Workspace is { Ready: true, Closing: false } && !Program.CloseAdmissionClosed;
                 bool sendReply = enabled && !state.ConfirmPendingSends && navigation is { Pending: false, Error: null } &&
                     state.Workspace is { Sending: false, NeedsRetry: false } && state.Workspace.Outbox.Count < 8 &&
@@ -487,7 +546,7 @@ internal sealed class LiveChatComponent : Component
                         if (Program.LiveUiProbeDirectory is not null) { ThreadTimelineForProbe = _threadTimeline; ThreadScrollForProbe = scroller; }
                     },
                     () => { _threadTimeline?.Dispose(); _threadTimeline = null; ThreadTimelineForProbe = null; ThreadScrollForProbe = null; },
-                    input => PilotComponent.EditorForClose = input,
+                    input => { input.Tag = threadScope; PilotComponent.EditorForClose = input; },
                     VStack(4,
                         TextBlock(state.ConfirmPendingSends ? "Stadfest dei lagra meldingane frå førre innlogging før du sender." : state.Error ??
                             (Encoding.UTF8.GetByteCount(threadDraft?.Body ?? "") > 1024 ? "Svaret er for langt for denne Windows-versjonen." :
@@ -503,11 +562,11 @@ internal sealed class LiveChatComponent : Component
                                 .AutomationName("Stadfest ventande meldingar eller oppdater samband").AutomationId("live-thread-delivery-retry").MinHeight(44)
                                 .IsVisible(state.ConfirmPendingSends || state.Error is not null)))
                         .Padding(12, 4).IsVisible(state.ConfirmPendingSends || state.PendingSends > 0 || state.RejectedSends > 0 || state.Error is not null || Encoding.UTF8.GetByteCount(threadDraft?.Body ?? "") > 1024),
-                    UploadTools(threadScope, threadDraft, true), message => Present(message, true)));
+                    UploadTools(threadScope, threadDraft, true), message => Present(message, true), composer => DropHost(composer, true)));
             }
         }
         else { _threadTimelineContext = null; _threadTimeline?.Update(null); _lastThreadVisit = _lastThreadGeneration = -1; }
-        feature = feature.IsVisible(state.ShowConversation && (wide || !showList) && featureOpen).Grid(row: 1, column: 1);
+        feature = feature.IsVisible(!PersonalOpen && state.ShowConversation && (wide || !showList) && featureOpen).Grid(row: 1, column: 1);
 
         string invitation = auth.Phase == NativeAuthPhase.SigningIn ? "Vel kontoen din i nettlesaren og stadfest innlogginga."
             : auth.Phase == NativeAuthPhase.AuthRequired ? "Logg inn igjen. Utkast og ventande meldingar ventar på deg."
@@ -517,10 +576,11 @@ internal sealed class LiveChatComponent : Component
             TextBlock(state.Error ?? "").TextWrapping().Foreground(palette.Muted),
             Button("Logg inn med Sprøyt", Login).MinHeight(44).IsVisible(loginVisible).AutomationName("Logg inn med Sprøyt")
         ).Padding(32).VAlign(VerticalAlignment.Center).IsVisible(!state.ShowConversation).Grid(row: 1, columnSpan: 2);
-        return Grid([wide ? GridSize.Px(244) : GridSize.Px(0), GridSize.Star()], [GridSize.Auto, GridSize.Star()], masthead, list, conversation, feature, welcome)
+        var personal = PersonalView(app, state, palette).IsVisible(PersonalOpen && state.ShowConversation).Grid(row: 1, columnSpan: 2);
+        return Grid([wide ? GridSize.Px(244) : GridSize.Px(0), GridSize.Star()], [GridSize.Auto, GridSize.Star()], masthead, list, conversation, feature, welcome, personal)
             .Background(palette.Paper).RequestedTheme(dark ? ElementTheme.Dark : ElementTheme.Light)
-            .OnMount(element => { PilotComponent.RootForClose = element; Program.Keyboard?.Attach(element as Grid); LiveUiProbe.Attach(element); LiveCanaryAcceptance.Attach(element); })
-            .OnUnmount(_ => { PilotComponent.RootForClose = null; }).AutomationId("sproyt-live-root");
+            .OnMount(element => { PilotComponent.RootForClose = element; Program.Keyboard?.Attach(element as Grid); LiveUiProbe.Attach(element); LiveCanaryAcceptance.Attach(element); element.GotFocus += ConversationGotFocus; })
+            .OnUnmount(element => { element.GotFocus -= ConversationGotFocus; PilotComponent.RootForClose = null; }).AutomationId("sproyt-live-root");
     }
 
 }
