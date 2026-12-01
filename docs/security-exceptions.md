@@ -162,3 +162,46 @@ The remediated lockfile passed local `cargo-audit 0.22.2` on 13 November against
 fresh RustSec revision `af7b3ec33460b8e2de8d422e16d628518891a519`, with no remaining
 findings or warnings beyond the existing RSA ignore. Publication must repeat
 the audit for the reviewed release revision.
+
+## curve25519-dalek remediation (RUSTSEC-2026-0620)
+
+On 30 November 2026 the release audit blocked publication on
+curve25519-dalek 5.0.0, reached through openidconnect 4.1.0 and
+ed25519-dalek 3.0.0. The root lockfile now selects the published, non-yanked
+5.1.0 release within the existing dependency constraint. No exception or
+target filter is added. Provider configuration, authentication protocols and
+credentials remain unchanged.
+[RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0620.html),
+[upstream report](https://github.com/dalek-cryptography/curve25519-dalek/issues/934),
+[published version](https://crates.io/api/v1/crates/curve25519-dalek/5.1.0).
+
+The separate, non-production native identity laboratory still locks 4.1.3,
+which is also inside the advisory's affected version range. Its maintained
+CI recipe uses the repository's stable Rust 1.96.0 toolchain and does not set
+the nightly/AVX-512 backend overrides described for 4.1.3. This is evidence
+about that recipe, not a claim that the version is generally unaffected.
+Reassess the lab if its compiler or backend flags change. Its lockfile is
+outside this bounded root dependency update and receives no new ignore.
+The client-core and legacy codec fixture lockfiles contain no dalek curve.
+[Toolchain](../rust-toolchain.toml),
+[native CI](../.github/workflows/native-probe.yml),
+[isolated lab manifest](../native/probes/identity/Cargo.toml).
+
+The audit keeps cargo-audit 0.22.2 and the existing RSA exception. Removing
+no-fetch permits both current advisory and sparse registry metadata fetches:
+in 0.22.2 the flag also disables registry refresh. The wrapper captures both
+output streams, rejects index/update/open/yanked-lookup diagnostics even if
+the audit process returns zero, preserves an original nonzero audit status,
+and records the actual RustSec repository revision after the audit attempt.
+Raw output, the revision and the wrapper result are retained as CI artifacts.
+[Audit 0.22.2 source](https://docs.rs/crate/cargo-audit/0.22.2/source/src/auditor.rs).
+Simulated failures cover stdout, stderr, ANSI colour, missing revision and
+original failure status. Existing allowed unmaintained warnings remain visible.
+[Audit wrapper](../tools/audit-dependencies.py),
+[boundary regressions](../tools/test-audit-dependencies.py).
+
+Release validation must run targeted synthetic OIDC/authentication contracts
+and the fresh release audit before publication. These checks do not establish
+new live Authentik or physical
+device acceptance. The new dependency lock requires a new canonical release
+build; an image built from the previous lockfile is not the remediated image.
