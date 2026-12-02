@@ -1,5 +1,6 @@
 import { messageExcerpt } from "../src/message-excerpt";
 import "./dice-roll.test";
+import "./emoji-completion.test";
 import "./channel-events.test";
 import "./event-composer-context.test";
 import { uploadMediaChunks } from "../src/media-upload";
