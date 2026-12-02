@@ -12,6 +12,7 @@ import { SPROYT_EVENT_COMPOSE_EVENT, useEventReferences } from "./event-referenc
 import type { ChannelEvent } from "../../channel-events";
 import { eventContextWhen, messageWithEventContext } from "./event-composer-context";
 import eventContextCss from "./event-composer-context.css";
+import { emojiToken, findEmoji, type EmojiChoice } from "../../emoji-completion";
 
 export interface PreviewMention {
   readonly id: string;
@@ -114,6 +115,8 @@ export function PreviewComposer({ host, target }: {
   const match = !dismissed && !composing.current && caret !== null
     ? state.value.slice(0, caret).match(/(?:^|\s)@([\p{L}\p{N}_.-]*)$/u) : null;
   const query = match?.[1]?.toLocaleLowerCase();
+  const emojiMatch = !dismissed && !composing.current ? emojiToken(state.value, caret) : null;
+  const emojiMatches = state.disabled || state.busy || !emojiMatch ? [] : findEmoji(emojiMatch.query);
   const eventMatch = eventReferences?.suggest && !dismissed && !composing.current && caret !== null
     ? state.value.slice(0, caret).match(/(?:^|\s)#arr:([a-z0-9-]*)$/iu) : null;
   const eventQuery = eventMatch?.[1]?.toLowerCase();
@@ -137,7 +140,8 @@ export function PreviewComposer({ host, target }: {
     : query === undefined ? [] : host.mentionCandidates(target)
     .filter(person => person.handle.toLocaleLowerCase().startsWith(query))
     .sort((left, right) => left.name.localeCompare(right.name));
-  const selectedIndex = Math.min(selected, Math.max(0, matches.length - 1));
+  const suggestionCount = emojiMatches.length || matches.length;
+  const selectedIndex = Math.min(selected, Math.max(0, suggestionCount - 1));
   const restoreCaret = () => {
     const element = input();
     if (!element) return;
@@ -168,6 +172,9 @@ export function PreviewComposer({ host, target }: {
       replaceSelection(`@${person.handle} `, caret - query.length - 1, caret);
     }
   };
+  const selectEmoji = (choice: EmojiChoice) => {
+    if (emojiMatch) replaceSelection(choice.emoji, emojiMatch.start, emojiMatch.end);
+  };
   useEffect(() => () => closeEmoji.current?.(), []);
   useLayoutEffect(() => {
     const element = input();
@@ -193,10 +200,13 @@ export function PreviewComposer({ host, target }: {
     if (!element) return;
     element.setAttribute("aria-autocomplete", "list");
     element.setAttribute("aria-controls", listId);
-    element.setAttribute("aria-expanded", String(matches.length > 0));
-    if (matches.length) element.setAttribute("aria-activedescendant", `${listId}-${selectedIndex}`);
+    element.setAttribute("aria-expanded", String(suggestionCount > 0));
+    if (suggestionCount) element.setAttribute("aria-activedescendant", `${listId}-${selectedIndex}`);
     else element.removeAttribute("aria-activedescendant");
   });
+  useLayoutEffect(() => {
+    if (emojiMatches.length) document.getElementById(`${listId}-${selectedIndex}`)?.scrollIntoView({ block: "nearest" });
+  }, [emojiMatches.length, selectedIndex, listId, state.value]);
   useLayoutEffect(() => {
     if (!state.busy && !state.disabled && restoreFocus.current) input()?.focus({ preventScroll: true });
   }, [state.busy, state.disabled]);
@@ -204,8 +214,14 @@ export function PreviewComposer({ host, target }: {
     onSelectCapture={event => {
       if (event.target instanceof HTMLTextAreaElement) updateSelection(event.target);
     }}
-    onFocusCapture={event => { restoreFocus.current = event.target instanceof HTMLTextAreaElement; }}
-    onBlurCapture={event => { if (event.relatedTarget) restoreFocus.current = false; }}
+    onFocusCapture={event => {
+      restoreFocus.current = event.target instanceof HTMLTextAreaElement;
+      if (event.target instanceof HTMLTextAreaElement && emojiToken(state.value, event.target.selectionStart, event.target.selectionEnd)) setDismissed(false);
+    }}
+    onBlurCapture={event => {
+      if (event.relatedTarget) restoreFocus.current = false;
+      if (emojiMatches.length && event.target instanceof HTMLTextAreaElement) setDismissed(true);
+    }}
     onCompositionStartCapture={() => { composing.current = true; setDismissed(true); }}
     onCompositionEndCapture={() => { composing.current = false; setDismissed(false); const field = input(); if (field) updateSelection(field); }}
     onKeyDownCapture={event => {
@@ -219,13 +235,15 @@ export function PreviewComposer({ host, target }: {
         if (event.key === "Enter") event.stopPropagation();
         return;
       }
-      if (matches.length && ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(event.key)) {
+      const emojiShortcut = emojiMatches.length && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+      if ((emojiShortcut || (!emojiMatches.length && matches.length)) && ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(event.key)) {
         event.preventDefault();
         event.stopPropagation();
         if (event.key === "Escape") setDismissed(true);
         else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          setSelected((selectedIndex + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);
-        } else selectMention(matches[selectedIndex]!);
+          setSelected((selectedIndex + (event.key === "ArrowDown" ? 1 : -1) + suggestionCount) % suggestionCount);
+        } else if (emojiMatches.length) selectEmoji(emojiMatches[selectedIndex]!);
+        else selectMention(matches[selectedIndex]!);
       }
     }} onPasteCapture={event => {
       const files = [...event.clipboardData.files].filter(file => /^(image|video)\//.test(file.type));
@@ -279,6 +297,13 @@ export function PreviewComposer({ host, target }: {
         </div>}
         {emojiSaveError && <Status tone="error">{emojiSaveError}</Status>}
         {eventQuery && eventSuggestionError && <Status tone="error">Arrangementsforslaga kunne ikkje lastast. Du kan framleis skrive koden eller opne Arrangement-fana.</Status>}
+        {emojiMatches.length > 0 && <div id={listId} className="sp-emoji-suggestions" role="listbox" aria-label="Emojiforslag">
+          {emojiMatches.map((choice, index) => <Button key={choice.emoji} id={`${listId}-${index}`} role="option"
+            aria-selected={index === selectedIndex} onPointerDown={event => event.preventDefault()}
+            onClick={() => selectEmoji(choice)}>
+            <span aria-hidden="true">{choice.emoji}</span> {choice.label} <span className="sp-muted">:{choice.name}:</span>
+          </Button>)}
+        </div>}
         {matches.length > 0 && <div id={listId} role="listbox" aria-label={eventQuery !== undefined ? "Arrangementsforslag" : "Omtaleforslag"}>
           {matches.map((person, index) => <Button key={person.id} id={`${listId}-${index}`} role="option"
             aria-selected={index === selectedIndex} onPointerDown={event => event.preventDefault()}
