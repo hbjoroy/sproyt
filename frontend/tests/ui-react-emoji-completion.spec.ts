@@ -145,6 +145,10 @@ test("an emoji draft survives reload and a rejected send before an ordinary retr
 });
 
 test("colon lookup updates the current private DM draft", async ({ page, context }) => {
+  const viewport = page.viewportSize();
+  // Legacy participant setup exposes its people button only in the wide layout.
+  // Restore the actual project viewport before exercising the React composer.
+  await page.setViewportSize({ width: 1440, height: 900 });
   const peer = await context.newPage();
   await peer.goto("/?participant=emoji-colon-dm-peer&ui=legacy");
   await expect(peer.locator("#status")).toHaveText(/Tilkopla/, { timeout: 15_000 });
@@ -153,6 +157,7 @@ test("colon lookup updates the current private DM draft", async ({ page, context
   await page.locator("#channel-people").click();
   await page.locator("#channel-member-list").getByRole("button", { name: "Start direktesamtale med emoji-colon-dm-peer", exact: true }).click();
   await expect(page.locator("#conversation-circle")).toHaveText("Direktemelding");
+  if (viewport) await page.setViewportSize(viewport);
   const app = await enter(page, "emoji-colon-dm-owner");
   const input = app.getByRole("textbox", { name: "Skriv melding" });
   await input.fill("privat :coffee");
