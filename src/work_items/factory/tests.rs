@@ -14,6 +14,9 @@ use std::{
 #[derive(Default)]
 struct MockHeart {
     definition: Uuid,
+    definition_missing: bool,
+    published_count: usize,
+    wrong_definition: bool,
     starts: BTreeMap<String, Value>,
     tasks: BTreeMap<Uuid, Value>,
     receipts: BTreeMap<String, (Value, Value)>,
@@ -34,9 +37,24 @@ async fn heart(
     let path = uri.path();
     let json = |v: Value| axum::Json(v).into_response();
     let missing = || StatusCode::NOT_FOUND.into_response();
+    if path == "/api/v2/definitions" && method == Method::POST {
+        assert_eq!(bytes.as_ref(), FLOW.as_bytes());
+        assert_eq!(headers["Content-Type"], "text/plain");
+        state.published_count += 1;
+        state.definition_missing = false;
+        return json(json!({"id":state.definition}));
+    }
     if path.starts_with("/api/v2/definitions/") {
+        if state.definition_missing {
+            return missing();
+        }
+        if state.wrong_definition {
+            return json(
+                json!({"id":state.definition,"definition":{"namespace":NAMESPACE,"name":NAME,"version":VERSION,"runtime":"v2"}}),
+            );
+        }
         return json(
-            json!({"id":state.definition,"definition":{"namespace":NAMESPACE,"name":NAME,"version":VERSION,"runtime":"v2"}}),
+            json!({"id":state.definition,"definition":serde_json::from_str::<Value>(FLOW_JSON).unwrap()}),
         );
     }
     if path.starts_with("/api/v2/instance-starts/") {
@@ -213,6 +231,7 @@ impl Fixture {
         let service = WorkItems {
             store: Store::Sqlite(pool.clone()),
             heart_url: Some(base),
+            factory_heart_url: None,
             vllm_url: None,
             vllm_key: None,
             http: reqwest::Client::new(),
@@ -631,4 +650,169 @@ async fn factory_paging_reaches_a_task_after_an_empty_first_page() {
         .unwrap();
     assert_eq!(second.len(), 1);
     assert_eq!(second[0].task.id, task);
+}
+
+#[tokio::test]
+async fn factory_connection_requires_the_enabled_exact_definition_and_writer_membership() {
+    let f = Fixture::new().await;
+    let channel = f.command.channel_id;
+    sqlx::query("update channel_memberships set role='observer' where channel_id=? and user_id=?")
+        .bind(channel.to_string())
+        .bind(f.outsider.to_string())
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert!(
+        f.service
+            .factory_connected(&f.owner, channel)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !f.service
+            .factory_connected(&f.outsider, channel)
+            .await
+            .unwrap()
+    );
+    sqlx::query(
+        "update channel_process_bindings set definition_version='0.9.0' where channel_id=?",
+    )
+    .bind(channel.to_string())
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    assert!(
+        !f.service
+            .factory_connected(&f.owner, channel)
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn factory_message_identity_is_shared_across_actor_and_deployment_and_rechecks_access() {
+    let f = Fixture::new().await;
+    let channel = f.command.channel_id;
+    let message = f.command.source_message_id;
+    let first = f
+        .service
+        .factory_start_message_with_admission(
+            f.owner.clone(),
+            f.owner.clone(),
+            channel,
+            message,
+            true,
+        )
+        .await
+        .unwrap();
+    let mut canary = f.service.clone();
+    canary.factory_heart_url = canary.heart_url.clone();
+    canary.heart_url = Some("http://unrelated-other-process-engine.invalid".into());
+    let replay = canary
+        .factory_start_message_with_admission(
+            f.agent.clone(),
+            f.owner.clone(),
+            channel,
+            message,
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.id, replay.id);
+    assert_eq!(first.instance_id, replay.instance_id);
+    assert_eq!(f.heart.lock().unwrap().starts.len(), 1);
+    let count: i64 = sqlx::query_scalar("select count(*) from process_links")
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    sqlx::query("delete from channel_memberships where user_id=?")
+        .bind(f.agent.to_string())
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        canary
+            .factory_start_message_with_admission(
+                f.agent.clone(),
+                f.owner.clone(),
+                channel,
+                message,
+                false
+            )
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    ));
+}
+
+#[tokio::test]
+async fn factory_message_lost_start_retries_the_same_intent_after_source_edit() {
+    let f = Fixture::new().await;
+    f.heart.lock().unwrap().lose_start = true;
+    assert!(
+        f.service
+            .factory_start_message_with_admission(
+                f.owner.clone(),
+                f.owner.clone(),
+                f.command.channel_id,
+                f.command.source_message_id,
+                true
+            )
+            .await
+            .is_err()
+    );
+    sqlx::query("update messages set body='An edited description' where id=?")
+        .bind(f.command.source_message_id.to_string())
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let case = f
+        .service
+        .factory_start_message_with_admission(
+            f.agent.clone(),
+            f.owner.clone(),
+            f.command.channel_id,
+            f.command.source_message_id,
+            false,
+        )
+        .await
+        .unwrap();
+    assert!(case.instance_id.is_some());
+    assert_eq!(f.heart.lock().unwrap().starts.len(), 1);
+}
+
+#[tokio::test]
+async fn factory_publishes_only_known_graph_after_admission_and_rejects_graph_conflict() {
+    let f = Fixture::new().await;
+    f.heart.lock().unwrap().definition_missing = true;
+    assert!(
+        f.service
+            .factory_start_with_admission(
+                f.agent.clone(),
+                f.owner.clone(),
+                f.command.clone(),
+                false
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(f.heart.lock().unwrap().published_count, 0);
+    f.start().await;
+    assert_eq!(f.heart.lock().unwrap().published_count, 1);
+    let conflict = Fixture::new().await;
+    conflict.heart.lock().unwrap().wrong_definition = true;
+    assert!(matches!(
+        conflict
+            .service
+            .factory_start_with_admission(
+                conflict.agent.clone(),
+                conflict.owner.clone(),
+                conflict.command.clone(),
+                true
+            )
+            .await,
+        Err(RepositoryError::Conflict)
+    ));
+    assert_eq!(conflict.heart.lock().unwrap().starts.len(), 0);
+    assert_eq!(conflict.heart.lock().unwrap().published_count, 0);
 }

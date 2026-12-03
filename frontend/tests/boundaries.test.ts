@@ -1,6 +1,7 @@
 import { messageExcerpt } from "../src/message-excerpt";
 import "./dice-roll.test";
 import "./software-factory.test";
+import "./factory-setup.test";
 import "./emoji-completion.test";
 import "./channel-events.test";
 import "./event-composer-context.test";

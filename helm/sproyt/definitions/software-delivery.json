@@ -1,0 +1,80 @@
+{
+  "namespace": "programvarefabrikk",
+  "name": "software-delivery",
+  "version": "1.0.0",
+  "runtime": "v2",
+  "description": "Agent work, human clarification and verified delivery in one instance",
+  "nodes": {
+    "start": {
+      "type": "start",
+      "next": "agent-work"
+    },
+    "agent-work": {
+      "type": "external-task",
+      "task_type": "agent-work",
+      "contract_version": 1,
+      "input_keys": [
+        "request",
+        "results"
+      ],
+      "next": "validate-agent-work"
+    },
+    "validate-agent-work": {
+      "type": "task",
+      "mode": "lua",
+      "script": "local function fields(value, allowed)\n  assert(type(value) == \"table\", \"invalid-agent-work-result\")\n  for key, _ in sorted_pairs(value) do\n    assert(allowed[key] == true, \"invalid-agent-work-result\")\n  end\nend\nlocal function text(value, limit)\n  assert(type(value) == \"string\" and #value >= 1 and #value <= limit,\n    \"invalid-agent-work-result\")\nend\nlocal result = results[\"agent-work\"].value\nif result.status == \"needs-user\" then\n  fields(result, {status = true, question = true, criteria = true})\n  text(result.question, 8192)\n  assert(type(result.criteria) == \"table\" and #result.criteria >= 1\n    and #result.criteria <= 8, \"invalid-agent-work-result\")\n  local count = 0\n  for _, criterion in ipairs(result.criteria) do\n    count = count + 1\n    text(criterion, 1024)\n  end\n  assert(count == #result.criteria, \"invalid-agent-work-result\")\nelseif result.status == \"ready-to-finalize\" then\n  fields(result, {status = true})\nelse\n  error(\"invalid-agent-work-result\")\nend\n",
+      "next": "outcome-gate"
+    },
+    "outcome-gate": {
+      "type": "gate",
+      "conditions": [
+        {
+          "when": "return results[\"agent-work\"].value.status == \"needs-user\"",
+          "next": "user-input"
+        },
+        {
+          "when": "return results[\"agent-work\"].value.status == \"ready-to-finalize\"",
+          "next": "agent-finalize"
+        }
+      ],
+      "default": "reject-agent-work"
+    },
+    "reject-agent-work": {
+      "type": "task",
+      "mode": "lua",
+      "script": "error(\"invalid-agent-work-result\")",
+      "next": "end"
+    },
+    "user-input": {
+      "type": "user-task",
+      "assignee_metadata_key": "requester-id",
+      "description": "Answer the agent question and its completion criteria",
+      "next": "validate-user-input"
+    },
+    "validate-user-input": {
+      "type": "task",
+      "mode": "lua",
+      "script": "local result = results[\"user-input\"].value\nassert(type(result) == \"table\", \"invalid-user-input-result\")\nfor key, _ in sorted_pairs(result) do\n  assert(key == \"outcome\" or key == \"answer\", \"invalid-user-input-result\")\nend\nassert(result.outcome == \"done\" or result.outcome == \"needs-more-work\",\n  \"invalid-user-input-result\")\nassert(type(result.answer) == \"string\" and #result.answer >= 1\n  and #result.answer <= 8192, \"invalid-user-input-result\")\n",
+      "next": "agent-work"
+    },
+    "agent-finalize": {
+      "type": "external-task",
+      "task_type": "agent-finalize",
+      "contract_version": 1,
+      "input_keys": [
+        "request",
+        "results"
+      ],
+      "next": "validate-completion"
+    },
+    "validate-completion": {
+      "type": "task",
+      "mode": "lua",
+      "script": "local function fields(value, allowed)\n  assert(type(value) == \"table\", \"invalid-completion-evidence\")\n  for key, _ in sorted_pairs(value) do\n    assert(allowed[key] == true, \"invalid-completion-evidence\")\n  end\nend\nlocal function text(value, limit)\n  assert(type(value) == \"string\" and #value >= 1 and #value <= limit,\n    \"invalid-completion-evidence\")\nend\nlocal result = results[\"agent-finalize\"].value\nfields(result, {status = true, evidence = true})\nassert(result.status == \"completed\", \"invalid-completion-evidence\")\nassert(type(result.evidence) == \"table\" and #result.evidence == 6,\n  \"invalid-completion-evidence\")\nlocal required = {\n  test = true, delivery = true, acceptance = true, notification = true,\n  github = true, [\"internal-status\"] = true\n}\nlocal seen = {}\nlocal count = 0\nfor _, entry in ipairs(result.evidence) do\n  assert(type(entry) == \"table\", \"invalid-completion-evidence\")\n  assert(type(entry.kind) == \"string\" and required[entry.kind]\n    and not seen[entry.kind], \"invalid-completion-evidence\")\n  seen[entry.kind] = true\n  count = count + 1\n  if entry.disposition == \"verified\" then\n    fields(entry, {kind = true, disposition = true, reference = true, summary = true})\n    text(entry.reference, 2048)\n    text(entry.summary, 4096)\n  elseif entry.disposition == \"not-applicable\" then\n    fields(entry, {kind = true, disposition = true, reason = true})\n    assert(entry.kind ~= \"delivery\", \"invalid-completion-evidence\")\n    text(entry.reason, 1024)\n  else\n    error(\"invalid-completion-evidence\")\n  end\nend\nassert(count == 6, \"invalid-completion-evidence\")\nfor kind, _ in sorted_pairs(required) do\n  assert(seen[kind] == true, \"invalid-completion-evidence\")\nend\n",
+      "next": "end"
+    },
+    "end": {
+      "type": "end"
+    }
+  }
+}

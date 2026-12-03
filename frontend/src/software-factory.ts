@@ -102,6 +102,21 @@ export class FactoryJournal {
 
 export class SoftwareFactoryApi {
   constructor(private readonly http: HttpClient) {}
+  async available(owner: string, channel: string, admitted: () => boolean): Promise<boolean> {
+    if (![owner, channel].every(uuid)) return false;
+    return this.http.json(`/api/v1/channels/${channel}/software-factory/connection`, v => {
+      if (!isRecord(v) || typeof v.connected !== "boolean") throw invalid();
+      return v.connected;
+    }, { headers: { "x-sproyt-account": owner } }, admitted);
+  }
+  startMessage(owner: string, channel: string, message: string, admitted: () => boolean): Promise<{ id: string; status: string }> {
+    if (![owner, channel, message].every(uuid)) throw invalid();
+    return this.http.json("/api/v1/software-factory/message-cases", v => {
+      if (!isRecord(v) || !uuid(v.id) || !text(v.status)) throw invalid();
+      return { id: v.id, status: v.status };
+    }, { method: "POST", headers: { "content-type": "application/json", "x-sproyt-account": owner },
+      body: JSON.stringify({ channel_id: channel, source_message_id: message }) }, admitted);
+  }
   tasks(owner: string, channel: string | undefined, cursor: string | null, signal: AbortSignal, admitted: () => boolean): Promise<FactoryPage> {
     const query = new URLSearchParams({ limit: "25" });
     if (channel) query.set("channel_id", channel);

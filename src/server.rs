@@ -485,7 +485,15 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
             "/api/v1/software-factory/cases",
             post(crate::web::factory::start),
         )
+        .route(
+            "/api/v1/software-factory/message-cases",
+            post(crate::web::factory::start_message),
+        )
         .route("/api/v1/me/factory-tasks", get(crate::web::factory::list))
+        .route(
+            "/api/v1/channels/{channel}/software-factory/connection",
+            get(crate::web::factory::connection),
+        )
         .route(
             "/api/v1/software-factory/cases/{link}/tasks/{task}",
             get(crate::web::factory::task),

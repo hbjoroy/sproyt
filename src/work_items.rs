@@ -82,6 +82,7 @@ fn storage(error: impl std::fmt::Display) -> RepositoryError {
 pub(crate) struct WorkItems {
     store: Store,
     heart_url: Option<String>,
+    factory_heart_url: Option<String>,
     vllm_url: Option<String>,
     vllm_key: Option<String>,
     http: reqwest::Client,
@@ -235,6 +236,7 @@ impl WorkItems {
         Ok(Self {
             store,
             heart_url: checked_url("SPROYT_HEART_URL")?,
+            factory_heart_url: checked_url("SPROYT_FACTORY_HEART_URL")?,
             vllm_url: checked_url("SPROYT_VLLM_URL")?,
             vllm_key: std::env::var("SPROYT_VLLM_API_KEY").ok(),
             http,
@@ -1102,6 +1104,7 @@ mod tests {
         let service = WorkItems {
             store: Store::Sqlite(pool.clone()),
             heart_url: None,
+            factory_heart_url: None,
             vllm_url: None,
             vllm_key: None,
             http: reqwest::Client::new(),
@@ -1178,6 +1181,7 @@ mod tests {
         assert_eq!(count, 1);
         let unavailable = WorkItems {
             heart_url: Some("http://127.0.0.1:1".into()),
+            factory_heart_url: None,
             http: reqwest::Client::builder()
                 .timeout(Duration::from_millis(200))
                 .build()
@@ -1436,6 +1440,7 @@ mod tests {
         });
         let connected = WorkItems {
             heart_url: Some(url),
+            factory_heart_url: None,
             ..service.clone()
         };
         let repository = std::sync::Arc::new(
@@ -1593,6 +1598,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let connected = WorkItems {
             heart_url: Some(format!("http://{}", listener.local_addr().unwrap())),
+            factory_heart_url: None,
             ..service.clone()
         };
         let server = tokio::spawn(async move {
@@ -2097,6 +2103,7 @@ mod tests {
         let service = WorkItems {
             store: Store::Pg(pool.clone()),
             heart_url: None,
+            factory_heart_url: None,
             vllm_url: None,
             vllm_key: None,
             http: reqwest::Client::new(),

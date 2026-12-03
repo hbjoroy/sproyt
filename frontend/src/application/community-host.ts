@@ -6,6 +6,7 @@ import { isEnrollmentNotConfigured } from "../api";
 import type { Channel, Circle, ClientCommand, ClientCommandArguments } from "../types";
 import type { CommunityHost } from "../ui/react/preview-community";
 import { ChannelGovernanceApi } from "../channel-governance";
+import { connectSoftwareFactory } from "../factory-setup";
 import type { HttpClient } from "../api";
 import type { createCommunityRequests } from "./community-requests";
 
@@ -56,6 +57,12 @@ export function createCommunityHost(deps: {
   };
   return {
     channelGovernance: governance ? id => governance.request(id) : undefined,
+    connectFactory: deps.http ? async (circleId, channelId, admitted) => {
+      circle(circleId, true);
+      const owner = deps.selfId();
+      if (!owner || channel(channelId).circle_id !== circleId || !admitted()) throw new Error("Opne kanalinnstillingane på nytt.");
+      await connectSoftwareFactory(deps.http!, circleId, channelId, owner, admitted);
+    } : undefined,
     setEventsEnabled: governance ? async (id, enabled) => {
       const result = await governance.request(id, "/events-enabled", { enabled });
       await request("channels_listed", () => deps.send("list_my_channels"));

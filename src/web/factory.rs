@@ -32,6 +32,25 @@ fn private(value: impl serde::Serialize) -> Response {
     ([(header::CACHE_CONTROL, "private, no-store")], Json(value)).into_response()
 }
 
+pub(crate) async fn connection(
+    State(state): State<AppState>,
+    Path(channel): Path<Uuid>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let user = match authenticated_user(&state, query, &headers).await {
+        Ok(user) => user,
+        Err(response) => return response,
+    };
+    let Some(service) = state.work_items else {
+        return private(serde_json::json!({"connected":false}));
+    };
+    match service.factory_connected(&user.id, channel).await {
+        Ok(connected) => private(serde_json::json!({"connected":connected})),
+        Err(error) => repository_response(error),
+    }
+}
+
 pub(crate) async fn list(
     State(state): State<AppState>,
     Query(query): Query<ListQuery>,
@@ -127,6 +146,47 @@ pub(crate) async fn complete(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     match service.factory_complete(user.id, link, id, body).await {
+        Ok(v) => private(v),
+        Err(e) => repository_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MessageStart {
+    channel_id: Uuid,
+    source_message_id: Uuid,
+}
+
+pub(crate) async fn start_message(
+    State(state): State<AppState>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+    Json(body): Json<MessageStart>,
+) -> Response {
+    let user = match authenticated_user(&state, query, &headers).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if headers
+        .get("x-sproyt-account")
+        .and_then(|v| v.to_str().ok())
+        != Some(user.id.to_string().as_str())
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(service) = state.work_items else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match service
+        .factory_start_message(
+            user.id.clone(),
+            user.id,
+            body.channel_id,
+            body.source_message_id,
+        )
+        .await
+    {
         Ok(v) => private(v),
         Err(e) => repository_response(e),
     }

@@ -16,6 +16,7 @@ import { DirectMessagePicker, useCommunityViewScope } from "./direct-message-pic
 import type { CommunityDestination } from "../../application/management-target";
 export type { CommunityDestination } from "../../application/management-target";
 export interface CommunityHost {
+  connectFactory?(circleId: string, channelId: string, admitted: () => boolean): Promise<void>;
   channelGovernance?(channelId: string): Promise<import("../../channel-governance").ChannelGovernance>;
   setEventsEnabled?(channelId: string, enabled: boolean): Promise<import("../../channel-governance").ChannelGovernance>;
   hideChannel?(channelId: string, hidden: boolean): Promise<import("../../channel-governance").ChannelGovernance>;
@@ -220,6 +221,12 @@ function ChannelPeople({ host, channel, snapshot, onClose, onSelectChannel, focu
         <Button type="submit" busy={op.busy}>Lagre omtale</Button>
       </form>}
       {section === "about" && host.renderTopicSetting?.(channel.id)}
+      {section === "about" && circle?.role === "owner" && host.connectFactory
+        && new URLSearchParams(window.location.search).get("factory_setup") === channel.id &&
+        <Button variant="quiet" busy={op.busy} onClick={() => void op.run(
+          admitted => host.connectFactory!(circle.id, channel.id, admitted),
+          "Programvarefabrikken er kopla til. Last kanalen på nytt og vel «Start fabrikksak» på ei melding."
+        )}>Kople Programvarefabrikken til {circle.name} → {channel.name}</Button>}
     </section>}
     <section aria-label="Kanalmedlemmer" role={direct ? undefined : "tabpanel"} id={`${sectionId}-panel-members`} aria-labelledby={direct ? undefined : `${sectionId}-tab-members`} hidden={!direct && section !== "members"} tabIndex={0}>
     {!direct && <h3>Medlemmer</h3>}
