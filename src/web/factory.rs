@@ -32,6 +32,25 @@ fn private(value: impl serde::Serialize) -> Response {
     ([(header::CACHE_CONTROL, "private, no-store")], Json(value)).into_response()
 }
 
+pub(crate) async fn connection(
+    State(state): State<AppState>,
+    Path(channel): Path<Uuid>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let user = match authenticated_user(&state, query, &headers).await {
+        Ok(user) => user,
+        Err(response) => return response,
+    };
+    let Some(service) = state.work_items else {
+        return private(serde_json::json!({"connected":false}));
+    };
+    match service.factory_connected(&user.id, channel).await {
+        Ok(connected) => private(serde_json::json!({"connected":connected})),
+        Err(error) => repository_response(error),
+    }
+}
+
 pub(crate) async fn list(
     State(state): State<AppState>,
     Query(query): Query<ListQuery>,

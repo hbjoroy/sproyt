@@ -653,6 +653,43 @@ async fn factory_paging_reaches_a_task_after_an_empty_first_page() {
 }
 
 #[tokio::test]
+async fn factory_connection_requires_the_enabled_exact_definition_and_writer_membership() {
+    let f = Fixture::new().await;
+    let channel = f.command.channel_id;
+    sqlx::query("update channel_memberships set role='observer' where channel_id=? and user_id=?")
+        .bind(channel.to_string())
+        .bind(f.outsider.to_string())
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert!(
+        f.service
+            .factory_connected(&f.owner, channel)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !f.service
+            .factory_connected(&f.outsider, channel)
+            .await
+            .unwrap()
+    );
+    sqlx::query(
+        "update channel_process_bindings set definition_version='0.9.0' where channel_id=?",
+    )
+    .bind(channel.to_string())
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    assert!(
+        !f.service
+            .factory_connected(&f.owner, channel)
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
 async fn factory_message_identity_is_shared_across_actor_and_deployment_and_rechecks_access() {
     let f = Fixture::new().await;
     let channel = f.command.channel_id;

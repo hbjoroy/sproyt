@@ -491,6 +491,10 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
         )
         .route("/api/v1/me/factory-tasks", get(crate::web::factory::list))
         .route(
+            "/api/v1/channels/{channel}/software-factory/connection",
+            get(crate::web::factory::connection),
+        )
+        .route(
             "/api/v1/software-factory/cases/{link}/tasks/{task}",
             get(crate::web::factory::task),
         )

@@ -10,12 +10,10 @@ for (const width of [390, 1280]) test(`factory message menu ${width}: exact bind
   }
   let bound = true;
   const sent: string[] = [];
-  await page.route(/\/process-applications\?process_key=software-delivery/, route => route.fulfill({ json: bound ? [{
-    id: "00000000-0000-4000-8000-000000000001", key: "programvarefabrikk", name: "Programvarefabrikk"
-  }] : [] }));
+  await page.route(/\/software-factory\/connection(?:\?|$)/, route => route.fulfill({ json: { connected: bound } }));
   // No legacy product-handler task route is configured.
   await page.route(/\/work-items\/applications/, route => route.fulfill({ json: [] }));
-  await page.route(/\/software-factory\/message-cases$/, async route => {
+  await page.route(/\/software-factory\/message-cases(?:\?|$)/, async route => {
     sent.push(route.request().postData()!);
     expect(await route.request().headerValue("x-sproyt-account")).toMatch(/^[0-9a-f-]{36}$/);
     if (sent.length === 1) return route.abort("failed");

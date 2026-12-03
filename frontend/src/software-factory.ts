@@ -104,9 +104,9 @@ export class SoftwareFactoryApi {
   constructor(private readonly http: HttpClient) {}
   available(owner: string, channel: string, admitted: () => boolean): Promise<boolean> {
     if (![owner, channel].every(uuid)) throw invalid();
-    return this.http.json(`/api/v1/channels/${channel}/process-applications?process_key=software-delivery`, v => {
-      if (!Array.isArray(v) || !v.every(item => isRecord(item) && uuid(item.id) && text(item.key) && text(item.name))) throw invalid();
-      return v.some(item => item.key === "programvarefabrikk");
+    return this.http.json(`/api/v1/channels/${channel}/software-factory/connection`, v => {
+      if (!isRecord(v) || typeof v.connected !== "boolean") throw invalid();
+      return v.connected;
     }, { headers: { "x-sproyt-account": owner } }, admitted);
   }
   startMessage(owner: string, channel: string, message: string, admitted: () => boolean): Promise<{ id: string; status: string }> {

@@ -1,4 +1,5 @@
 import type { HttpClient } from "./api";
+import { SoftwareFactoryApi } from "./software-factory";
 
 // Each domain endpoint verifies the authenticated circle owner's permission.
 export async function connectSoftwareFactory(http: HttpClient, circle: string, channel: string, account: string, admitted: () => boolean) {
@@ -6,10 +7,7 @@ export async function connectSoftwareFactory(http: HttpClient, circle: string, c
   const process = "software-delivery";
   const headers = {"x-sproyt-account": account, "content-type": "application/json"};
   const post = (body: object) => ({method: "POST", headers, body: JSON.stringify(body)});
-  const connected = () => http.json(`${prefix}/process-applications?process_key=${process}`, value => {
-    if (!Array.isArray(value)) throw new Error("Kunne ikkje lese prosessbindinga.");
-    return value.some(app => app?.key === "programvarefabrikk");
-  }, {headers}, admitted);
+  const connected = () => new SoftwareFactoryApi(http).available(account, channel, admitted);
   if (await connected()) return;
   const application = await http.json(`/api/v1/circles/${encodeURIComponent(circle)}/work-applications`, value => {
     if (!value || typeof value !== "object" || !("id" in value) || typeof value.id !== "string"

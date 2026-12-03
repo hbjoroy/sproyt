@@ -12,6 +12,7 @@ const VERSION: &str = "1.0.0";
 const CLIENT: &str = "sproyt-factory";
 const FLOW: &str = include_str!("../../helm/sproyt/definitions/software-delivery.yaml");
 const FLOW_JSON: &str = include_str!("../../helm/sproyt/definitions/software-delivery.json");
+const FACTORY_BINDING: &str = "join channel_process_bindings b on b.channel_id=ch.id and b.process_key='software-delivery' and b.namespace='programvarefabrikk' and b.definition_name='software-delivery' and b.definition_version='1.0.0' and b.enabled join channel_process_applications ca on ca.binding_id=b.id join work_applications a on a.id=ca.application_id and a.owner_circle_id=ch.circle_id and a.key='programvarefabrikk' and a.enabled";
 
 fn canonical_graph(value: &mut Value) {
     match value {
@@ -156,6 +157,26 @@ fn digest(value: &impl Serialize) -> Result<String> {
 const RECORDS: &str = "select cast(p.id as text) as id,cast(p.channel_id as text) as channel_id,cast(p.heart_instance_id as text) as instance_id,cast(p.initiated_by as text) as initiated_by,p.status,cast(e.payload as text) as intent,c.name as channel_name,cast(c.circle_id as text) as circle_id,r.name as circle_name from process_links p join process_events e on e.process_link_id=p.id and e.event_key='factory.intent' and e.event_type='factory.intent' join channels c on c.id=p.channel_id join channel_memberships cm on cm.channel_id=c.id and cm.user_id=?uuid and cm.role<>'observer' left join circles r on r.id=c.circle_id where p.namespace='programvarefabrikk' and p.definition_name='software-delivery'";
 
 impl WorkItems {
+    pub(crate) async fn factory_connected(&self, actor: &UserId, channel: Uuid) -> Result<bool> {
+        let query = format!(
+            "select exists(select 1 from channels ch join channel_memberships cm on cm.channel_id=ch.id and cm.user_id=?uuid and cm.role<>'observer' {FACTORY_BINDING} where ch.id=?uuid)"
+        );
+        macro_rules! read {
+            ($pool:expr, $pg:expr) => {
+                sqlx::query_scalar::<_, bool>(&sql(&query, $pg))
+                    .bind(actor.to_string())
+                    .bind(channel.to_string())
+                    .fetch_one($pool)
+                    .await
+                    .map_err(storage)
+            };
+        }
+        match &self.store {
+            Store::Pg(p) => read!(p, true),
+            Store::Sqlite(p) => read!(p, false),
+        }
+    }
+
     pub(crate) async fn factory_case(
         &self,
         actor: UserId,
@@ -580,10 +601,12 @@ impl WorkItems {
         owner: &UserId,
         c: &FactoryStart,
     ) -> Result<(Uuid, Uuid, i64, String)> {
-        let query = "select cast(a.id as text) as application_id,cast(b.id as text) as binding_id,b.revision,m.body from channels ch join channel_memberships caller on caller.channel_id=ch.id and caller.user_id=?uuid and caller.role<>'observer' join channel_memberships recipient on recipient.channel_id=ch.id and recipient.user_id=?uuid and recipient.role<>'observer' join users u on u.id=recipient.user_id and u.kind='human' join channel_process_bindings b on b.channel_id=ch.id and b.process_key='software-delivery' and b.namespace='programvarefabrikk' and b.definition_name='software-delivery' and b.definition_version='1.0.0' and b.enabled join channel_process_applications ca on ca.binding_id=b.id join work_applications a on a.id=ca.application_id and a.key='programvarefabrikk' and a.enabled join messages m on m.id=?uuid and m.channel_id=ch.id and m.deleted_at is null where ch.id=?uuid";
+        let query = format!(
+            "select cast(a.id as text) as application_id,cast(b.id as text) as binding_id,b.revision,m.body from channels ch join channel_memberships caller on caller.channel_id=ch.id and caller.user_id=?uuid and caller.role<>'observer' join channel_memberships recipient on recipient.channel_id=ch.id and recipient.user_id=?uuid and recipient.role<>'observer' join users u on u.id=recipient.user_id and u.kind='human' {FACTORY_BINDING} join messages m on m.id=?uuid and m.channel_id=ch.id and m.deleted_at is null where ch.id=?uuid"
+        );
         macro_rules! fetch {
             ($pool:expr,$pg:expr) => {{
-                let row = sqlx::query(&sql(query, $pg))
+                let row = sqlx::query(&sql(&query, $pg))
                     .bind(actor.to_string())
                     .bind(owner.to_string())
                     .bind(c.source_message_id.to_string())
