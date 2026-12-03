@@ -79,3 +79,11 @@ test("message admission sends only source identity and the current account on ev
   assert.deepEqual(JSON.parse(String(sent[0]!.body)), { channel_id: ids[3], source_message_id: ids[4] });
   assert.equal(new Headers(sent[0]!.headers).get("x-sproyt-account"), owner);
 });
+
+test("unsupported fixture identities have no factory capability and make no request", async () => {
+  let calls = 0;
+  const api = new SoftwareFactoryApi(new HttpClient({ fetch: async () => { calls++; return Response.json({ connected: true }); } }));
+  assert.equal(await api.available("events-viewer", ids[3]!, () => true), false);
+  assert.equal(await api.available(owner, "legacy-channel", () => true), false);
+  assert.equal(calls, 0);
+});

@@ -1,3 +1,4 @@
+import { FactoryMessageMenuAction } from "./factory-message-action";
 import { existingDirectChannel } from "../../direct-conversation";
 import type { LoadPersonCard } from "../../person-card";
 import { Button, Dialog, Status, TextField } from "@sproyt/ui/react";
@@ -493,16 +494,6 @@ function MessageActions({ host, message, threadAction, openThread, threadHasRepl
   }
   const messageLink = viewHref({ kind: "conversation", channelId: message.channel_id, messageId: message.id,
     sequence: message.sequence, ...(message.parent_message_id ? { threadId: message.parent_message_id } : {}) }, window.location.href);
-  const [factoryAvailable, setFactoryAvailable] = useState(false);
-  useEffect(() => {
-    setFactoryAvailable(false);
-    if (!owner || message.deleted_at) return;
-    let active = true;
-    const admitted = () => active && host.community.selfId() === owner && host.accountEpoch() === accountEpoch;
-    void host.channelWork.factory.available(owner, message.channel_id, admitted)
-      .then(value => { if (admitted()) setFactoryAvailable(value); }).catch(() => {});
-    return () => { active = false; };
-  }, [host.channelWork.factory, owner, accountEpoch, message.channel_id, message.deleted_at]);
   const [factoryBusy, setFactoryBusy] = useState(false);
   const [factoryNotice, setFactoryNotice] = useState("");
   async function startFactory() {
@@ -565,9 +556,10 @@ function MessageActions({ host, message, threadAction, openThread, threadHasRepl
           close(); void saveLink();
         }}>Ta vare på</Button>}
         <PreviewMessageMutations message={message} host={host} />
-        {factoryAvailable && owner && !message.deleted_at
-          && <Button variant="quiet" disabled={factoryBusy} onClick={() => { close(); void startFactory(); }}>
-            {factoryBusy ? "Avklarar fabrikksak …" : "Start fabrikksak"}</Button>}
+        {menuOpen && owner && !message.deleted_at && <FactoryMessageMenuAction key={`factory:${feedbackContext}`}
+          api={host.channelWork.factory} owner={owner} channel={message.channel_id} accountEpoch={accountEpoch}
+          busy={factoryBusy} admitted={() => host.community.selfId() === owner && host.accountEpoch() === accountEpoch}
+          onStart={() => { close(); void startFactory(); }} />}
         {menuOpen && owner && <FeedbackIssueMenuAction key={feedbackContext}
           api={host.workItems} channelId={message.channel_id} messageId={message.id}
           onOpen={panel => { close(); setFeedback({ panel, context: feedbackContext }); }} />}

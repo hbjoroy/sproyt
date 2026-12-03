@@ -186,7 +186,10 @@ test("menu update uses a real new worker and code revision while preserving draf
     await menu.getByRole("button", { name: "Prøv oppdateringa igjen", exact: true }).click();
     await expect(menu).toContainText("Kunne ikkje hente appversjonen"); expect(navigations).toBe(1);
     failCheck = false; revision = "new";
-    await menu.getByRole("button", { name: "Prøv oppdateringa igjen", exact: true }).click();
+    // Worker activation precedes a full page reload. Start the composer assertion
+    // after that navigation, rather than spending its budget in the old menu.
+    await Promise.all([page.waitForEvent("domcontentloaded"),
+      menu.getByRole("button", { name: "Prøv oppdateringa igjen", exact: true }).click()]);
     await expect(composer).toHaveValue("Utkastet skal stå etter oppdatering");
     await expect(preview).toContainText("Appen er oppdatert");
     expect(await page.evaluate(() => (globalThis as any).fixtureCodeRevision)).toBe("new");
@@ -204,7 +207,9 @@ test("menu update uses a real new worker and code revision while preserving draf
     });
     expect(saved.channel).toBe(channel); expect(saved.login).toBe("keep"); expect(saved.decision).toContain("original decision");
     expect(saved.pending.map((entry: any) => entry.requestId)).toEqual([requestId]); expect(sends).toEqual([]);
-    await openMenu(); await menu.getByRole("button", { name: "Oppdater appen", exact: true }).click();
+    await openMenu();
+    await Promise.all([page.waitForEvent("domcontentloaded"),
+      menu.getByRole("button", { name: "Oppdater appen", exact: true }).click()]);
     await expect.poll(() => navigations).toBe(3); await expect(preview).toContainText("Appen er oppdatert");
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     expect(navigations).toBe(3);

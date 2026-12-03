@@ -102,8 +102,8 @@ export class FactoryJournal {
 
 export class SoftwareFactoryApi {
   constructor(private readonly http: HttpClient) {}
-  available(owner: string, channel: string, admitted: () => boolean): Promise<boolean> {
-    if (![owner, channel].every(uuid)) throw invalid();
+  async available(owner: string, channel: string, admitted: () => boolean): Promise<boolean> {
+    if (![owner, channel].every(uuid)) return false;
     return this.http.json(`/api/v1/channels/${channel}/software-factory/connection`, v => {
       if (!isRecord(v) || typeof v.connected !== "boolean") throw invalid();
       return v.connected;

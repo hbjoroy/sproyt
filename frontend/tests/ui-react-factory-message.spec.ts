@@ -10,7 +10,8 @@ for (const width of [390, 1280]) test(`factory message menu ${width}: exact bind
   }
   let bound = true;
   const sent: string[] = [];
-  await page.route(/\/software-factory\/connection(?:\?|$)/, route => route.fulfill({ json: { connected: bound } }));
+  let connectionReads = 0;
+  await page.route(/\/software-factory\/connection(?:\?|$)/, route => { connectionReads++; return route.fulfill({ json: { connected: bound } }); });
   // No legacy product-handler task route is configured.
   await page.route(/\/work-items\/applications/, route => route.fulfill({ json: [] }));
   await page.route(/\/software-factory\/message-cases(?:\?|$)/, async route => {
@@ -29,6 +30,7 @@ for (const width of [390, 1280]) test(`factory message menu ${width}: exact bind
   const row = app.locator("[data-message-id]").filter({ hasText: source }).first();
   await expect(row).toBeVisible();
   const sourceId = await row.getAttribute("data-message-id");
+  expect(connectionReads).toBe(0);
   for (let attempt = 0; attempt < 2; attempt++) {
     await row.getByRole("button", { name: "Fleire meldingsval", exact: true }).click();
     await row.getByRole("button", { name: "Start fabrikksak", exact: true }).click();
