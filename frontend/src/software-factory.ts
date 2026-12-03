@@ -102,6 +102,21 @@ export class FactoryJournal {
 
 export class SoftwareFactoryApi {
   constructor(private readonly http: HttpClient) {}
+  available(owner: string, channel: string, admitted: () => boolean): Promise<boolean> {
+    if (![owner, channel].every(uuid)) throw invalid();
+    return this.http.json(`/api/v1/channels/${channel}/process-applications?process_key=software-delivery`, v => {
+      if (!Array.isArray(v) || !v.every(item => isRecord(item) && uuid(item.id) && text(item.key) && text(item.name))) throw invalid();
+      return v.some(item => item.key === "programvarefabrikk");
+    }, { headers: { "x-sproyt-account": owner } }, admitted);
+  }
+  startMessage(owner: string, channel: string, message: string, admitted: () => boolean): Promise<{ id: string; status: string }> {
+    if (![owner, channel, message].every(uuid)) throw invalid();
+    return this.http.json("/api/v1/software-factory/message-cases", v => {
+      if (!isRecord(v) || !uuid(v.id) || !text(v.status)) throw invalid();
+      return { id: v.id, status: v.status };
+    }, { method: "POST", headers: { "content-type": "application/json", "x-sproyt-account": owner },
+      body: JSON.stringify({ channel_id: channel, source_message_id: message }) }, admitted);
+  }
   tasks(owner: string, channel: string | undefined, cursor: string | null, signal: AbortSignal, admitted: () => boolean): Promise<FactoryPage> {
     const query = new URLSearchParams({ limit: "25" });
     if (channel) query.set("channel_id", channel);

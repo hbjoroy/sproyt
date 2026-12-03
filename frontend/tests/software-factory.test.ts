@@ -64,3 +64,18 @@ test("a lost completion response retries the same key and body; a different acti
   await assert.rejects(api.complete(owner, link, task, command, () => false));
   assert.equal(sent.length, 2);
 });
+
+test("message admission sends only source identity and the current account on every retry", async () => {
+  const sent: RequestInit[] = [];
+  const http = new HttpClient({ fetch: async (_path, init) => {
+    sent.push(init!);
+    if (sent.length === 1) throw new Error("unknown response");
+    return new Response(JSON.stringify({ id: link, instance_id: task, status: "waiting" }), { status: 200 });
+  }});
+  const api = new SoftwareFactoryApi(http);
+  await assert.rejects(api.startMessage(owner, ids[3]!, ids[4]!, () => true));
+  await api.startMessage(owner, ids[3]!, ids[4]!, () => true);
+  assert.equal(sent[0]!.body, sent[1]!.body);
+  assert.deepEqual(JSON.parse(String(sent[0]!.body)), { channel_id: ids[3], source_message_id: ids[4] });
+  assert.equal(new Headers(sent[0]!.headers).get("x-sproyt-account"), owner);
+});

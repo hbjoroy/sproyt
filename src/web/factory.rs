@@ -131,3 +131,44 @@ pub(crate) async fn complete(
         Err(e) => repository_response(e),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MessageStart {
+    channel_id: Uuid,
+    source_message_id: Uuid,
+}
+
+pub(crate) async fn start_message(
+    State(state): State<AppState>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+    Json(body): Json<MessageStart>,
+) -> Response {
+    let user = match authenticated_user(&state, query, &headers).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if headers
+        .get("x-sproyt-account")
+        .and_then(|v| v.to_str().ok())
+        != Some(user.id.to_string().as_str())
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(service) = state.work_items else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match service
+        .factory_start_message(
+            user.id.clone(),
+            user.id,
+            body.channel_id,
+            body.source_message_id,
+        )
+        .await
+    {
+        Ok(v) => private(v),
+        Err(e) => repository_response(e),
+    }
+}

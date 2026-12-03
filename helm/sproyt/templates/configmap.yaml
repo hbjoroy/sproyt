@@ -93,6 +93,9 @@ data:
   {{- with .Values.config.authentikEnrollmentFlowId }}
   SPROYT_AUTHENTIK_ENROLLMENT_FLOW_ID: {{ . | quote }}
   {{- end }}
+  {{- with .Values.config.factoryHeartUrl }}
+  SPROYT_FACTORY_HEART_URL: {{ . | quote }}
+  {{- end }}
   {{- if .Values.config.heartUrl }}
   SPROYT_HEART_URL: {{ .Values.config.heartUrl | quote }}
   {{- else if .Values.heart.enabled }}

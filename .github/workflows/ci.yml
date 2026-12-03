@@ -208,6 +208,7 @@ jobs:
           bash tools/test-capacity-admission.sh
           python3 -m pip install -r tools/requirements-heart-rollout-tests.txt
           python3 tools/test-heart-rollout-budget.py
+          python3 tools/verify-factory-definition.py
           node --check tools/heart-rollout-probe.mjs
 
   browser:

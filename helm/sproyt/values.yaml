@@ -57,6 +57,7 @@ config:
   authentikEnrollmentFlowId: ""
   authentikEnrollmentFlowSlug: sproyt-invitation-enrollment
   heartUrl: ""
+  factoryHeartUrl: ""
   processOutboxEnabled: true
   # New factory starts stay disabled until every shared Heart scheduler supports loops.
   softwareFactoryEnabled: false
@@ -118,10 +119,20 @@ heart:
     enabled: false
     externalJobs:
       newWorkEnabled: false
+      # Bearer mode: private JSON credential file, unchanged by cert-only mode.
       credentialsSecret: ""
+      # Mutually exclusive alternative: principal/grant policy with
+      # certificate_identities only. Never put bearer tokens in a ConfigMap.
+      # Requires runtime v2, private serving TLS and explicit client CA trust below.
+      credentialsConfigMap: ""
+      # Data key used by either credential source.
       credentialsSecretKey: credentials.json
       tls:
         existingSecret: ""
+        # Opt in only for a dedicated private CA that signs both the serving
+        # certificate and approved worker client identities. The cert-manager
+        # serving Secret must contain tls.crt, tls.key and its signing ca.crt.
+        useServingCAForClientAuth: false
   dbMaxConnections: 2
   replicaCount: 2
   image:

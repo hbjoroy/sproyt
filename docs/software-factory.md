@@ -75,3 +75,33 @@ blir avviste. Agentar får ikkje fullføre menneskeoppgåva gjennom HTTP eller M
 
 Kjelde- og isolerte testresultat er ikkje ei stadfesting av utrulling. Det er
 ingen ny migrering i dette adapteret; eksisterande brukarinnhald blir bevart.
+
+## Start frå ei melding
+
+I kanalar med den autoriserte `programvarefabrikk`-applikasjonen viser
+meldingsmenyen **Start Programvarefabrikk**. Handlinga sender berre kanal- og
+meldings-ID til `POST /api/v1/software-factory/message-cases`, med innlogga konto
+i `x-sproyt-account`. Ho tildeler ingen agentrettar og svarar ikkje på menneskeoppgåver.
+Kjeldetekst blir data i prosessen, aldri kommandoar eller driftskonfigurasjon.
+
+Alle nye HTTP- og MCP-opptak av same kjeldemelding brukar den same serveravleidde
+UUID-en, uavhengig av initiator og miljø. UUID-en er både lenkjeidentitet og
+Heart-startnøkkel. Ein unik primærnøkkel i den delte databasen vel éi opphavleg
+intensjon også ved samtidige startar. Replay kontrollerer levande kanaltilgang
+og at kjeldemeldinga framleis finst; opphavleg mottakar, kontekst og motorbinding
+blir bevarte. Historiske request-nøkla tilfelle held fram med den eldre kontrakten.
+
+`config.factoryHeartUrl` / `SPROYT_FACTORY_HEART_URL` kan feste nye fabrikksaker
+til eit stabilt logisk installasjonsnamn som begge miljø kan nå, til dømes eit
+likt lokalt Service-alias i kvart namespace når Heart deler database. Utan
+feltet blir den eksisterande Heart-adressa brukt. Andre prosessfamiliar brukar
+framleis den eksisterande adressa. Aksepterte intensjonar blir ikkje omskrivne;
+endringa skal difor konfigurerast før første melding blir teken inn.
+
+Den kjende v2-definisjonen blir publisert først etter autorisert kanalopptak,
+berre dersom eksakt versjon manglar (404). Publiseringa brukar uendra innbakt YAML
+frå fabrikkrevisjon `7e2cb8f6c4b63646134055dd42a36fd156939a04`, Git-blob
+`251ad82b3c02e29a1e1d1aaf285c84bc137bb80a`. Oppslaget blir lese att etter
+publisering og heile grafen samanlikna med kjeldefasiten; konflikt sperrar start.
+Køyr `python tools/verify-factory-definition.py` med dei pinna fabrikk-testavhengnadene
+ved endring i kjelde eller fixture. Ingen meldingsdata blir publiserte som definisjon.

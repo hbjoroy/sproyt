@@ -493,6 +493,29 @@ function MessageActions({ host, message, threadAction, openThread, threadHasRepl
   }
   const messageLink = viewHref({ kind: "conversation", channelId: message.channel_id, messageId: message.id,
     sequence: message.sequence, ...(message.parent_message_id ? { threadId: message.parent_message_id } : {}) }, window.location.href);
+  const [factoryAvailable, setFactoryAvailable] = useState(false);
+  useEffect(() => {
+    setFactoryAvailable(false);
+    if (!owner || message.deleted_at) return;
+    let active = true;
+    const admitted = () => active && host.community.selfId() === owner && host.accountEpoch() === accountEpoch;
+    void host.channelWork.factory.available(owner, message.channel_id, admitted)
+      .then(value => { if (admitted()) setFactoryAvailable(value); }).catch(() => {});
+    return () => { active = false; };
+  }, [host.channelWork.factory, owner, accountEpoch, message.channel_id, message.deleted_at]);
+  const [factoryBusy, setFactoryBusy] = useState(false);
+  const [factoryNotice, setFactoryNotice] = useState("");
+  async function startFactory() {
+    if (!owner || factoryBusy) return;
+    const admitted = () => host.community.selfId() === owner && host.accountEpoch() === accountEpoch;
+    setFactoryBusy(true); setFactoryNotice("");
+    try {
+      await host.channelWork.factory.startMessage(owner, message.channel_id, message.id, admitted);
+      if (admitted()) setFactoryNotice("Saka er teken inn i Programvarefabrikken. Dine neste steg kjem i Mine oppgåver.");
+    } catch {
+      if (admitted()) setFactoryNotice("Kunne ikkje stadfeste opptaket. Prøv igjen for å avklare same sak.");
+    } finally { if (admitted()) setFactoryBusy(false); }
+  }
   const [issueOpen, setIssueOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ panel: FeedbackPanel; context: string } | null>(null);
   const feedbackContext = `${accountEpoch}/${owner}/${message.channel_id}/${message.id}`;
@@ -542,6 +565,9 @@ function MessageActions({ host, message, threadAction, openThread, threadHasRepl
           close(); void saveLink();
         }}>Ta vare på</Button>}
         <PreviewMessageMutations message={message} host={host} />
+        {factoryAvailable && owner && !message.deleted_at
+          && <Button variant="quiet" disabled={factoryBusy} onClick={() => { close(); void startFactory(); }}>
+            {factoryBusy ? "Avklarar fabrikksak …" : "Start fabrikksak"}</Button>}
         {menuOpen && owner && <FeedbackIssueMenuAction key={feedbackContext}
           api={host.workItems} channelId={message.channel_id} messageId={message.id}
           onOpen={panel => { close(); setFeedback({ panel, context: feedbackContext }); }} />}
@@ -549,6 +575,7 @@ function MessageActions({ host, message, threadAction, openThread, threadHasRepl
           && <WorkItemMenuAction host={host} message={message} hasApplications={apps.length > 0} hasExistingItems={hasExistingItems} onOpen={() => { close(); setIssueOpen(true); }} />}
       </>} />
     {linkCopied && <span className="sp-copy-link-notice" role="status">Lenkja er kopiert.</span>}
+    {factoryNotice && <span className="sp-copy-link-notice" role="status">{factoryNotice}</span>}
     {saveFeedback && <span className="sp-copy-link-notice" role="status">{saveFeedback}</span>}
     {linkOpen && <Dialog open title="Lenkje til meldinga" onClose={() => setLinkOpen(false)}>
       <TextField label="Meldingslenkje" value={messageLink} readOnly onFocus={event => event.currentTarget.select()} />

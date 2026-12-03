@@ -1,13 +1,32 @@
 {{- if .Values.heart.enabled }}
 {{- $jobs := .Values.heart.runtimeV2.externalJobs | default dict }}
 {{- $tls := $jobs.tls | default dict }}
-{{- $worker := and .Values.heart.runtimeV2.enabled $jobs.credentialsSecret }}
-{{- $remoteWorker := and $worker $tls.existingSecret }}
-{{- if and $tls.existingSecret (not $jobs.credentialsSecret) }}
-{{- fail "Heart worker TLS requires a worker credentials Secret" }}
+{{- $secret := $jobs.credentialsSecret | default "" }}
+{{- $configMap := $jobs.credentialsConfigMap | default "" }}
+{{- $hasCredentials := or (not (empty $secret)) (not (empty $configMap)) }}
+{{- $clientAuth := $tls.useServingCAForClientAuth | default false }}
+{{- if not (kindIs "bool" $clientAuth) }}
+{{- fail "Heart tls.useServingCAForClientAuth must be a boolean" }}
 {{- end }}
-{{- if and $jobs.newWorkEnabled (not (and .Values.heart.runtimeV2.enabled $jobs.credentialsSecret)) }}
-{{- fail "Heart external job admission requires runtime v2 and a worker credentials Secret" }}
+{{- if and $secret $configMap }}
+{{- fail "Heart worker credentialsSecret and credentialsConfigMap are mutually exclusive" }}
+{{- end }}
+{{- if and $configMap (not .Values.heart.runtimeV2.enabled) }}
+{{- fail "Heart cert-only credentialsConfigMap requires runtime v2" }}
+{{- end }}
+{{- if and $configMap (or (empty $tls.existingSecret) (not $clientAuth)) }}
+{{- fail "Heart cert-only credentialsConfigMap requires private server TLS and tls.useServingCAForClientAuth=true" }}
+{{- end }}
+{{- if and $clientAuth (not $configMap) }}
+{{- fail "Heart serving CA client authentication requires cert-only credentialsConfigMap" }}
+{{- end }}
+{{- $worker := and .Values.heart.runtimeV2.enabled $hasCredentials }}
+{{- $remoteWorker := and $worker (not (empty $tls.existingSecret)) }}
+{{- if and $tls.existingSecret (not $hasCredentials) }}
+{{- fail "Heart worker TLS requires a worker credentials Secret or cert-only ConfigMap" }}
+{{- end }}
+{{- if and $jobs.newWorkEnabled (not $worker) }}
+{{- fail "Heart external job admission requires runtime v2 and worker credentials" }}
 {{- end }}
 apiVersion: v1
 kind: Service
@@ -87,6 +106,10 @@ spec:
               value: /etc/heart/external-worker-tls/tls.crt
             - name: HEART_RUNTIME_V2_EXTERNAL_JOBS_TLS_KEY_FILE
               value: /etc/heart/external-worker-tls/tls.key
+            {{- if $clientAuth }}
+            - name: HEART_RUNTIME_V2_EXTERNAL_JOBS_TLS_CLIENT_CA_FILE
+              value: /etc/heart/external-worker-tls/ca.crt
+            {{- end }}
             {{- end }}
             {{- end }}
             - name: DATABASE_URL
@@ -133,8 +156,13 @@ spec:
       {{- if $worker }}
       volumes:
         - name: external-worker-credentials
+          {{- if $configMap }}
+          configMap:
+            name: {{ $configMap | quote }}
+          {{- else }}
           secret:
-            secretName: {{ $jobs.credentialsSecret | quote }}
+            secretName: {{ $secret | quote }}
+          {{- end }}
             items:
               - key: {{ default "credentials.json" $jobs.credentialsSecretKey | quote }}
                 path: credentials.json

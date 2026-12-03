@@ -10,6 +10,36 @@ pub(crate) const NAMESPACE: &str = "programvarefabrikk";
 const NAME: &str = "software-delivery";
 const VERSION: &str = "1.0.0";
 const CLIENT: &str = "sproyt-factory";
+const FLOW: &str = include_str!("../../helm/sproyt/definitions/software-delivery.yaml");
+const FLOW_JSON: &str = include_str!("../../helm/sproyt/definitions/software-delivery.json");
+
+fn canonical_graph(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            fields.retain(|_, v| !v.is_null());
+            for child in fields.values_mut() {
+                canonical_graph(child);
+            }
+        }
+        Value::Array(items) => {
+            for child in items {
+                canonical_graph(child);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn verify_factory_graph(value: &Value) -> Result<()> {
+    let mut expected: Value = serde_json::from_str(FLOW_JSON).map_err(storage)?;
+    let mut actual = value.clone();
+    canonical_graph(&mut expected);
+    canonical_graph(&mut actual);
+    if actual != expected {
+        return Err(RepositoryError::Conflict);
+    }
+    Ok(())
+}
 const MAX_RESPONSE: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -254,7 +284,12 @@ impl WorkItems {
     fn factory_base<'a>(&self, intent: &'a Intent) -> Result<&'a str> {
         // The saved endpoint must still be the configured, trusted installation.
         // Configuration changes never redirect accepted work to an arbitrary URL.
-        if self.heart_url.as_deref() != Some(intent.engine_url.as_str()) {
+        if self
+            .factory_heart_url
+            .as_deref()
+            .or(self.heart_url.as_deref())
+            != Some(intent.engine_url.as_str())
+        {
             return Err(RepositoryError::Conflict);
         }
         Ok(&intent.engine_url)
@@ -304,11 +339,99 @@ impl WorkItems {
         owner: UserId,
         command: FactoryStart,
     ) -> Result<FactoryCase> {
-        self.factory_start_with_admission(
+        // Resolve historical request-keyed cases before canonical message admission.
+        if self
+            .factory_find_request(&actor, command.request_id)
+            .await?
+            .is_some()
+        {
+            return self
+                .factory_start_with_admission(actor, owner, command, false)
+                .await;
+        }
+        self.factory_start_message(actor, owner, command.channel_id, command.source_message_id)
+            .await
+    }
+
+    /// One source message is one case, independent of browser, actor and deployment.
+    /// The channel UUID is the immutable tenant-qualified identity in Sprøyt.
+    pub(crate) async fn factory_start_message(
+        &self,
+        actor: UserId,
+        owner: UserId,
+        channel: Uuid,
+        message: Uuid,
+    ) -> Result<FactoryCase> {
+        self.factory_start_message_with_admission(
             actor,
             owner,
-            command,
+            channel,
+            message,
             std::env::var("SPROYT_SOFTWARE_FACTORY_ENABLED").as_deref() == Ok("true"),
+        )
+        .await
+    }
+
+    async fn factory_start_message_with_admission(
+        &self,
+        actor: UserId,
+        owner: UserId,
+        channel: Uuid,
+        message: Uuid,
+        enabled: bool,
+    ) -> Result<FactoryCase> {
+        // Recheck the live source and caller access even when returning a prior intent.
+        let query = "select m.body from messages m join channels c on c.id=m.channel_id join channel_memberships cm on cm.channel_id=c.id and cm.user_id=?uuid and cm.role<>'observer' where c.id=?uuid and m.id=?uuid and m.deleted_at is null";
+        let body: String = match &self.store {
+            Store::Pg(p) => sqlx::query_scalar(&sql(query, true))
+                .bind(actor.to_string())
+                .bind(channel.to_string())
+                .bind(message.to_string())
+                .fetch_optional(p)
+                .await
+                .map_err(storage)?,
+            Store::Sqlite(p) => sqlx::query_scalar(&sql(query, false))
+                .bind(actor.to_string())
+                .bind(channel.to_string())
+                .bind(message.to_string())
+                .fetch_optional(p)
+                .await
+                .map_err(storage)?,
+        }
+        .ok_or(RepositoryError::PermissionDenied)?;
+        let link = Uuid::new_v5(
+            &channel,
+            format!("programvarefabrikk:message:{message}").as_bytes(),
+        );
+        match self.factory_record(&actor, link).await {
+            Ok(record) => {
+                let intent = record.intent()?;
+                if record.channel_id != channel.to_string() || intent.origin_message_id != message {
+                    return Err(RepositoryError::Conflict);
+                }
+                return self.factory_resume(&record, true).await;
+            }
+            Err(RepositoryError::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+        let title: String = body
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(160)
+            .collect();
+        self.factory_start_with_link(
+            actor,
+            owner,
+            FactoryStart {
+                channel_id: channel,
+                source_message_id: message,
+                request_id: link,
+                title,
+            },
+            enabled,
+            Some(link),
         )
         .await
     }
@@ -319,6 +442,18 @@ impl WorkItems {
         owner: UserId,
         command: FactoryStart,
         enabled: bool,
+    ) -> Result<FactoryCase> {
+        self.factory_start_with_link(actor, owner, command, enabled, None)
+            .await
+    }
+
+    async fn factory_start_with_link(
+        &self,
+        actor: UserId,
+        owner: UserId,
+        command: FactoryStart,
+        enabled: bool,
+        source_link: Option<Uuid>,
     ) -> Result<FactoryCase> {
         if command.title.trim().is_empty() || command.title.chars().count() > 160 {
             return Err(RepositoryError::Conflict);
@@ -341,16 +476,36 @@ impl WorkItems {
             return Err(RepositoryError::PermissionDenied);
         }
         let base = self
-            .heart_url
+            .factory_heart_url
             .as_deref()
+            .or(self.heart_url.as_deref())
             .ok_or_else(|| storage("factory-heart-unavailable"))?;
         let (application_id, binding_id, binding_revision, context) =
             self.factory_admission(&actor, &owner, &command).await?;
-        let definition: Value = self
-            .factory_response(self.http.get(format!(
-                "{base}/api/v2/definitions/{NAMESPACE}/{NAME}/{VERSION}"
-            )))
-            .await?;
+        let definition_url = format!("{base}/api/v2/definitions/{NAMESPACE}/{NAME}/{VERSION}");
+        let definition: Value = match self.factory_response(self.http.get(&definition_url)).await {
+            Ok(value) => value,
+            Err(RepositoryError::NotFound) => {
+                // Admission above proves the exact owner-configured application/binding.
+                // Only the immutable bundled source can ever cross this trusted boundary.
+                let published: Result<Value> = self
+                    .factory_response(
+                        self.http
+                            .post(format!("{base}/api/v2/definitions"))
+                            .header("Content-Type", "text/plain")
+                            .body(FLOW),
+                    )
+                    .await;
+                match published {
+                    Ok(_) | Err(RepositoryError::Conflict) => {}
+                    Err(e) => return Err(e),
+                }
+                self.factory_response(self.http.get(&definition_url))
+                    .await?
+            }
+            Err(e) => return Err(e),
+        };
+        verify_factory_graph(&definition["definition"])?;
         let definition_id = definition["id"]
             .as_str()
             .and_then(|v| Uuid::parse_str(v).ok())
@@ -363,7 +518,7 @@ impl WorkItems {
         {
             return Err(RepositoryError::Conflict);
         }
-        let link = Uuid::now_v7();
+        let link = source_link.unwrap_or_else(Uuid::now_v7);
         let intent = Intent {
             runtime: "v2".into(),
             application_id,
@@ -379,12 +534,22 @@ impl WorkItems {
         };
         self.factory_insert_intent(&actor, &command, link, &intent)
             .await?;
-        let record = self
-            .factory_find_request(&actor, command.request_id)
-            .await?
-            .ok_or(RepositoryError::Conflict)?;
-        // A concurrent identical admission may have won; use its original pins.
-        if record.intent()?.request_digest != intent.request_digest {
+        let record = if source_link.is_some() {
+            self.factory_record(&actor, link).await?
+        } else {
+            self.factory_find_request(&actor, command.request_id)
+                .await?
+                .ok_or(RepositoryError::Conflict)?
+        };
+        // Source identity wins simultaneous starts from different authenticated actors.
+        if source_link.is_some() {
+            let pinned = record.intent()?;
+            if pinned.origin_message_id != command.source_message_id
+                || record.channel_id != command.channel_id.to_string()
+            {
+                return Err(RepositoryError::Conflict);
+            }
+        } else if record.intent()?.request_digest != intent.request_digest {
             return Err(RepositoryError::Conflict);
         }
         self.factory_resume(&record, true).await
@@ -457,7 +622,7 @@ impl WorkItems {
         let encoded = serde_json::to_string(intent).map_err(storage)?;
         macro_rules! insert {($pool:expr,$pg:expr)=>{{
             let mut tx=$pool.begin().await.map_err(storage)?;
-            let insert=sql("insert into process_links(id,channel_id,namespace,definition_name,definition_version,initiated_by,request_id,created_at,updated_at) values(?uuid,?uuid,'programvarefabrikk','software-delivery','1.0.0',?uuid,?,current_timestamp,current_timestamp) on conflict(initiated_by,request_id) do nothing",$pg);
+            let insert=sql("insert into process_links(id,channel_id,namespace,definition_name,definition_version,initiated_by,request_id,created_at,updated_at) values(?uuid,?uuid,'programvarefabrikk','software-delivery','1.0.0',?uuid,?,current_timestamp,current_timestamp) on conflict do nothing",$pg);
             let added=sqlx::query(&insert).bind(link.to_string()).bind(c.channel_id.to_string()).bind(actor.to_string()).bind(c.request_id.to_string()).execute(&mut *tx).await.map_err(storage)?.rows_affected();
             if added==1 {
                 let payload=if $pg {"?::jsonb"} else {"?"};

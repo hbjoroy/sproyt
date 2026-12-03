@@ -688,6 +688,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let service = WorkItems {
             heart_url: Some(format!("http://{}", listener.local_addr().unwrap())),
+            factory_heart_url: None,
             store: Store::Sqlite(pool.clone()),
             vllm_url: None,
             vllm_key: None,
