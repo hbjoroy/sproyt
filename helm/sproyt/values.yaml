@@ -58,6 +58,8 @@ config:
   authentikEnrollmentFlowSlug: sproyt-invitation-enrollment
   heartUrl: ""
   processOutboxEnabled: true
+  # New factory starts stay disabled until every shared Heart scheduler supports loops.
+  softwareFactoryEnabled: false
   processPilotHeartUrl: ""
   comfyuiUrl: ""
   vllmUrl: ""

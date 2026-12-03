@@ -31,8 +31,10 @@ mod feedback_intake_heart;
 mod feedback_worker;
 mod github_export;
 pub(crate) use github_export::{ExportCommand, ExportView};
+mod factory;
 mod status_change;
 mod task_queue;
+pub(crate) use factory::{FactoryCompletion, FactoryStart};
 
 const ASSIGNMENT_RIGHTS: &str = "((t.node_id='provide-information' and t.assignee_id=w.requested_by and t.channel_id=w.source_channel_id) or (t.node_id in ('review','followup-review','publish-github') and t.assignee_id=w.reviewer_id and t.channel_id=w.task_channel_id and exists(select 1 from application_processors p join application_process_roles r on r.application_id=p.application_id and r.user_id=p.user_id and r.process_role='product-handler' where p.application_id=w.application_id and p.user_id=t.assignee_id and p.can_review)))";
 pub(crate) use status_change::{StatusDecision, StatusStart};
@@ -259,6 +261,12 @@ impl WorkItems {
                     tracing::warn!(
                         error_kind = error.kind(),
                         "work item Heart synchronization deferred"
+                    );
+                }
+                if let Err(error) = service.factory_reconcile().await {
+                    tracing::warn!(
+                        error_kind = error.kind(),
+                        "factory start reconciliation deferred"
                     );
                 }
                 if feedback_enabled

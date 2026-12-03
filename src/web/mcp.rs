@@ -131,6 +131,8 @@ fn mcp_json_response(
 fn mcp_tools() -> serde_json::Value {
     serde_json::json!([
       {"name":"list_channels","description":"List channels granted to this agent","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+      {"name":"start_factory_case","description":"Start one admitted software-factory case; requires start_processes for its channel","inputSchema":{"type":"object","required":["channel_id","source_message_id","request_id","title"],"properties":{"channel_id":{"type":"string"},"source_message_id":{"type":"string"},"request_id":{"type":"string"},"title":{"type":"string"}},"additionalProperties":false}},
+      {"name":"get_factory_case","description":"Read the state of a registered factory case in an authorized channel","inputSchema":{"type":"object","required":["channel_id","case_id"],"properties":{"channel_id":{"type":"string"},"case_id":{"type":"string"}},"additionalProperties":false}},
       {"name":"read_messages","description":"Read channel history","inputSchema":{"type":"object","required":["channel_id"],"properties":{"channel_id":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":200},"after_sequence":{"type":"integer","minimum":0}},"additionalProperties":false}},
       {"name":"send_message","description":"Send an agent-authored message","inputSchema":{"type":"object","required":["channel_id","body","request_id"],"properties":{"channel_id":{"type":"string"},"body":{"type":"string"},"request_id":{"type":"string"},"provenance":{"type":"string","enum":["generated","delegated"],"default":"generated"}},"additionalProperties":false}},
       {"name":"mark_read","description":"Advance the agent read marker","inputSchema":{"type":"object","required":["channel_id","sequence"],"properties":{"channel_id":{"type":"string"},"sequence":{"type":"integer","minimum":0}},"additionalProperties":false}},
@@ -287,6 +289,57 @@ async fn mcp_call(
                     .map_err(mcp_chat_error)?,
             )
             .map_err(|e| (-32603, e.to_string()))?
+        }
+        "start_factory_case" => {
+            let channel = mcp_channel(&args)?;
+            state
+                .agents
+                .require_scope(principal, None, Some(channel), AgentScope::StartProcesses)
+                .await
+                .map_err(mcp_repository_error)?;
+            let command: crate::work_items::FactoryStart = serde_json::from_value(args.clone())
+                .map_err(|_| (-32602, "invalid factory start request".to_owned()))?;
+            let service = state
+                .work_items
+                .as_ref()
+                .ok_or((-32000, "factory unavailable".to_owned()))?;
+            serde_json::to_value(
+                service
+                    .factory_start(
+                        principal.agent_id.clone(),
+                        principal.owner_id.clone(),
+                        command,
+                    )
+                    .await
+                    .map_err(mcp_repository_error)?,
+            )
+            .map_err(|_| (-32603, "failed to encode factory case".to_owned()))?
+        }
+        "get_factory_case" => {
+            let channel = mcp_channel(&args)?;
+            state
+                .agents
+                .require_scope(
+                    principal,
+                    None,
+                    Some(channel.clone()),
+                    AgentScope::ReadHistory,
+                )
+                .await
+                .map_err(mcp_repository_error)?;
+            let id = uuid::Uuid::parse_str(&mcp_required_string(&args, "case_id")?)
+                .map_err(|_| (-32602, "invalid case id".to_owned()))?;
+            let service = state
+                .work_items
+                .as_ref()
+                .ok_or((-32000, "factory unavailable".to_owned()))?;
+            serde_json::to_value(
+                service
+                    .factory_case(principal.agent_id.clone(), *channel.as_uuid(), id)
+                    .await
+                    .map_err(mcp_repository_error)?,
+            )
+            .map_err(|_| (-32603, "failed to encode factory case".to_owned()))?
         }
         "start_process" => {
             let channel = mcp_channel(&args)?;

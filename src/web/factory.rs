@@ -1,0 +1,133 @@
+use crate::{
+    server::AppState,
+    web::{
+        http::{WsQuery, repository_response},
+        personal_space::authenticated_user,
+    },
+    work_items::{FactoryCompletion, FactoryStart},
+};
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use serde::Deserialize;
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+pub(crate) struct ListQuery {
+    participant: Option<String>,
+    channel_id: Option<Uuid>,
+    cursor: Option<String>,
+    limit: Option<usize>,
+}
+
+fn cursor(value: &str) -> Option<(Uuid, Uuid)> {
+    let (link, task) = value.split_once(':')?;
+    Some((Uuid::parse_str(link).ok()?, Uuid::parse_str(task).ok()?))
+}
+
+fn private(value: impl serde::Serialize) -> Response {
+    ([(header::CACHE_CONTROL, "private, no-store")], Json(value)).into_response()
+}
+
+pub(crate) async fn list(
+    State(state): State<AppState>,
+    Query(query): Query<ListQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let user = match authenticated_user(
+        &state,
+        WsQuery {
+            participant: query.participant,
+        },
+        &headers,
+    )
+    .await
+    {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let limit = query.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let after = match query.cursor.as_deref() {
+        None => None,
+        Some(v) => match cursor(v) {
+            Some(c) => Some(c),
+            None => return StatusCode::BAD_REQUEST.into_response(),
+        },
+    };
+    let Some(service) = state.work_items else {
+        return private(serde_json::json!({"tasks":[],"next_cursor":null}));
+    };
+    match service
+        .factory_queue(user.id, query.channel_id, after, limit)
+        .await
+    {
+        Ok((tasks, next)) => private(
+            serde_json::json!({"tasks":tasks,"next_cursor":next.map(|(l,t)|format!("{l}:{t}"))}),
+        ),
+        Err(e) => repository_response(e),
+    }
+}
+
+pub(crate) async fn start(
+    State(state): State<AppState>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+    Json(body): Json<FactoryStart>,
+) -> Response {
+    let user = match authenticated_user(&state, query, &headers).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(service) = state.work_items else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match service.factory_start(user.id.clone(), user.id, body).await {
+        Ok(v) => private(v),
+        Err(e) => repository_response(e),
+    }
+}
+
+pub(crate) async fn task(
+    State(state): State<AppState>,
+    Path((link, id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let user = match authenticated_user(&state, query, &headers).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(service) = state.work_items else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match service.factory_task(user.id, link, id).await {
+        Ok(v) => private(v),
+        Err(e) => repository_response(e),
+    }
+}
+
+pub(crate) async fn complete(
+    State(state): State<AppState>,
+    Path((link, id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+    Json(body): Json<FactoryCompletion>,
+) -> Response {
+    let user = match authenticated_user(&state, query, &headers).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(service) = state.work_items else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match service.factory_complete(user.id, link, id, body).await {
+        Ok(v) => private(v),
+        Err(e) => repository_response(e),
+    }
+}
