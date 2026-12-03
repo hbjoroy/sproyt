@@ -4360,6 +4360,77 @@ mod tests {
     use tokio::sync::Barrier;
 
     #[tokio::test]
+    async fn factory_links_cannot_enter_the_legacy_process_outbox() {
+        let repository = SqliteChatRepository::connect("sqlite::memory:")
+            .await
+            .unwrap();
+        repository.migrate().await.unwrap();
+        let actor = UserId::from_uuid(Uuid::now_v7());
+        let channel = Uuid::now_v7();
+        let circle = Uuid::now_v7();
+        let link = ProcessLinkId::generate();
+        sqlx::query("insert into users(id,kind,display_name) values(?,'human','Tester')")
+            .bind(actor.to_string())
+            .execute(&repository.pool)
+            .await
+            .unwrap();
+        sqlx::query("insert into circles(id,slug,name,created_by) values(?,?,'Factory',?)")
+            .bind(circle.to_string())
+            .bind(circle.to_string())
+            .bind(actor.to_string())
+            .execute(&repository.pool)
+            .await
+            .unwrap();
+        sqlx::query("insert into channels(id,slug,name,kind,created_by,circle_id) values(?,?,'Factory','private',?,?)").bind(channel.to_string()).bind(channel.to_string()).bind(actor.to_string()).bind(circle.to_string()).execute(&repository.pool).await.unwrap();
+        sqlx::query(
+            "insert into channel_memberships(channel_id,user_id,role) values(?,?,'member')",
+        )
+        .bind(channel.to_string())
+        .bind(actor.to_string())
+        .execute(&repository.pool)
+        .await
+        .unwrap();
+        sqlx::query("insert into circle_features(circle_id,feature,enabled,updated_by,updated_at) values(?,'heart.event-planning',1,?,current_timestamp)").bind(circle.to_string()).bind(actor.to_string()).execute(&repository.pool).await.unwrap();
+        sqlx::query("insert into process_links(id,channel_id,heart_instance_id,namespace,definition_name,definition_version,initiated_by,status,request_id,created_at,updated_at) values(?,?,?,'programvarefabrikk','software-delivery','1.0.0',?,'active','factory-source',current_timestamp,current_timestamp)").bind(link.as_uuid().to_string()).bind(channel.to_string()).bind(Uuid::now_v7().to_string()).bind(actor.to_string()).execute(&repository.pool).await.unwrap();
+        let service = crate::process::ProcessService::start(Arc::new(repository.clone()), None);
+        assert!(matches!(
+            service
+                .enqueue_inspection(EnqueueInspection {
+                    process_link_id: link,
+                    actor: actor.clone(),
+                    request_id: "inspect-factory".into()
+                })
+                .await,
+            Err(RepositoryError::PermissionDenied)
+        ));
+        assert!(matches!(
+            service
+                .enqueue_correlation(EnqueueCorrelation {
+                    process_link_id: link,
+                    actor: actor.clone(),
+                    request_id: "correlate-factory".into(),
+                    payload: serde_json::json!({"answer":"no"})
+                })
+                .await,
+            Err(RepositoryError::PermissionDenied)
+        ));
+        let count: i64 = sqlx::query_scalar("select count(*) from process_outbox")
+            .fetch_one(&repository.pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+        assert_eq!(
+            service
+                .get_process(actor, link)
+                .await
+                .unwrap()
+                .process
+                .status,
+            "active"
+        );
+    }
+
+    #[tokio::test]
     async fn sqlite_failed_user_bootstrap_rolls_back_and_releases_the_connection() {
         let path = std::env::temp_dir().join(format!("sproyt-bootstrap-{}.sqlite", Uuid::now_v7()));
         let url = format!("sqlite://{}", path.to_string_lossy().replace('\\', "/"));

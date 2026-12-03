@@ -482,6 +482,19 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
         .route("/api/v1/events", get(events_handler))
         .route("/api/v1/processes", post(start_process))
         .route(
+            "/api/v1/software-factory/cases",
+            post(crate::web::factory::start),
+        )
+        .route("/api/v1/me/factory-tasks", get(crate::web::factory::list))
+        .route(
+            "/api/v1/software-factory/cases/{link}/tasks/{task}",
+            get(crate::web::factory::task),
+        )
+        .route(
+            "/api/v1/software-factory/cases/{link}/tasks/{task}/complete",
+            post(crate::web::factory::complete),
+        )
+        .route(
             "/api/v1/circles/{id}/work-applications",
             post(configure_application),
         )
