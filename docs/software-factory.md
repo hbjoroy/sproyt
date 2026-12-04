@@ -105,3 +105,16 @@ frå fabrikkrevisjon `7e2cb8f6c4b63646134055dd42a36fd156939a04`, Git-blob
 publisering og heile grafen samanlikna med kjeldefasiten; konflikt sperrar start.
 Køyr `python tools/verify-factory-definition.py` med dei pinna fabrikk-testavhengnadene
 ved endring i kjelde eller fixture. Ingen meldingsdata blir publiserte som definisjon.
+
+### Synleg eigaroppsett
+
+Operatøren vel kanal-UUID-ar i `config.softwareFactorySetupChannels` (tom liste
+som standard), som blir `SPROYT_SOFTWARE_FACTORY_SETUP_CHANNELS` på serveren.
+Dette avgrensar berre oppdagbarheita av onboarding, ikkje dei generiske
+prosess-API-ane. Serveren krev ein autentisert menneskeleg kretseigar med
+skrivetilgang til kanalen før oppsetthandlinga blir vist.
+
+Eigaren opnar vanleg **Kanalinnstillingar → Om** og klikkar **Kople
+Programvarefabrikken til …**. URL-parameteren `factory_setup` er ikkje nødvendig.
+Handlinga brukar dei eksisterande autoriserte og idempotente domene-API-ane;
+ho gir ingen agentrettar og startar ingen fabrikksak automatisk.

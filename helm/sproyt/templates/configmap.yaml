@@ -78,6 +78,9 @@ data:
   SPROYT_PROCESS_PILOT_ENABLED: {{ .Values.config.processPilotEnabled | quote }}
   SPROYT_PROCESS_OUTBOX_ENABLED: {{ .Values.config.processOutboxEnabled | quote }}
   SPROYT_SOFTWARE_FACTORY_ENABLED: {{ .Values.config.softwareFactoryEnabled | default false | quote }}
+  {{- with .Values.config.softwareFactorySetupChannels }}
+  SPROYT_SOFTWARE_FACTORY_SETUP_CHANNELS: {{ join "," . | quote }}
+  {{- end }}
   {{- if .Values.config.processPilotEnabled }}
   SPROYT_PROCESS_PILOT_ASSIGNEE_ID: {{ required "config.processPilotAssigneeId must identify the pilot participant" .Values.config.processPilotAssigneeId | quote }}
   SPROYT_PROCESS_PILOT_HEART_URL: {{ default (printf "http://%s:%v" (include "sproyt.heart.fullname" .) .Values.heart.service.port) .Values.config.processPilotHeartUrl | quote }}

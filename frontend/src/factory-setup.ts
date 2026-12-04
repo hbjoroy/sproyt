@@ -19,3 +19,12 @@ export async function connectSoftwareFactory(http: HttpClient, circle: string, c
   await http.empty(`${prefix}/process-applications`, post({process_key: process, application_id: application, enabled: true}), admitted);
   if (!await connected()) throw new Error("Koplinga til kanalen kunne ikkje stadfestast. Prøv igjen.");
 }
+
+export type FactoryConnection = { connected: boolean; setup_allowed: boolean };
+export async function factoryConnection(http: HttpClient, channel: string, account: string, admitted: () => boolean): Promise<FactoryConnection> {
+  return http.json(`/api/v1/channels/${encodeURIComponent(channel)}/software-factory/connection`, value => {
+    if (!value || typeof value !== "object" || !("connected" in value) || typeof value.connected !== "boolean"
+      || !("setup_allowed" in value) || typeof value.setup_allowed !== "boolean") throw new Error("Kunne ikkje lese fabrikkoppsettet.");
+    return { connected: value.connected, setup_allowed: value.setup_allowed };
+  }, { headers: { "x-sproyt-account": account } }, admitted);
+}

@@ -32,6 +32,16 @@ fn private(value: impl serde::Serialize) -> Response {
     ([(header::CACHE_CONTROL, "private, no-store")], Json(value)).into_response()
 }
 
+// A malformed operator allowlist fails closed; names and URL parameters never grant eligibility.
+fn setup_channel_allowed(configured: &str, channel: Uuid) -> bool {
+    let entries: Result<Vec<Uuid>, _> = configured
+        .split(',')
+        .filter(|v| !v.trim().is_empty())
+        .map(|v| Uuid::parse_str(v.trim()))
+        .collect();
+    entries.is_ok_and(|entries| entries.contains(&channel))
+}
+
 pub(crate) async fn connection(
     State(state): State<AppState>,
     Path(channel): Path<Uuid>,
@@ -43,10 +53,21 @@ pub(crate) async fn connection(
         Err(response) => return response,
     };
     let Some(service) = state.work_items else {
-        return private(serde_json::json!({"connected":false}));
+        return private(serde_json::json!({"connected":false,"setup_allowed":false}));
+    };
+    let configured = std::env::var("SPROYT_SOFTWARE_FACTORY_SETUP_CHANNELS").unwrap_or_default();
+    let setup_allowed = if setup_channel_allowed(&configured, channel) {
+        match service.factory_setup_owner(&user.id, channel).await {
+            Ok(allowed) => allowed,
+            Err(error) => return repository_response(error),
+        }
+    } else {
+        false
     };
     match service.factory_connected(&user.id, channel).await {
-        Ok(connected) => private(serde_json::json!({"connected":connected})),
+        Ok(connected) => {
+            private(serde_json::json!({"connected":connected,"setup_allowed":setup_allowed}))
+        }
         Err(error) => repository_response(error),
     }
 }
@@ -189,5 +210,21 @@ pub(crate) async fn start_message(
     {
         Ok(v) => private(v),
         Err(e) => repository_response(e),
+    }
+}
+
+#[cfg(test)]
+mod setup_tests {
+    use super::*;
+    #[test]
+    fn setup_allowlist_is_exact_and_malformed_values_fail_closed() {
+        let channel = Uuid::now_v7();
+        assert!(setup_channel_allowed(&channel.to_string(), channel));
+        assert!(!setup_channel_allowed("", channel));
+        assert!(!setup_channel_allowed(&Uuid::now_v7().to_string(), channel));
+        assert!(!setup_channel_allowed(
+            &format!("{channel},not-a-uuid"),
+            channel
+        ));
     }
 }
