@@ -816,3 +816,48 @@ async fn factory_publishes_only_known_graph_after_admission_and_rejects_graph_co
     assert_eq!(conflict.heart.lock().unwrap().starts.len(), 0);
     assert_eq!(conflict.heart.lock().unwrap().published_count, 0);
 }
+
+#[tokio::test]
+async fn factory_setup_requires_human_circle_owner_with_channel_access() {
+    let f = Fixture::new().await;
+    let channel = f.command.channel_id;
+    assert!(
+        !f.service
+            .factory_setup_owner(&f.owner, channel)
+            .await
+            .unwrap()
+    );
+    for actor in [&f.owner, &f.agent] {
+        sqlx::query("insert into circle_memberships(circle_id,user_id,role) select circle_id,?,'owner' from channels where id=?")
+            .bind(actor.to_string()).bind(channel.to_string()).execute(&f.pool).await.unwrap();
+    }
+    assert!(
+        f.service
+            .factory_setup_owner(&f.owner, channel)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !f.service
+            .factory_setup_owner(&f.agent, channel)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !f.service
+            .factory_setup_owner(&f.outsider, channel)
+            .await
+            .unwrap()
+    );
+    sqlx::query("update channel_memberships set role='observer' where user_id=?")
+        .bind(f.owner.to_string())
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert!(
+        !f.service
+            .factory_setup_owner(&f.owner, channel)
+            .await
+            .unwrap()
+    );
+}

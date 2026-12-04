@@ -61,6 +61,8 @@ config:
   processOutboxEnabled: true
   # New factory starts stay disabled until every shared Heart scheduler supports loops.
   softwareFactoryEnabled: false
+  # Explicit operator-selected channel UUIDs eligible for owner setup.
+  softwareFactorySetupChannels: []
   processPilotHeartUrl: ""
   comfyuiUrl: ""
   vllmUrl: ""

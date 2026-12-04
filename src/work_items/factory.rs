@@ -157,6 +157,24 @@ fn digest(value: &impl Serialize) -> Result<String> {
 const RECORDS: &str = "select cast(p.id as text) as id,cast(p.channel_id as text) as channel_id,cast(p.heart_instance_id as text) as instance_id,cast(p.initiated_by as text) as initiated_by,p.status,cast(e.payload as text) as intent,c.name as channel_name,cast(c.circle_id as text) as circle_id,r.name as circle_name from process_links p join process_events e on e.process_link_id=p.id and e.event_key='factory.intent' and e.event_type='factory.intent' join channels c on c.id=p.channel_id join channel_memberships cm on cm.channel_id=c.id and cm.user_id=?uuid and cm.role<>'observer' left join circles r on r.id=c.circle_id where p.namespace='programvarefabrikk' and p.definition_name='software-delivery'";
 
 impl WorkItems {
+    pub(crate) async fn factory_setup_owner(&self, actor: &UserId, channel: Uuid) -> Result<bool> {
+        let query = "select exists(select 1 from channels ch join channel_memberships cm on cm.channel_id=ch.id and cm.user_id=?uuid and cm.role<>'observer' join users u on u.id=cm.user_id and u.kind='human' join circle_memberships cr on cr.circle_id=ch.circle_id and cr.user_id=cm.user_id and cr.role='owner' where ch.id=?uuid)";
+        macro_rules! read {
+            ($pool:expr, $pg:expr) => {
+                sqlx::query_scalar::<_, bool>(&sql(query, $pg))
+                    .bind(actor.to_string())
+                    .bind(channel.to_string())
+                    .fetch_one($pool)
+                    .await
+                    .map_err(storage)
+            };
+        }
+        match &self.store {
+            Store::Pg(p) => read!(p, true),
+            Store::Sqlite(p) => read!(p, false),
+        }
+    }
+
     pub(crate) async fn factory_connected(&self, actor: &UserId, channel: Uuid) -> Result<bool> {
         let query = format!(
             "select exists(select 1 from channels ch join channel_memberships cm on cm.channel_id=ch.id and cm.user_id=?uuid and cm.role<>'observer' {FACTORY_BINDING} where ch.id=?uuid)"
