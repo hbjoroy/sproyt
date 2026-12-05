@@ -1,4 +1,5 @@
 //! Bounded prompt interpretation using whichever model vLLM currently serves.
+use crate::vllm::Reasoning;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -263,9 +264,9 @@ impl PromptExpander {
 
     async fn chat(&self, model: &str, instruction: &str, input: Value) -> Result<Value, Error> {
         let response = self.authorized(self.http.post(format!("{}/chat/completions",self.base)))
-            .json(&json!({"model":model,"messages":[{"role":"system","content":format!("{ART_DIRECTION}\n{instruction}")},
+            .json(&Reasoning::Low.request(json!({"model":model,"messages":[{"role":"system","content":format!("{ART_DIRECTION}\n{instruction}")},
                 {"role":"user","content":serde_json::to_string(&input)?}],"temperature":0.4,"max_tokens":1100,
-                "response_format":{"type":"json_object"},"chat_template_kwargs":{"enable_thinking":false}}))
+                "response_format":{"type":"json_object"}})))
             .send().await?.error_for_status()?;
         let data = bounded_json(response, 128 * 1024).await?;
         let text = data["choices"][0]["message"]["content"]

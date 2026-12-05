@@ -261,7 +261,7 @@ impl TopicModel {
             "temperature": 0
         });
         if self.vllm_template {
-            body["chat_template_kwargs"] = json!({"enable_thinking": false});
+            body = crate::vllm::Reasoning::None.request(body);
         }
         let request = self.http.post(self.endpoint.clone()).json(&body);
         let request = match &self.key {
