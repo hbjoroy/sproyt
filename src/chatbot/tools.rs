@@ -586,7 +586,7 @@ mod tests {
         let captured = Arc::new(tokio::sync::Mutex::new(Vec::<Value>::new()));
         let record = captured.clone();
         let app = Router::new()
-            .route("/v1/models", get(|| async { Json(json!({"data":[{"id":"qwen-test"}]})) }))
+            .route("/v1/models", get(|| async { Json(json!({"data":[{"id":"Qwen/Qwen4-35B-A3B-FP8"}]})) }))
             .route("/v1/chat/completions", post(move |Json(request): Json<Value>| {
                 let record = record.clone();
                 let draft = draft.clone();
@@ -662,6 +662,7 @@ mod tests {
                 .await;
         assert!(reply.is_ok());
         assert_eq!(requests.len(), 2);
+        assert_eq!(requests[1]["reasoning_effort"], "high");
         let result = requests[1]["messages"]
             .as_array()
             .unwrap()
@@ -773,6 +774,8 @@ mod tests {
             assert!(system.contains("never silently substitute the default place"));
             assert!(system.contains("full current-day list"));
             assert_eq!(requests[1]["tool_choice"], "none");
+            assert_eq!(requests[0]["reasoning_effort"], "high");
+            assert_eq!(requests[1]["reasoning_effort"], "low");
             let result = requests[1]["messages"]
                 .as_array()
                 .unwrap()
