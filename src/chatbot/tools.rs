@@ -586,7 +586,7 @@ mod tests {
         let captured = Arc::new(tokio::sync::Mutex::new(Vec::<Value>::new()));
         let record = captured.clone();
         let app = Router::new()
-            .route("/v1/models", get(|| async { Json(json!({"data":[{"id":"Qwen/Qwen4-35B-A3B-FP8"}]})) }))
+            .route("/v1/models", get(|| async { Json(json!({"data":[{"id":"Qwen/Qwen4-35B-A3B-FP8"},{"id":"qwen4-nynorsk"}]})) }))
             .route("/v1/chat/completions", post(move |Json(request): Json<Value>| {
                 let record = record.clone();
                 let draft = draft.clone();
@@ -760,6 +760,8 @@ mod tests {
             let (reply, requests) = model_exchange(agent,json!([{"id":"call-1","type":"function","function":{"name":"ferry_calls","arguments":"{}"}}])).await;
             assert!(reply.is_ok());
             assert_eq!(requests.len(), 2);
+            assert_eq!(requests[0]["model"], "qwen4-nynorsk");
+            assert_eq!(requests[1]["model"], "qwen4-nynorsk");
             assert!(
                 requests[0]["tools"]
                     .as_array()
