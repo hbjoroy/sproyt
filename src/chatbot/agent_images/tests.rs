@@ -189,6 +189,42 @@ async fn contract(
     )
     .await;
     let chat = ChatEngine::start(repository);
+    if matches!(&store, Store::Sqlite(_)) {
+        // Exercise the normal receipt and publication path with the LLM stopped.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let mut offline_service = service.clone();
+        offline_service.model = Some(Arc::new(VllmChat {
+            default_clock_timezone: None,
+            base: format!("http://{address}/v1"),
+            key: None,
+            http: reqwest::Client::new(),
+        }));
+        let source = chat
+            .send_message(
+                ChannelId::new(&channel).unwrap(),
+                owner.clone(),
+                MessageBody::new("Hjelp meg med ein ting.").unwrap(),
+            )
+            .await
+            .unwrap();
+        admission(&store, &source, true).await;
+        let job = offline_service.claim().await.unwrap().unwrap();
+        assert_eq!(job.source_message_id, source.id.as_uuid().to_string());
+        offline_service.process_inner(&job, &chat).await.unwrap();
+        assert_eq!(value(&store, "select m.body from messages m join circle_chat_agent_jobs j on j.reply_message_id=m.id where j.id=?uuid and j.status='completed'", &[&job.id]).await, crate::ai_availability::NOTICE);
+        offline_service.image_tick(&chat).await.unwrap();
+        assert_eq!(
+            value(
+                &store,
+                "select state from agent_image_publications where text_job_id=?uuid",
+                &[&job.id]
+            )
+            .await,
+            "skipped"
+        );
+    }
     let request = prepare_candidate(&service, &chat, &channel, &owner, &created.agent_id).await;
     assert_ne!(request.agent_name, "Maria");
     let intent = Intent {

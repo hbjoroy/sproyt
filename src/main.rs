@@ -1,5 +1,6 @@
 mod account_data;
 mod agent;
+mod ai_availability;
 mod auth;
 mod chat;
 mod chatbot;

@@ -903,13 +903,10 @@ impl VllmChat {
         shared_location: Option<&Value>,
         mut read_tools: Option<&mut tools::ReadTools<'_>>,
     ) -> std::result::Result<String, &'static str> {
-        let models = self
-            .auth(self.http.get(format!("{}/models", self.base)))
-            .send()
-            .await
-            .map_err(|_| "model_transport")?
-            .error_for_status()
-            .map_err(|_| "model_status")?;
+        let models = crate::ai_availability::probe(
+            self.auth(self.http.get(format!("{}/models", self.base))),
+        )
+        .await?;
         let models = self.bounded_json(models, 64 * 1024).await?;
         let available = models["data"].as_array().ok_or("model_unavailable")?;
         let model = available
@@ -1962,25 +1959,43 @@ impl CircleChatAgents {
             let answer = match shared_places::choose_from_context(job, &messages) {
                 Err(code) => Err(code),
                 Ok(Some(selection)) => Ok(selection),
-                Ok(None) => tokio::time::timeout(
-                    Duration::from_secs(140),
-                    model.reply_with_location(
-                        &source.agent_name,
-                        &triggers,
-                        &phrases,
-                        &job.source_message_id,
-                        &messages,
-                        snapshot.as_ref(),
-                        source.followup.as_ref(),
-                        ferry_snapshot.as_ref(),
-                        vision.as_ref(),
-                        observations.as_ref(),
-                        source.image_requested && self.imagegen.is_some(),
-                        memory_data.as_ref(),
-                        location_context.as_ref(),
-                        Some(&mut read_tools),
-                    ),
-                )
+                Ok(None) => tokio::time::timeout(Duration::from_secs(140), async {
+                    let mut picture_planned = source.image_requested && self.imagegen.is_some();
+                    if let Some(images) = self.imagegen.as_ref().filter(|_| picture_planned)
+                        && images.offline().await
+                    {
+                        picture_planned = false;
+                        let target = messages.last().ok_or("context_invalid")?;
+                        match model
+                            .explicitly_requests_picture(&source.agent_name, &target.body)
+                            .await
+                        {
+                            Ok(true) | Err(crate::ai_availability::OFFLINE) => {
+                                return Err(crate::ai_availability::OFFLINE);
+                            }
+                            Ok(false) | Err("image_intent_invalid" | "model_empty") => (),
+                            Err(code) => return Err(code),
+                        }
+                    }
+                    model
+                        .reply_with_location(
+                            &source.agent_name,
+                            &triggers,
+                            &phrases,
+                            &job.source_message_id,
+                            &messages,
+                            snapshot.as_ref(),
+                            source.followup.as_ref(),
+                            ferry_snapshot.as_ref(),
+                            vision.as_ref(),
+                            observations.as_ref(),
+                            picture_planned,
+                            memory_data.as_ref(),
+                            location_context.as_ref(),
+                            Some(&mut read_tools),
+                        )
+                        .await
+                })
                 .await
                 .unwrap_or(Err("model_transport")),
             };
@@ -1991,7 +2006,22 @@ impl CircleChatAgents {
                 ))
                 .await
                 .map_err(|_| "model_admission")?;
-            let answer = answer?;
+            let answer = match answer {
+                Err(crate::ai_availability::OFFLINE) => {
+                    let implicit = source
+                        .followup
+                        .as_ref()
+                        .is_some_and(|f| f.mode == "implicit");
+                    let addressed = messages
+                        .last()
+                        .is_some_and(|target| mention::direct(&target.body, &source.agent_name));
+                    if implicit && !addressed {
+                        return Err("followup_not_relevant");
+                    }
+                    crate::ai_availability::NOTICE.to_owned()
+                }
+                other => other?,
+            };
             self.location_for_job(job)
                 .await
                 .map_err(|_| "location_changed")?;
