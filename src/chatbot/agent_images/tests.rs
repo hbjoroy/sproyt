@@ -96,6 +96,110 @@ async fn prepare_candidate(
     // The text worker may have crashed after receipt commit and before status completion.
     service.image_request(&id, &token).await.unwrap().unwrap()
 }
+async fn check_ai_availability(
+    service: &CircleChatAgents,
+    chat: &ChatEngine,
+    channel: &str,
+    owner: &UserId,
+) {
+    use axum::{
+        Json, Router,
+        http::StatusCode,
+        routing::{get, post},
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let ready = Arc::new(AtomicBool::new(false));
+    let model_ready = ready.clone();
+    let app = Router::new()
+        .route(
+            "/system_stats",
+            get(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+        )
+        .route(
+            "/v1/models",
+            get(move || {
+                let available = model_ready.load(Ordering::Relaxed);
+                async move {
+                    if available {
+                        Ok(Json(json!({"data":[{"id":"qwen-test"}]})))
+                    } else {
+                        Err(StatusCode::SERVICE_UNAVAILABLE)
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(|Json(request): Json<Value>| async move {
+                let prompt = request["messages"][0]["content"].as_str().unwrap();
+                let reply = if prompt.starts_with("Classify one human message") {
+                    if request["messages"][1]["content"]
+                        .as_str()
+                        .unwrap()
+                        .contains("portrett")
+                    {
+                        r#"{"mode":"explicit","scene":"At sea"}"#
+                    } else {
+                        r#"{"mode":"none","scene":""}"#
+                    }
+                } else {
+                    "Det heiter ei år."
+                };
+                Json(json!({"choices":[{"message":{"content":reply},"finish_reason":"stop"}]}))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut worker = service.clone();
+    worker.model = Some(Arc::new(VllmChat {
+        default_clock_timezone: None,
+        base: format!("{base}/v1"),
+        key: None,
+        http: reqwest::Client::new(),
+    }));
+    worker.imagegen = Some(crate::imagegen::ImageGeneration::test(&base).await);
+    for (model_ready, question, expected) in [
+        (
+            false,
+            "Hjelp meg med ein ting.",
+            crate::ai_availability::NOTICE,
+        ),
+        (
+            true,
+            "Hjelp meg, lag eit portrett.",
+            crate::ai_availability::NOTICE,
+        ),
+        (true, "Hjelp meg, kva ror eg med?", "Det heiter ei år."),
+    ] {
+        ready.store(model_ready, Ordering::Relaxed);
+        let source = chat
+            .send_message(
+                ChannelId::new(channel).unwrap(),
+                owner.clone(),
+                MessageBody::new(question).unwrap(),
+            )
+            .await
+            .unwrap();
+        admission(&worker.store, &source, true).await;
+        let job = worker.claim().await.unwrap().unwrap();
+        assert_eq!(job.source_message_id, source.id.as_uuid().to_string());
+        worker.process_inner(&job, chat).await.unwrap();
+        assert_eq!(value(&worker.store, "select m.body from messages m join circle_chat_agent_jobs j on j.reply_message_id=m.id where j.id=?uuid and j.status='completed'", &[&job.id]).await, expected);
+        worker.image_tick(chat).await.unwrap();
+        assert_eq!(
+            value(
+                &worker.store,
+                "select state from agent_image_publications where text_job_id=?uuid",
+                &[&job.id]
+            )
+            .await,
+            "skipped"
+        );
+    }
+    server.abort();
+}
+
 async fn contract(
     store: Store,
     repository: Arc<dyn ChatRepository>,
@@ -190,40 +294,7 @@ async fn contract(
     .await;
     let chat = ChatEngine::start(repository);
     if matches!(&store, Store::Sqlite(_)) {
-        // Exercise the normal receipt and publication path with the LLM stopped.
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
-        let mut offline_service = service.clone();
-        offline_service.model = Some(Arc::new(VllmChat {
-            default_clock_timezone: None,
-            base: format!("http://{address}/v1"),
-            key: None,
-            http: reqwest::Client::new(),
-        }));
-        let source = chat
-            .send_message(
-                ChannelId::new(&channel).unwrap(),
-                owner.clone(),
-                MessageBody::new("Hjelp meg med ein ting.").unwrap(),
-            )
-            .await
-            .unwrap();
-        admission(&store, &source, true).await;
-        let job = offline_service.claim().await.unwrap().unwrap();
-        assert_eq!(job.source_message_id, source.id.as_uuid().to_string());
-        offline_service.process_inner(&job, &chat).await.unwrap();
-        assert_eq!(value(&store, "select m.body from messages m join circle_chat_agent_jobs j on j.reply_message_id=m.id where j.id=?uuid and j.status='completed'", &[&job.id]).await, crate::ai_availability::NOTICE);
-        offline_service.image_tick(&chat).await.unwrap();
-        assert_eq!(
-            value(
-                &store,
-                "select state from agent_image_publications where text_job_id=?uuid",
-                &[&job.id]
-            )
-            .await,
-            "skipped"
-        );
+        check_ai_availability(&service, &chat, &channel, &owner).await;
     }
     let request = prepare_candidate(&service, &chat, &channel, &owner, &created.agent_id).await;
     assert_ne!(request.agent_name, "Maria");
