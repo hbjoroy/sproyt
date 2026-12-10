@@ -126,6 +126,14 @@ fn now() -> i64 {
 }
 
 impl ImageGeneration {
+    pub(super) async fn offline(&self) -> bool {
+        let url = format!("{}/system_stats", self.gateway.base);
+        matches!(
+            crate::ai_availability::probe(self.gateway.http.get(url)).await,
+            Err(crate::ai_availability::OFFLINE)
+        )
+    }
+
     pub(crate) fn agent_job(
         publication: &str,
         owner: UserId,
@@ -522,6 +530,15 @@ impl ImageGeneration {
                 job.transition("failed");
                 job.error = Some("The server restarted during submission. The image may still be in ComfyUI; it was not queued again automatically.".into());
             } else if job.state == "queued" {
+                if self.offline().await {
+                    job.transition("failed");
+                    job.error = Some(crate::ai_availability::NOTICE.into());
+                    if !job.is_avatar() {
+                        job.reference_images.clear();
+                    }
+                    self.save(&mut job).await?;
+                    continue;
+                }
                 if job.expansion.is_none() {
                     if job.mode == PromptMode::Literal {
                         job.expansion = Some(crate::imagegen_prompt::literal_expansion(
@@ -1329,6 +1346,31 @@ mod tests {
             service.get(&first.id).await.unwrap().unwrap().state,
             "ready"
         );
+    }
+
+    #[tokio::test]
+    async fn disconnected_comfy_gives_the_chat_draft_an_actionable_error() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let service = ImageGeneration::test(&format!("http://{address}")).await;
+        let job = service
+            .enqueue(
+                UserId::named("alice"),
+                ChannelId::generate(),
+                Uuid::now_v7(),
+                "Ein regndag ved sjøen".into(),
+            )
+            .await
+            .unwrap();
+        service.tick().await.unwrap();
+        let failed = service.get(&job.id).await.unwrap().unwrap();
+        assert_eq!(failed.state, "failed");
+        assert_eq!(
+            failed.error.as_deref(),
+            Some(crate::ai_availability::NOTICE)
+        );
+        assert!(failed.prompt_id.is_none());
     }
 
     #[tokio::test]
