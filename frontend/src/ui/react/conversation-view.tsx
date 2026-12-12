@@ -10,6 +10,7 @@ import { ProductConversationNavigation } from "./conversation-navigation";
 import { WorkspacePageOutlet, WorkspacePageProvider } from "./workspace-page";
 import { ConversationImageGallery } from "./conversation-image-gallery";
 import { ProfileAvatar } from "./profile-avatar";
+import { isMessageContinuation } from "../../message-continuation";
 import { PersonCardButton, PersonCards, type PersonCardScope } from "./person-card";
 import { PanelResizers } from "./panel-resizers";
 import { PersonalSpacePanes } from "./personal-space";
@@ -139,6 +140,7 @@ export function ConversationTimeline(props: TimelineProps) {
     {visibleEntries.map((item, index) => item.type === "system"
       ? <Status key={`notice-${index}`}>{item.text}</Status>
       : <Fragment key={item.message.id}><ConversationMessage message={item.message} {...props}
+          continuation={isMessageContinuation(visibleEntries[index - 1], item.message, { unreadAfterSequence: props.unreadAfterSequence, searchResults: Boolean(matches) })}
           unreadBoundary={props.unreadAfterSequence !== undefined && item.message.sequence > props.unreadAfterSequence
             && !visibleEntries.slice(0, index).some(entry => entry.type === "message" && entry.message.sequence > props.unreadAfterSequence!)}
           dateLabel={index === 0 || (() => {
@@ -167,7 +169,7 @@ export function formatMessageDateTime(sentAt: string): string {
 }
 
 /** The thread parent uses the same safe rendering and permission policy as replies. */
-export function ConversationMessage(props: MessagePresentation & { readonly message: ChatMessage; readonly threadParent?: boolean; readonly dateLabel?: string; readonly unreadBoundary?: boolean }) {
+export function ConversationMessage(props: MessagePresentation & { readonly message: ChatMessage; readonly threadParent?: boolean; readonly continuation?: boolean; readonly dateLabel?: string; readonly unreadBoundary?: boolean }) {
   const kretsrom = useContext(KretsromContext);
   const Row = kretsrom ? KretsromMessage : Message;
   const message = props.message;
@@ -238,7 +240,7 @@ export function ConversationMessage(props: MessagePresentation & { readonly mess
       row.removeEventListener("click", click, true);
       row.removeEventListener("contextmenu", context);
     };
-  }, [showMobileMenu]);
+  }, [showMobileMenu, props.continuation]);
   useEffect(() => {
     if (!actionsOpen) return;
     const outside = (event: PointerEvent) => {
@@ -273,7 +275,7 @@ export function ConversationMessage(props: MessagePresentation & { readonly mess
       time.setAttribute("role", "button");
       time.setAttribute("aria-label", `Sendt ${fullTimestamp}. Trykk for å vise eller skjule tidspunktet.`);
       time.setAttribute("aria-describedby", timestampTooltipId);
-      time.setAttribute("aria-expanded", "false");
+      time.setAttribute("aria-expanded", String(wrapper.current?.dataset.timeOpen === "true"));
       // The timestamp owns its action; the message body keeps native selection.
       const keepTimestampGesture = (event: Event) => event.stopPropagation();
       let ignoreClickAfterTouch = false;
@@ -339,7 +341,7 @@ export function ConversationMessage(props: MessagePresentation & { readonly mess
         document.removeEventListener("pointerdown", closeTimestampFromOutside, true);
       };
     }
-  }, [fullTimestamp, timestampTooltipId]);
+  }, [fullTimestamp, timestampTooltipId, props.continuation]);
   useEffect(() => {
     const author = wrapper.current?.querySelector(".sp-message-early-adopter");
     if (!(author instanceof HTMLElement)) return;
@@ -372,7 +374,7 @@ export function ConversationMessage(props: MessagePresentation & { readonly mess
       author.removeEventListener("keydown", toggle);
       document.removeEventListener("pointerdown", close, true);
     };
-  }, [earlyAdopter, earlyAdopterTooltipId, message.sender_display_name, props.formatAuthor]);
+  }, [earlyAdopter, earlyAdopterTooltipId, message.sender_display_name, props.formatAuthor, props.continuation]);
   const author = props.formatAuthor?.(message) ?? message.sender_display_name;
   const boundary = (props.dateLabel || props.unreadBoundary) && <div className="sp-reading-boundary">
     {props.dateLabel && <div className="sp-date sp-kicker">{kretsrom ? kretsromDayLabel(message.sent_at) : props.dateLabel}</div>}
@@ -387,7 +389,7 @@ export function ConversationMessage(props: MessagePresentation & { readonly mess
   </>;
   return <>{boundary}
     <div ref={wrapper} data-mobile-actions={showMobileMenu ? (actionsOpen ? "open" : "closed") : undefined} data-avatar-tone={kretsrom ? (message.sender_id.charCodeAt(message.sender_id.length - 1) % 4) : undefined} data-message-id={message.id} data-message-sequence={message.sequence} data-date-start={props.dateLabel ? "true" : undefined}>
-    <Row author={author} avatar={props.hasPersonCard?.(message) ? <ProfileAvatar person={message.sender_id} fallback={Array.from(message.sender_display_name.trim())[0]} /> : Array.from(message.sender_display_name.trim())[0]} authorContent={<>
+    <Row author={author} continuation={props.continuation} avatar={props.hasPersonCard?.(message) ? <ProfileAvatar person={message.sender_id} fallback={Array.from(message.sender_display_name.trim())[0]} /> : Array.from(message.sender_display_name.trim())[0]} authorContent={<>
         {!kretsrom && props.hasPersonCard?.(message) && <ProfileAvatar person={message.sender_id} />}
         <strong>{props.hasPersonCard?.(message)
           ? <PersonCardButton className="sp-person-card-name" id={message.sender_id} name={message.sender_display_name}>{author}</PersonCardButton>
@@ -396,10 +398,9 @@ export function ConversationMessage(props: MessagePresentation & { readonly mess
         {earlyAdopter && <button type="button" className="sp-message-early-adopter"
           aria-label="Blant dei første 50 på Sprøyt" title="Blant dei første 50 på Sprøyt">✨</button>}
         {!kretsrom && props.renderAuthorStatus?.(message)}
-        {showMobileMenu && <button ref={menuTrigger} className="kr-mobile-menu-trigger" type="button"
+      </>} headerActions={showMobileMenu && <button ref={menuTrigger} className="kr-mobile-menu-trigger" type="button"
           aria-label="Vis meldingshandlingar" aria-expanded={actionsOpen}
-          onClick={() => setActionsOpen(open => !open)}>⋯</button>}
-      </>} dateTime={message.sent_at}
+          onClick={() => setActionsOpen(open => !open)}>⋯</button>} dateTime={message.sent_at}
         time={props.formatTime(message.sent_at)}
         status={message.deleted_at ? "Sletta" : visibleStatus ?? (message.edited_at ? "Redigert" : undefined)}
         actions={props.renderActions?.(message, { threadParent: Boolean(props.threadParent) })}

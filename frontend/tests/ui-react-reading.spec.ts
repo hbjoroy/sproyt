@@ -180,6 +180,61 @@ test("inline pointer interaction defers reconciliation without losing native scr
   expect(result.afterOldRelease).toBeLessThan(2);
 });
 
+test("ordinary restores retain their content anchor across regrouped prepends while user scroll and reveal choose new anchors", async ({ page }) => {
+  await page.setContent('<div id="timeline" style="height:400px;width:400px;overflow:auto"><div id="heading" style="height:95px"></div><div data-message-id="162" style="height:125px"></div><div data-message-id="tail" style="height:1200px"></div></div>');
+  await page.addScriptTag({ content: transformSync(readFileSync(new URL("../src/ui/react/timeline-scroll.ts", import.meta.url), "utf8"),
+    { loader: "ts", format: "iife", globalName: "ReadingController" }).code });
+  const result = await page.evaluate(async () => {
+    const api = (window as unknown as { ReadingController: typeof import("../src/ui/react/timeline-scroll") }).ReadingController;
+    let controller: ReturnType<typeof api.createTimelineScrollController>;
+    controller = api.createTimelineScrollController({ onPositionChanged: () => { controller.readingPosition(); } });
+    const timeline = document.getElementById("timeline")!;
+    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const ids = () => [...timeline.querySelectorAll<HTMLElement>("[data-message-id]")].map(e => e.dataset.messageId!);
+    const publish = () => controller.prepare({ key: "channel:a", messageIds: ids() });
+    const offset = () => timeline.querySelector('[data-message-id="162"]')!.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
+    publish(); controller.viewportRef(timeline); await frame();
+    timeline.dispatchEvent(new WheelEvent("wheel", { deltaY: -1000 })); timeline.scrollTop = 0; controller.onScroll(); await frame();
+    const original = offset();
+    controller.prepare({ key: "channel:a", messageIds: ["161", "162", "tail"] });
+    document.getElementById("heading")!.remove();
+    const first = document.createElement("div"); first.dataset.messageId = "161"; first.style.height = "125px";
+    timeline.prepend(first); await frame(); controller.readingPosition();
+    const firstDelta = Math.abs(offset() - original);
+    // Simulate native scroll anchoring while a transient loading row grows.
+    // The offset already matches, so no corrective scroll write is needed.
+    controller.prepare({ key: "channel:a", messageIds: ids() });
+    const loading = document.createElement("div"); loading.style.height = "40px";
+    timeline.prepend(loading); timeline.scrollTop = 70; await frame();
+    if (controller.readingPosition()?.position.anchorId !== "162") throw new Error("Native anchoring lost the reader");
+    controller.prepare({ key: "channel:a", messageIds: ["12", "161", "162", "tail"] });
+    const older = document.createElement("div"); older.dataset.messageId = "12"; older.style.height = "500px";
+    timeline.prepend(older); first.style.height = "116px"; await frame(); publish(); await frame();
+    const secondDelta = Math.abs(offset() - original);
+    timeline.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 })); timeline.scrollTop -= 120; controller.onScroll(); await frame();
+    const userAnchor = controller.readingPosition()!.position.anchorId;
+    controller.prepare({ key: "channel:a", messageIds: ids(), revealMessageId: "tail" }); await frame();
+    const revealTop = timeline.scrollTop;
+    const tailOffset = () => timeline.querySelector('[data-message-id="tail"]')!.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
+    const revealedOffset = tailOffset();
+    timeline.append(document.createComment("observer reconciliation")); await frame();
+    const observerDrift = Math.abs(tailOffset() - revealedOffset);
+    publish(); await frame();
+    const revealDrift = Math.abs(timeline.scrollTop - revealTop);
+    const publicationDrift = Math.abs(tailOffset() - revealedOffset);
+    controller.dispose();
+    return { firstDelta, secondDelta, userAnchor, revealedOffset, observerDrift, publicationDrift, revealDrift };
+  });
+  expect(result.firstDelta).toBeLessThan(3);
+  expect(result.secondDelta).toBeLessThan(3);
+  expect(result.userAnchor).not.toBe("162");
+  expect(result.revealedOffset).toBeGreaterThanOrEqual(0);
+  expect(result.revealedOffset).toBeLessThanOrEqual(25);
+  expect(result.observerDrift).toBeLessThan(3);
+  expect(result.publicationDrift).toBeLessThan(3);
+  expect(result.revealDrift).toBeLessThan(3);
+});
+
 type Command = { type: string; request_id: string; payload: { channel_id?: string; before?: number; limit?: number; sequence?: number; root_message_id?: string } };
 const root = (channel: string, sequence: number): ChatMessage => ({ id: `${channel}-${sequence}`, channel_id: channel,
   parent_message_id: null, sender_id: "reader", sender_display_name: "Lesar", body: `Melding ${sequence} ${"kontekst ".repeat(55)}`,

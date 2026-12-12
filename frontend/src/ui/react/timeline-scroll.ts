@@ -91,10 +91,14 @@ export function createTimelineScrollController(options: TimelineScrollController
     };
   };
 
-  const save = () => {
+  const save = (preserve: ReadingPosition | null = null) => {
     if (!model.key) return null;
     if (paused) return positions.get(model.key) ?? null;
-    const position = capture();
+    const captured = capture();
+    // A restore can expose an older partial row. Keep its actual target through
+    // later regrouping instead of selecting that newly visible predecessor.
+    const position = preserve?.anchorId && messageElement(preserve.anchorId) && captured
+      ? { ...preserve, distanceFromBottom: captured.distanceFromBottom } : captured;
     if (position?.anchorId && !opening) {
       positions.set(model.key, position);
       while (positions.size > 100) positions.delete(positions.keys().next().value!);
@@ -144,6 +148,10 @@ export function createTimelineScrollController(options: TimelineScrollController
     // The browser may clamp the requested scroll to a temporary bottom. Keep
     // the original offset until a later resize can actually reach it.
     clampedAnchor = Math.abs(anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - position.anchorOffset) > 1;
+    // Chromium can compensate for a loading row before we run. A matching
+    // offset is still a completed restore, even without a scrollTop write.
+    // Otherwise readingPosition() adopts the newly exposed partial row.
+    if (!clampedAnchor) appliedScrollTop = viewport.scrollTop;
     return clampedAnchor ? "clamped" : "restored";
   };
 
@@ -225,6 +233,7 @@ export function createTimelineScrollController(options: TimelineScrollController
       reportVisible();
       return;
     }
+    let preserved: ReadingPosition | null = null;
     if (pending) {
       const restore = pending;
       pending = null;
@@ -240,6 +249,7 @@ export function createTimelineScrollController(options: TimelineScrollController
         const restored = restoreAnchor(restore.position);
         if (restored === "clamped") { pending = restore; return; }
         if (restored === "missing") setScrollTop(viewport.scrollHeight - viewport.clientHeight - restore.position.distanceFromBottom);
+        else preserved = restore.position;
       }
     } else if (revealMessageId && scrollToMessage(revealMessageId)) {
       revealMessageId = null;
@@ -249,12 +259,16 @@ export function createTimelineScrollController(options: TimelineScrollController
       scrollToBottom();
     } else {
       const position = positions.get(model.key);
-      if (position && restoreAnchor(position) === "clamped") {
-        pending = { keyChanged: false, position, forceBottom: false, revealMessageId: null };
-        return;
+      if (position) {
+        const restored = restoreAnchor(position);
+        if (restored === "clamped") {
+          pending = { keyChanged: false, position, forceBottom: false, revealMessageId: null };
+          return;
+        }
+        if (restored === "restored") preserved = position;
       }
     }
-    save();
+    save(preserved);
     rememberGeometry();
     reportBottom();
     reportVisible();
@@ -445,7 +459,7 @@ export function createTimelineScrollController(options: TimelineScrollController
     }
     // A resize/mutation reconciliation may still be queued after a React commit.
     // Its DOM geometry is not yet the reader's restored position.
-    const previous = (pending || scheduled || applying || (!scrollIntent && geometryChanged())) && model.key
+    const previous = (pending || scheduled || applying || (!scrollIntent && (geometryChanged() || viewport?.scrollTop === appliedScrollTop))) && model.key
       ? pending?.position ?? positions.get(model.key) ?? capture()
       : save();
     const keyChanged = model.key !== next.key || model.restorationId !== next.restorationId;
@@ -519,7 +533,12 @@ export function createTimelineScrollController(options: TimelineScrollController
     options.onPositionChanged?.();
   };
   const unreadAfterSequence = () => model.key ? openingReadSequences.get(model.key) : undefined;
-  const readingPosition = () => { const position = save(); return model.key && position ? { key: model.key, position } : null; };
+  const readingPosition = () => {
+    // The host reads this from onPositionChanged immediately after a restore.
+    const preserved = model.key && !scrollIntent && viewport?.scrollTop === appliedScrollTop ? positions.get(model.key) ?? null : null;
+    const position = save(preserved);
+    return model.key && position ? { key: model.key, position } : null;
+  };
   const setPaused = (value: boolean) => {
     if (value === paused) return;
     if (value) save();

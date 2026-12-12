@@ -63,3 +63,8 @@ Check 320, 390, 430, 820, 900/901 and 1440 CSS pixels, light/dark, coarse pointe
 
 
 On a single-pane Kretsrom screen (600px or narrower), keep existing reactions and thread counts directly actionable. A tap on message text or its byline ellipsis reveals Reager, Svar and Fleire between that message and the next. A tap on a photo opens the original viewer. Holding text or a photo opens the personal reaction picker at the message. Keep links, media controls and status independently accessible. Svar opens the full thread composer.
+
+Consecutive host messages may use continuation when the same sender follows
+within 90 seconds. Keep day/system/unread boundaries and independent actions.
+The compact metadata area retains exact-time access by keyboard and touch, with an
+explicit mobile menu. Never hide interactive controls with the repeated name.
