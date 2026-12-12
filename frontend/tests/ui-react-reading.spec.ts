@@ -201,6 +201,12 @@ test("ordinary restores retain their content anchor across regrouped prepends wh
     const first = document.createElement("div"); first.dataset.messageId = "161"; first.style.height = "125px";
     timeline.prepend(first); await frame(); controller.readingPosition();
     const firstDelta = Math.abs(offset() - original);
+    // Simulate native scroll anchoring while a transient loading row grows.
+    // The offset already matches, so no corrective scroll write is needed.
+    controller.prepare({ key: "channel:a", messageIds: ids() });
+    const loading = document.createElement("div"); loading.style.height = "40px";
+    timeline.prepend(loading); timeline.scrollTop = 70; await frame();
+    if (controller.readingPosition()?.position.anchorId !== "162") throw new Error("Native anchoring lost the reader");
     controller.prepare({ key: "channel:a", messageIds: ["12", "161", "162", "tail"] });
     const older = document.createElement("div"); older.dataset.messageId = "12"; older.style.height = "500px";
     timeline.prepend(older); first.style.height = "116px"; await frame(); publish(); await frame();

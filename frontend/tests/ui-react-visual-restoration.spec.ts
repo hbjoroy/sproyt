@@ -8,7 +8,7 @@ const prose = ["Takk for turen! Skal vi samlast til middag på laurdag?", "Gjern
   "Det høyrest fint ut. Eg tek med brød!", "Vi møtest klokka seks.", "Flott, vi sjåast!"];
 
 for (const width of [320, 390, 1440]) for (const theme of ["light", "dark"]) {
-  test(`editorial rhythm, growing draft and compact tools at ${width}px ${theme}`, async ({ page }) => {
+  test(`editorial rhythm, growing draft and compact tools at ${width}px ${theme}`, async ({ page, isMobile }) => {
     await mkdir(evidence, { recursive: true });
     await page.setViewportSize({ width, height: width === 320 ? 568 : width === 390 ? 844 : 900 });
     await page.addInitScript(mode => localStorage.setItem("sproyt.theme.v1", mode), theme);
@@ -29,7 +29,12 @@ for (const width of [320, 390, 1440]) for (const theme of ["light", "dark"]) {
       await expect(pane.getByRole("heading", { name: `# ${name}`, exact: true })).toBeVisible();
     }
     expect(await app.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(await app.evaluate(element => element.clientWidth));
-    for (const body of prose) { await field.fill(body); await field.press("Enter"); await expect(field).toHaveValue(""); }
+    for (const body of prose) {
+      await field.fill(body);
+      if (isMobile) await pane.getByRole("button", { name: "Send ↑" }).tap();
+      else await field.press("Enter");
+      await expect(field).toHaveValue("");
+    }
     const messages = pane.locator("[data-message-id]").filter({ hasText: prose[0] });
     await expect(messages).toBeVisible();
     await expect(app.locator(".sp-main")).toHaveCSS("background-color", theme === "light" ? "rgb(250, 249, 245)" : "rgb(25, 27, 24)");

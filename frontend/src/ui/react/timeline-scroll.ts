@@ -148,6 +148,10 @@ export function createTimelineScrollController(options: TimelineScrollController
     // The browser may clamp the requested scroll to a temporary bottom. Keep
     // the original offset until a later resize can actually reach it.
     clampedAnchor = Math.abs(anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - position.anchorOffset) > 1;
+    // Chromium can compensate for a loading row before we run. A matching
+    // offset is still a completed restore, even without a scrollTop write.
+    // Otherwise readingPosition() adopts the newly exposed partial row.
+    if (!clampedAnchor) appliedScrollTop = viewport.scrollTop;
     return clampedAnchor ? "clamped" : "restored";
   };
 
