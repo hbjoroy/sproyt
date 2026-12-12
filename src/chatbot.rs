@@ -4148,7 +4148,7 @@ mod tests {
                 .create_channel(CreateChannel {
                     actor: owner.clone(),
                     slug: ChannelSlug::new(format!("mod-rights-{index}-{suffix}")).unwrap(),
-                    name: DisplayName::new("Specific channel rights").unwrap(),
+                    name: DisplayName::new(format!("Specific channel rights {index}")).unwrap(),
                     kind: kind.clone(),
                     circle_id: Some(circle.id.clone()),
                 })

@@ -1,7 +1,7 @@
 import type { HttpClient } from "./api";
 import { isRecord } from "./types";
 
-export type ChannelReference = Readonly<{ id: string; slug: string; name: string; is_member: boolean }>;
+export type ChannelReference = Readonly<{ id: string; slug: string; name: string; is_member: boolean; circle_id?: string | null }>;
 type ReferenceScope = Readonly<{ owner: string; epoch: number; channelId: string }>;
 
 export class ChannelReferenceApi {
@@ -14,7 +14,9 @@ export class ChannelReferenceApi {
         if (!isRecord(channel) || typeof channel.id !== "string" || typeof channel.slug !== "string"
           || typeof channel.name !== "string" || typeof channel.is_member !== "boolean")
           throw new Error("Ugyldig kanallenkje");
-        return { id: channel.id, slug: channel.slug, name: channel.name, is_member: channel.is_member };
+        if (channel.circle_id != null && typeof channel.circle_id !== "string") throw new Error("Ugyldig krets");
+        return { id: channel.id, slug: channel.slug, name: channel.name, is_member: channel.is_member,
+          ...(channel.circle_id === undefined ? {} : { circle_id: channel.circle_id }) };
       });
     }, {
       method: "POST", body: JSON.stringify({ slugs }), signal,
@@ -77,7 +79,15 @@ export class ChannelReferenceDiscovery {
       const current = () => active === this.#active && !active.controller.signal.aborted && admitted();
       try {
         while (current() && active.pending.size) {
-          const batch = [...active.pending].slice(0, 64);
+          // Keep even long Unicode circle/channel pairs below the 8 KiB HTTP limit.
+          const batch: string[] = [];
+          const encoder = new TextEncoder();
+          let bytes = 0;
+          for (const key of active.pending) {
+            bytes += encoder.encode(key).length + 3;
+            if (batch.length === 64 || (batch.length > 0 && bytes > 8100)) break;
+            batch.push(key);
+          }
           const result = await this.api.resolve(active.scope, batch, active.controller.signal, current);
           if (!current()) return;
           const found = new Map(result.map(channel => [channel.slug, channel]));

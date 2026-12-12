@@ -892,7 +892,7 @@ impl ChatEngine {
         &self,
         actor: UserId,
         source: ChannelId,
-        slugs: Vec<ChannelSlug>,
+        slugs: Vec<String>,
     ) -> Result<Vec<crate::domain::ResolvedChannelReference>, ChatError> {
         if slugs.len() > crate::domain::CHANNEL_REFERENCE_BATCH_MAX {
             return Err(RepositoryError::Conflict.into());

@@ -34,7 +34,7 @@ async fn owner<R: ChatRepository>(repository: &R) -> (UserId, Uuid) {
         .create_channel(CreateChannel {
             actor: id.clone(),
             slug: ChannelSlug::new(format!("uploads-{}", Uuid::now_v7().simple())).unwrap(),
-            name: DisplayName::new("Uploads").unwrap(),
+            name: DisplayName::new(format!("Uploads {id}")).unwrap(),
             kind: ChannelKind::Private,
             circle_id: None,
         })

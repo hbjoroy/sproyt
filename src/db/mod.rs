@@ -447,7 +447,7 @@ where
             .create_channel(CreateChannel {
                 actor: actor.clone(),
                 slug: ChannelSlug::new(format!("chat-{}-{suffix}", kind.as_str())).unwrap(),
-                name: DisplayName::new("Unscoped channel").unwrap(),
+                name: DisplayName::new(format!("Unscoped channel {}", kind.as_str())).unwrap(),
                 kind: kind.clone(),
                 circle_id: None,
             })
@@ -1225,10 +1225,10 @@ where
             outsider.clone(),
             public.id.clone(),
             vec![
-                public.slug.clone(),
-                local.slug.clone(),
-                private.slug.clone(),
-                circle_channel.slug.clone(),
+                public.slug.to_string(),
+                local.slug.to_string(),
+                private.slug.to_string(),
+                circle_channel.slug.to_string(),
             ],
         )
         .await
@@ -1249,7 +1249,7 @@ where
             .resolve_channel_references(
                 outsider.clone(),
                 local.id.clone(),
-                vec![public.slug.clone()]
+                vec![public.slug.to_string()]
             )
             .await,
         Err(RepositoryError::PermissionDenied)
@@ -1336,7 +1336,7 @@ where
             .add_channel_member(AddChannelMember {
                 actor: actor.clone(),
                 channel_id: private_channel.id,
-                user_id: outsider,
+                user_id: outsider.clone(),
             })
             .await,
         Err(RepositoryError::PermissionDenied)
@@ -1394,11 +1394,11 @@ where
             member.clone(),
             circle_channel.id.clone(),
             vec![
-                alias.clone(),
-                alias.clone(),
-                prefixed.slug.clone(),
-                public.slug.clone(),
-                later_circle_channel.slug.clone(),
+                alias.to_string(),
+                alias.to_string(),
+                prefixed.slug.to_string(),
+                public.slug.to_string(),
+                later_circle_channel.slug.to_string(),
             ],
         )
         .await
@@ -1409,8 +1409,37 @@ where
             .iter()
             .all(|target| target.id == prefixed.id && !target.is_member)
     );
-    assert!(resolved.iter().any(|target| target.slug == alias));
-    assert!(resolved.iter().any(|target| target.slug == prefixed.slug));
+    assert!(resolved.iter().any(|target| target.slug == alias.as_str()));
+    assert!(
+        resolved
+            .iter()
+            .any(|target| target.slug == prefixed.slug.as_str())
+    );
+    let qualified = format!("{}#turprat", circle.slug);
+    for (reader, expected) in [(actor.clone(), 1), (outsider.clone(), 0)] {
+        let links = repository
+            .resolve_channel_references(reader, public.id.clone(), vec![qualified.clone()])
+            .await
+            .unwrap();
+        assert_eq!(links.len(), expected);
+        if let Some(link) = links.first() {
+            assert_eq!(link.id, prefixed.id);
+            assert_eq!(link.circle_id, Some(circle.id.clone()));
+            assert_eq!(link.slug, qualified);
+        }
+    }
+    assert_eq!(
+        repository
+            .create_channel(CreateChannel {
+                actor: actor.clone(),
+                slug: ChannelSlug::new(format!("collision-{suffix}")).unwrap(),
+                name: DisplayName::new("cIRCLE-Channel").unwrap(),
+                kind: ChannelKind::Local,
+                circle_id: Some(circle.id.clone()),
+            })
+            .await,
+        Err(RepositoryError::Conflict)
+    );
     repository
         .create_channel(CreateChannel {
             actor: actor.clone(),
@@ -1423,7 +1452,11 @@ where
         .unwrap();
     assert!(
         repository
-            .resolve_channel_references(member.clone(), circle_channel.id.clone(), vec![alias])
+            .resolve_channel_references(
+                member.clone(),
+                circle_channel.id.clone(),
+                vec![alias.to_string()]
+            )
             .await
             .unwrap()
             .is_empty()
@@ -3457,7 +3490,7 @@ async fn verify_circle_moderator_contract<R: ChatRepository>(repository: &R, suf
             .create_channel(CreateChannel {
                 actor: member.clone(),
                 slug: ChannelSlug::new(format!("mods-{index}-{suffix}")).unwrap(),
-                name: DisplayName::new("Moderated channel").unwrap(),
+                name: DisplayName::new(format!("Moderated channel {index}")).unwrap(),
                 kind: kind.clone(),
                 circle_id: Some(circle.id.clone()),
             })
