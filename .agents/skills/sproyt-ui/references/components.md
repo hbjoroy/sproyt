@@ -85,3 +85,11 @@ Example: `openReactionPicker(anchor, {selected: message.emoji, onSelect: emoji =
 ## Kretsrom
 
 KretsromShell receives view (list/detail), masthead, directory, optional roomHeader and content. KretsromMessage receives author, time, avatar, body, actions, reactions and optional delivery status. React uses props and children. Vue provides named slots with default slots for content. KretsromComposerRow places the tools control before the text field and send control. The host supplies all three controls. Both frameworks share the kr-* layout in styles.css.
+
+
+Message and KretsromMessage accept optional continuation (default false).
+The host decides adjacency; this display variant suppresses repeated visible
+author/avatar while retaining one independently focusable/touchable time,
+delivery/edit status and actions per message. React headerActions / Vue
+headerActions slot keeps compact menu controls outside repeated author content.
+A continuation never merges messages, IDs or event handlers.

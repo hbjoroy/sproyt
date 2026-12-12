@@ -93,3 +93,29 @@ describe('Kretsrom layout', () => {
     expect(view.getByRole('article').textContent).toBe('LLotte18.32Skål!Reager');
   });
 });
+
+describe('independent continuation controls', () => {
+ for (const Component of [Message, KretsromMessage]) it('keeps React time and actions mounted across regrouping', async () => {
+  const action=vi.fn();const controls=<button onClick={action}>Message menu</button>;
+  const view=render(<Component author="Anne" avatar="A" time="12:00" status="Retry needed" headerActions={controls} actions={<button>Reply</button>}>Body</Component>);
+  const time=view.container.querySelector('time');const menu=view.getByRole('button',{name:'Message menu'});
+  view.rerender(<Component author="Anne" avatar="A" time="12:00" status="Retry needed" continuation headerActions={controls} actions={<button>Reply</button>}>Body</Component>);
+  expect(view.queryByText('Anne')).toBeNull();expect(view.getByRole('article',{name:'Anne'})).toBeTruthy();
+  expect(view.container.querySelector('time')).toBe(time);expect(view.getByRole('button',{name:'Message menu'})).toBe(menu);
+  expect(view.getByText('Retry needed')).toBeTruthy();expect(view.getByRole('button',{name:'Reply'})).toBeTruthy();
+  await fireEvent.click(menu);expect(action).toHaveBeenCalledTimes(1);
+  view.rerender(<Component author="Anne" avatar="A" time="12:00" headerActions={controls}>Body</Component>);
+  expect(view.getByText('Anne')).toBeTruthy();expect(view.container.querySelector('time')).toBe(time);
+ });
+ for (const Component of [Vue.Message, Vue.KretsromMessage]) it('keeps Vue metadata/actions through both continuation transitions', async () => {
+  const action=vi.fn();const view=renderVue(Component,{props:{author:'Anne',time:'12:00',status:'Edited'},slots:{
+   default:()=> 'Body',headerActions:()=>h('button',{onClick:action},'Message menu'),actions:()=>h('button','Reply')
+  }});
+  const time=view.container.querySelector('time');const menu=view.getByRole('button',{name:'Message menu'});
+  await view.rerender({continuation:true});expect(view.queryByText('Anne')).toBeNull();
+  expect(view.getByRole('article',{name:'Anne'})).toBeTruthy();expect(view.container.querySelector('time')).toBe(time);
+  expect(view.getByText('Edited')).toBeTruthy();expect(view.getByRole('button',{name:'Reply'})).toBeTruthy();
+  await fireEvent.click(menu);expect(action).toHaveBeenCalledTimes(1);
+  await view.rerender({continuation:false});expect(view.getByText('Anne')).toBeTruthy();expect(view.container.querySelector('time')).toBe(time);
+ });
+});
