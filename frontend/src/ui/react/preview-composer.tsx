@@ -1,6 +1,7 @@
 import { Button, Dialog, Status } from "@sproyt/ui/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ComposerSnapshot } from "../../application/composer-controller";
+import type { ChannelTyping } from "../../channel-typing";
 import type { ComposerTarget } from "./host-adapter";
 import { openEmojiPicker } from "./emoji-picker";
 import { pastedEmoji, type SavedEmojiApi } from "../../saved-emojis";
@@ -25,6 +26,7 @@ export interface PreviewMention {
 export type PreviewComposerState = ComposerSnapshot;
 
 export interface PreviewComposerHost {
+  readonly channelTyping: ChannelTyping;
   readonly savedEmojis: SavedEmojiApi;
   readonly composer: (target: ComposerTarget) => PreviewComposerState;
   readonly changeDraft: (target: ComposerTarget, value: string) => void;
@@ -43,6 +45,11 @@ export function PreviewComposer({ host, target }: {
   host: PreviewComposerHost; target: ComposerTarget;
 }) {
   const eventReferences = useEventReferences();
+  const [writers, setWriters] = useState(0);
+  useLayoutEffect(() => {
+    setWriters(0);
+    if (!target.parentMessageId) return host.channelTyping.listen(target.channelId, setWriters);
+  }, [host.channelTyping, target.channelId, target.parentMessageId]);
   const composing = useRef(false);
   const container = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -258,6 +265,7 @@ export function PreviewComposer({ host, target }: {
       }
     }}>
     <style>{eventContextCss}</style>
+    {writers > 0 && <div className="sp-typing" role="status">{writers === 1 ? "Nokon skriv …" : "Fleire skriv …"}</div>}
     <DraftComposer placeholder={target.parentMessageId ? "Svar i tråden …" : undefined} hasAttachments={state.media.length > 0} label={target.parentMessageId ? "Svar i tråden" : "Skriv melding"}
       value={state.value} onChange={value => {
         const field = input();
@@ -266,6 +274,7 @@ export function PreviewComposer({ host, target }: {
         setSelected(0);
         setEventSendError("");
         host.changeDraft(target, value);
+        if (!target.parentMessageId && value.trim()) host.channelTyping.pulse(target.channelId);
       }}
       onSend={() => {
         if (composing.current || expansion) return;

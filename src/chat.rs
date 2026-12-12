@@ -61,6 +61,7 @@ fn is_reaction_emoji(value: &str) -> bool {
 pub struct ChatEngine {
     mailbox: Mailbox,
     repository: Arc<dyn ChatRepository>,
+    typing: Arc<std::sync::Mutex<HashMap<UserId, std::time::Instant>>>,
 }
 
 impl fmt::Debug for ChatEngine {
@@ -228,7 +229,46 @@ impl ChatEngine {
         Self {
             mailbox,
             repository,
+            typing: Default::default(),
         }
+    }
+
+    pub(crate) async fn typing_pulse(
+        &self,
+        participant_id: UserId,
+        channel_id: ChannelId,
+    ) -> Result<(), ChatError> {
+        {
+            let mut recent = self.typing.lock().map_err(|_| ChatError::EngineStopped)?;
+            let now = std::time::Instant::now();
+            if recent.len() >= 1024 {
+                recent.retain(|_, last| now.duration_since(*last).as_secs() < 1);
+            }
+            if recent.len() >= 1024
+                || recent
+                    .get(&participant_id)
+                    .is_some_and(|last| now.duration_since(*last).as_secs() < 1)
+            {
+                return Ok(());
+            }
+            recent.insert(participant_id.clone(), now);
+        }
+        if !self
+            .repository
+            .typing_pulse(participant_id.clone(), channel_id.clone())
+            .await?
+        {
+            self.mailbox
+                .send(Command::ExternalPresence {
+                    event: ChatEvent::ParticipantTyping {
+                        channel_id,
+                        participant_id,
+                    },
+                })
+                .await
+                .map_err(|_| ChatError::EngineStopped)?;
+        }
+        Ok(())
     }
 
     pub async fn health_check(&self) -> Result<(), ChatError> {
@@ -1692,10 +1732,13 @@ impl ChatActor {
     fn publish_presence(&mut self, event: ChatEvent) {
         let channel_id = match &event {
             ChatEvent::ParticipantJoined { channel_id, .. }
+            | ChatEvent::ParticipantTyping { channel_id, .. }
             | ChatEvent::ParticipantLeft { channel_id, .. } => channel_id.clone(),
             _ => return,
         };
-        self.channel_mut(channel_id).publish(event);
+        if let Some(channel) = self.channels.get_mut(&channel_id) {
+            channel.publish(event);
+        }
     }
 
     async fn send_message(
@@ -1919,6 +1962,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn typing_is_ephemeral_rate_limited_and_requires_membership() {
+        let (chat, channel, alice, bob) = chat_fixture().await;
+        let mut subscription = chat.subscribe(channel.clone(), bob.clone()).await.unwrap();
+        let _joined = subscription.receiver.recv().await.unwrap();
+        assert!(matches!(
+            chat.typing_pulse(UserId::from_uuid(uuid::Uuid::now_v7()), channel.clone())
+                .await,
+            Err(ChatError::Repository(RepositoryError::PermissionDenied))
+        ));
+        for _ in 0..3 {
+            chat.typing_pulse(alice.clone(), channel.clone())
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            subscription.receiver.recv().await.unwrap(),
+            ChatEvent::ParticipantTyping {
+                channel_id: channel.clone(),
+                participant_id: alice
+            }
+        );
+        // Subscribe passes through the same mailbox after the burst.
+        assert!(
+            chat.subscribe(channel, bob)
+                .await
+                .unwrap()
+                .history
+                .is_empty()
+        );
+        assert!(subscription.receiver.is_empty());
+    }
+
+    #[tokio::test]
     async fn thread_replies_are_persisted_and_broadcast_with_the_root_id() {
         let (chat, channel, alice, bob) = chat_fixture().await;
         let mut subscription = chat.subscribe(channel.clone(), bob).await.unwrap();
@@ -2043,6 +2119,7 @@ mod tests {
                 | ChatEvent::MessageDeleted { .. }
                 | ChatEvent::ChannelCreated { .. }
                 | ChatEvent::ParticipantJoined { .. }
+                | ChatEvent::ParticipantTyping { .. }
                 | ChatEvent::ParticipantLeft { .. }
                 | ChatEvent::MessageReactionChanged { .. }
                 | ChatEvent::ReadMarkerUpdated { .. } => {}

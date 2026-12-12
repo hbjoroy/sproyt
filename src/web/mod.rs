@@ -10,6 +10,7 @@ mod avatar_head;
 pub(crate) mod avatars;
 pub(crate) mod browser;
 pub(crate) mod channel_references;
+pub(crate) mod channel_typing;
 pub(crate) mod chatbot;
 pub(crate) mod enrollment;
 pub(crate) mod http;

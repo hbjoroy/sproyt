@@ -140,6 +140,7 @@
 .sp-conversation-title { min-width: 0; }
 .sp-conversation-title .sp-kicker { margin: 0 0 .15rem; }
 .sp-composer-dock { flex-shrink: 0; min-width: 0; }
+.sp-typing { margin: .15rem .75rem; color: var(--sp-muted); font-size: .8rem; line-height: 1.4; }
 .sp-draft-context { grid-column: 1 / -1; order: 0; min-width: 0; }
 .sp-draft-context:empty { display: none; }
 .sp-draft-composer .sp-composer-footer { gap: .1rem; }

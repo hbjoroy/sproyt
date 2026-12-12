@@ -1,5 +1,6 @@
 {
   "webkit": [
+    "ui-react-typing.spec.ts",
     "ui-react-channel-work-navigation.spec.ts",
     "ui-react-channel-work-completion.spec.ts",
     "ui-react-channel-events.spec.ts",
