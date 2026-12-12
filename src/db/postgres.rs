@@ -1842,6 +1842,27 @@ impl ChatRepository for PostgresChatRepository {
                     return Err(RepositoryError::PermissionDenied);
                 }
             }
+            // Serialize creation within one naming scope across application replicas.
+            sqlx::query("select pg_advisory_xact_lock(hashtextextended($1, 0))")
+                .bind(format!(
+                    "channel-names:{}",
+                    channel
+                        .circle_id
+                        .as_ref()
+                        .map(ToString::to_string)
+                        .unwrap_or_default()
+                ))
+                .execute(&mut *transaction)
+                .await
+                .map_err(sql_error)?;
+            let name = super::channel_references::normalized_name("name");
+            let collision: bool = sqlx::query_scalar(&format!("select exists(select 1 from channels where circle_id is not distinct from $1 and {name}=$2)"))
+                .bind(channel.circle_id.as_ref().map(|id| *id.as_uuid()))
+                .bind(channel.name.as_str().to_lowercase().replace(' ', "-"))
+                .fetch_one(&mut *transaction).await.map_err(sql_error)?;
+            if collision {
+                return Err(RepositoryError::Conflict);
+            }
             sqlx::query("insert into channels (id, slug, name, kind, circle_id, created_by) values ($1, $2, $3, $4, $5, $6)")
                 .bind(*channel.id.as_uuid())
                 .bind(channel.slug.as_str())
@@ -1957,7 +1978,7 @@ impl ChatRepository for PostgresChatRepository {
         &self,
         actor: UserId,
         source: ChannelId,
-        slugs: Vec<ChannelSlug>,
+        slugs: Vec<String>,
     ) -> RepositoryFuture<'_, Vec<crate::domain::ResolvedChannelReference>> {
         Box::pin(async move {
             use super::channel_references::{ChannelReferenceRow, decode, statement};

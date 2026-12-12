@@ -1,5 +1,39 @@
 import { expect, test } from "@playwright/test";
 import { createChannelViaUi } from "./support/channel-setup";
+import { destinationSurface } from "./support/destination-surface";
+
+test("qualified links open a member's Prat across circles and keep escaped text literal", async ({ page }) => {
+  test.setTimeout(60_000);
+  const suffix = Date.now();
+  const name = `Våre turar ${suffix}`;
+  const token = `VÅRE-TURAR-${suffix}#Prat`;
+  await page.goto(`/?participant=link-member-${suffix}&ui=react`);
+  const app = page.locator("#sproyt-react-preview");
+  const composer = app.getByRole("textbox", { name: "Skriv melding", exact: true });
+  await expect(composer).toBeEnabled();
+  const source = page.url();
+  await app.getByRole("button", { name: "Innstillingar", exact: true }).click();
+  const menu = destinationSurface(app, "Innstillingar", true);
+  await menu.getByRole("searchbox", { name: "Søk i innstillingar" }).fill("Ny vennekrets");
+  await menu.getByRole("button", { name: "Ny vennekrets", exact: true }).click();
+  const form = destinationSurface(app, "Ny vennekrets", true);
+  await form.getByLabel("Namn på vennekrets").fill(name);
+  await form.getByRole("button", { name: "Opprett vennekrets" }).click();
+  await expect(form).toHaveCount(0);
+  await page.goto(source);
+  await expect(composer).toBeEnabled();
+  await composer.fill(`Sjå ${token} og ${token.replace("#","\\#")} og ukjend#Prat.`);
+  await app.getByRole("button", { name: /^Send(?:\s|$)/ }).click();
+  const link = app.getByRole("link", { name: token, exact: true });
+  await expect(link).toHaveCount(1);
+  await expect(app.getByRole("link", { name: "ukjend#Prat" })).toHaveCount(0);
+  const target = new URL(await link.getAttribute("href") ?? "", source).searchParams.get("channel");
+  expect(target).toBeTruthy();
+  expect(target).not.toBe(new URL(source).searchParams.get("channel"));
+  await link.click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("channel")).toBe(target);
+  await expect(composer).toBeEnabled();
+});
 
 test("channel references resolve in message text and ask before joining an open channel", async ({ page }) => {
   test.setTimeout(60_000);

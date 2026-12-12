@@ -1614,7 +1614,11 @@ impl ChatRepository for SqliteChatRepository {
                 circle_id: command.circle_id,
                 created_by: command.actor,
             };
-            let mut transaction = self.pool.begin().await.map_err(sql_error)?;
+            let mut transaction = self
+                .pool
+                .begin_with("BEGIN IMMEDIATE")
+                .await
+                .map_err(sql_error)?;
             if let Some(circle_id) = &channel.circle_id {
                 let allowed: Option<String> = sqlx::query_scalar(
                     "select role from circle_memberships where circle_id = ? and user_id = ?",
@@ -1628,6 +1632,18 @@ impl ChatRepository for SqliteChatRepository {
                 if !Policy::can_create_channel_in_circle(role.as_ref()) {
                     return Err(RepositoryError::PermissionDenied);
                 }
+            }
+            let name = super::channel_references::normalized_name("name");
+            let collision: bool = sqlx::query_scalar(&format!(
+                "select exists(select 1 from channels where circle_id is ? and {name}=?)"
+            ))
+            .bind(channel.circle_id.as_ref().map(ToString::to_string))
+            .bind(channel.name.as_str().to_lowercase().replace(' ', "-"))
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(sql_error)?;
+            if collision {
+                return Err(RepositoryError::Conflict);
             }
             sqlx::query(
                 "insert into channels (id, slug, name, kind, circle_id, created_by) values (?, ?, ?, ?, ?, ?)",
@@ -1746,7 +1762,7 @@ impl ChatRepository for SqliteChatRepository {
         &self,
         actor: UserId,
         source: ChannelId,
-        slugs: Vec<ChannelSlug>,
+        slugs: Vec<String>,
     ) -> RepositoryFuture<'_, Vec<crate::domain::ResolvedChannelReference>> {
         Box::pin(async move {
             use super::channel_references::{ChannelReferenceRow, decode, statement};

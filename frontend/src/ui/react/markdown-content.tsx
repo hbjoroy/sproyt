@@ -121,8 +121,8 @@ type MarkdownNode = {
   position?: { start: { offset?: number }; end: { offset?: number } };
 };
 const literalNodes = new Set(["link", "linkReference", "image", "imageReference", "inlineCode", "code", "html"]);
-const channelToken = /(^|[\s([{])#([A-Za-z0-9_-]{1,80})(?![\p{L}\p{N}_-])/gu;
-const rawChannelToken = /(^|[\s([{])(\\*)#([A-Za-z0-9_-]{1,80})(?![\p{L}\p{N}_-])/gu;
+const channelToken = /(^|[\s([{])([\p{L}\p{N}_-]{0,120})#([\p{L}\p{N}_-]{1,120})(?![\p{L}\p{N}_#-])/gu;
+const rawChannelToken = /(^|[\s([{])([\p{L}\p{N}_-]{0,120})(\\*)#([\p{L}\p{N}_-]{1,120})(?![\p{L}\p{N}_#-])/gu;
 
 function channelReferencePlugin(source: string, references: MessageChannelReferences, candidates: Set<string>) {
   function transform(node: MarkdownNode) {
@@ -141,12 +141,12 @@ function channelReferencePlugin(source: string, references: MessageChannelRefere
       const children: MarkdownNode[] = [];
       let end = 0;
       for (const match of text.matchAll(channelToken)) {
-        const sourceIndex = rawTokens.findIndex((token, index) => index >= rawCursor && token[3] === match[2]);
+        const sourceIndex = rawTokens.findIndex((token, index) => index >= rawCursor && token[2] === match[2] && token[4] === match[3]);
         if (sourceIndex !== -1) {
           rawCursor = sourceIndex + 1;
-          if (rawTokens[sourceIndex]![2]!.length % 2 === 1) continue;
+          if (rawTokens[sourceIndex]![3]!.length % 2 === 1) continue;
         }
-        const slug = match[2]!.toLowerCase();
+        const slug = (match[2] ? `${match[2]}#${match[3]}` : match[3]!).toLowerCase();
         if (slug === "arr" && text[match.index + match[0].length] === ":") continue;
         if (candidates.size < 64) candidates.add(slug);
         const channel = references.find(slug);

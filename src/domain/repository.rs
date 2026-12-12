@@ -7,8 +7,8 @@ use std::{fmt, future::Future, pin::Pin, time::Duration as StdDuration};
 
 use super::{
     AcceptCircleInvitation, AcceptEnrollmentInvitation, ActivateEnrollmentInvitation,
-    AddChannelMember, Channel, ChannelId, ChannelSequence, ChannelSlug, ChannelSummary, ChatEvent,
-    ChatMessage, Circle, CircleId, CircleMembership, CircleRole, CreateChannel, CreateCircle,
+    AddChannelMember, Channel, ChannelId, ChannelSequence, ChannelSummary, ChatEvent, ChatMessage,
+    Circle, CircleId, CircleMembership, CircleRole, CreateChannel, CreateCircle,
     CreateCircleInvitation, DeleteCircle, DeleteMessage, DiscoverableChannel, DisplayName,
     EditMessage, EnrollmentInvitation, InboxMention, IssuedEnrollmentInvitation, IssuedInvitation,
     JoinChannel, LeaveChannel, LoadRecentMessages, MarkRead, MediaId, MediaObject, MediaUpload,
@@ -18,10 +18,10 @@ use super::{
 };
 #[cfg(test)]
 use super::{
-    ChannelKind, ChannelRef, CircleInvitation, EnrollmentInvitationState, ExportedChannel,
-    ExportedCircle, InvitationId, MembershipRole, PORTABLE_USER_EXPORT_FORMAT, Policy,
-    PortableUserExport, RepositoryError::NotFound, enrollment_email_hash, enrollment_token_hash,
-    generate_enrollment_token,
+    ChannelKind, ChannelRef, ChannelSlug, CircleInvitation, EnrollmentInvitationState,
+    ExportedChannel, ExportedCircle, InvitationId, MembershipRole, PORTABLE_USER_EXPORT_FORMAT,
+    Policy, PortableUserExport, RepositoryError::NotFound, enrollment_email_hash,
+    enrollment_token_hash, generate_enrollment_token,
 };
 #[cfg(test)]
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -84,7 +84,8 @@ pub const CHANNEL_REFERENCE_BATCH_MAX: usize = 64;
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct ResolvedChannelReference {
     pub id: ChannelId,
-    pub slug: ChannelSlug,
+    pub circle_id: Option<CircleId>,
+    pub slug: String,
     pub name: DisplayName,
     pub is_member: bool,
 }
@@ -370,7 +371,7 @@ pub trait ChatRepository: ProfileRepository {
         &self,
         actor: UserId,
         source: ChannelId,
-        slugs: Vec<ChannelSlug>,
+        slugs: Vec<String>,
     ) -> RepositoryFuture<'_, Vec<ResolvedChannelReference>>;
     fn add_channel_member<'a>(
         &'a self,
@@ -1952,6 +1953,13 @@ impl ChatRepository for InMemoryChatRepository {
                 }
             }
 
+            if state.channels.values().any(|other| {
+                other.circle_id == command.circle_id
+                    && link_name(other.name.as_str()) == link_name(command.name.as_str())
+            }) {
+                return Err(RepositoryError::Conflict);
+            }
+
             let is_general = command.slug.as_str() == "general" && command.circle_id.is_none();
             let general_users = if is_general {
                 state.users.keys().cloned().collect::<Vec<_>>()
@@ -2083,7 +2091,7 @@ impl ChatRepository for InMemoryChatRepository {
         &self,
         actor: UserId,
         source: ChannelId,
-        mut slugs: Vec<ChannelSlug>,
+        mut slugs: Vec<String>,
     ) -> RepositoryFuture<'_, Vec<ResolvedChannelReference>> {
         Box::pin(async move {
             let state = self.lock_state()?;
@@ -2102,25 +2110,50 @@ impl ChatRepository for InMemoryChatRepository {
             {
                 return Err(RepositoryError::PermissionDenied);
             }
-            slugs.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
+            slugs.sort_unstable();
             slugs.dedup();
             let mut resolved = Vec::new();
             for slug in slugs {
-                let alias = source.circle_id.as_ref().and_then(|circle| {
-                    ChannelSlug::new(format!("{}-{slug}", circle.as_uuid().simple())).ok()
-                });
-                let mut targets = std::iter::once(&slug)
-                    .chain(alias.iter())
-                    .filter_map(|slug| state.channels_by_slug.get(slug))
-                    .filter_map(|id| state.channels.get(id))
-                    .filter(|target| {
-                        target.circle_id == source.circle_id && target.kind != ChannelKind::Private
+                let (prefix, key) = slug
+                    .split_once('#')
+                    .map_or((None, slug.as_str()), |(c, k)| (Some(c), k));
+                let scope = if let Some(prefix) = prefix {
+                    let mut candidates = state.circles.values().filter(|c| {
+                        state
+                            .circle_memberships
+                            .contains_key(&(c.id.clone(), actor.clone()))
+                            && (c.slug.as_str() == prefix || link_name(c.name.as_str()) == prefix)
                     });
+                    let Some(circle) = candidates.next() else {
+                        continue;
+                    };
+                    if candidates.next().is_some() {
+                        continue;
+                    }
+                    Some(circle.id.clone())
+                } else {
+                    source.circle_id.clone()
+                };
+                let alias = scope
+                    .as_ref()
+                    .map(|id| format!("{}-{key}", id.as_uuid().simple()));
+                let mut targets = state.channels.values().filter(|target| {
+                    target.circle_id == scope
+                        && (target.kind != ChannelKind::Private
+                            || (scope.is_some()
+                                && state
+                                    .memberships
+                                    .contains_key(&(target.id.clone(), actor.clone()))))
+                        && (target.slug.as_str() == key
+                            || alias.as_deref() == Some(target.slug.as_str())
+                            || link_name(target.name.as_str()) == key)
+                });
                 if let Some(target) = targets.next()
                     && targets.next().is_none()
                 {
                     resolved.push(ResolvedChannelReference {
                         id: target.id.clone(),
+                        circle_id: target.circle_id.clone(),
                         slug,
                         name: target.name.clone(),
                         is_member: state
@@ -3297,6 +3330,11 @@ impl RepositoryState {
 fn persisted_now() -> chrono::DateTime<Utc> {
     chrono::DateTime::from_timestamp_micros(Utc::now().timestamp_micros())
         .expect("current UTC timestamp is representable")
+}
+
+#[cfg(test)]
+fn link_name(name: &str) -> String {
+    name.to_lowercase().replace(' ', "-")
 }
 
 #[cfg(test)]

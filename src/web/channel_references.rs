@@ -8,7 +8,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    domain::{CHANNEL_REFERENCE_BATCH_MAX, ChannelId, ChannelSlug},
+    domain::{CHANNEL_REFERENCE_BATCH_MAX, ChannelId},
     server::AppState,
     web::{
         http::{WsQuery, chat_error_response},
@@ -36,7 +36,21 @@ pub(crate) async fn resolve(
     let slugs = request
         .slugs
         .into_iter()
-        .map(ChannelSlug::new)
+        .map(|value| {
+            let token = value.to_lowercase();
+            let valid = |part: &str| {
+                !part.is_empty()
+                    && part.chars().count() <= 120
+                    && part
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+            };
+            let ok = token.split_once('#').map_or_else(
+                || valid(&token),
+                |(circle, channel)| valid(circle) && valid(channel),
+            );
+            ok.then_some(token).ok_or(())
+        })
         .collect::<Result<_, _>>()
         .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
     let channels = state
@@ -54,7 +68,7 @@ pub(crate) async fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{ChannelKind, DisplayName};
+    use crate::domain::{ChannelKind, ChannelSlug, DisplayName};
 
     #[tokio::test]
     async fn channel_reference_http_checks_account_membership_and_batch() {

@@ -705,9 +705,12 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       scopeKey: JSON.stringify(referenceScope),
       find: slug => channelReferenceDiscovery.find(referenceScope, slug),
       collect: slugs => channelReferenceDiscovery.collect(source.id, slugs, conversationAdmitted),
-      href: channel => viewHref(channel.is_member ? { kind: "conversation", channelId: channel.id }
-        : { kind: "management", page: { kind: "community", destination: source.circle_id
-          ? { kind: "channels", circleId: source.circle_id } : { kind: "global-channels" } } }, window.location.href, true),
+      href: channel => {
+        const circleId = channel.circle_id === undefined ? source.circle_id : channel.circle_id;
+        return viewHref(channel.is_member ? { kind: "conversation", channelId: channel.id }
+          : { kind: "management", page: { kind: "community", destination: circleId
+            ? { kind: "channels", circleId } : { kind: "global-channels" } } }, window.location.href, true);
+      },
       async open(channel) {
         const current = await channelReferenceDiscovery.refresh(source.id, channel, referenceAdmitted);
         if (current?.is_member && referenceAdmitted()) host.navigateView({ kind: "conversation", channelId: current.id });
