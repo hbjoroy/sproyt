@@ -179,6 +179,7 @@ impl Fixture {
             supplements_enabled: true,
             store,
             heart_url: None,
+            factory_heart_url: None,
             vllm_url: None,
             vllm_key: None,
             http: reqwest::Client::new(),

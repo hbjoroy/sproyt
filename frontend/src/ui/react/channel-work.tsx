@@ -12,6 +12,7 @@ import processCss from "./circle-processes.css";
 import { ProcessTaskMessage } from "./process-pilot";
 import { WorkItemTaskMessage } from "./work-item-task";
 import css from "./channel-work.css";
+import { FactoryTasks } from "./software-factory";
 
 type WorkScope = {
   api: ChannelWorkApi;
@@ -146,6 +147,7 @@ function AssignedTaskRow({ item, personal, processPilot, workItems, onOpenChanne
 }
 
 function AssignedTasks({ api, owner, channelId, admitted, processPilot, workItems, onOpenChannel, canOpenOrigin }: ChannelWorkProps) {
+  const [factoryAvailable, setFactoryAvailable] = useState<boolean | null>(null);
   const read = useCallback<PageReader<AssignedProcessTask>>(async (after, signal, live) => {
     const page = await api.tasks(owner, channelId, after, signal, live);
     return { items: page.tasks, cursor: page.next_cursor };
@@ -180,10 +182,11 @@ function AssignedTasks({ api, owner, channelId, admitted, processPilot, workItem
     <div className="sp-channel-work-announcement" role="status">{completedTitle && `${completedTitle} er fullført.`}</div>
     {loading && <Status>Hentar oppgåver …</Status>}
     {failure && <Status tone="error">Kunne ikkje hente oppgåvene. <Button variant="quiet" onClick={() => load(failure.after)}>Prøv igjen</Button></Status>}
-    {!loading && !failure && !visible.length && !cursor && <p>{channelId ? "Du har ingen opne oppgåver i denne kanalen." : "Du har ingen opne oppgåver."}</p>}
+    {!loading && !failure && !visible.length && !cursor && factoryAvailable === false && <p>{channelId ? "Du har ingen opne oppgåver i denne kanalen." : "Du har ingen opne oppgåver."}</p>}
     {visible.length > 0 && <ul className="sp-channel-work-tasks">{visible.map(item => <AssignedTaskRow key={JSON.stringify([assignedTaskKey(item), item.task.message_id])}
       item={item} personal={!channelId} processPilot={processPilot} workItems={workItems} onOpenChannel={onOpenChannel} onCompleted={complete} retain={retain} />)}</ul>}
     {cursor && !failure && <Button disabled={loading} onClick={() => load(cursor)}>Vis fleire oppgåver</Button>}
+    <FactoryTasks api={api.factory} owner={owner} channelId={channelId} admitted={admitted} canOpenOrigin={canOpenOrigin} onAvailability={setFactoryAvailable} />
   </section>;
 }
 

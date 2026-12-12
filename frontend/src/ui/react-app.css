@@ -150,6 +150,7 @@
 .sp-draft-context [role="listbox"] { max-height: min(30dvh, 12rem); overflow: auto; }
 .sp-draft-context [role="option"] { width: 100%; justify-content: flex-start; text-align: left; }
 .sp-draft-context [role="option"][aria-selected="true"] { background: var(--sp-wash); }
+.sp-emoji-suggestions [role="option"] { min-height: 44px; white-space: normal; overflow-wrap: anywhere; flex-wrap: wrap; }
 .sp-draft-attachments { display: flex; flex-wrap: wrap; gap: .4rem; max-height: min(25dvh, 10rem); overflow: auto; padding-block: .25rem; }
 .sp-draft-attachment { display: flex; align-items: center; gap: .35rem; min-width: 0; max-width: 100%; flex: 0 1 15rem; background: var(--sp-wash); }
 .sp-draft-thumbnail { width: 44px; height: 44px; padding: 0; border: 0; background: transparent; cursor: zoom-in; flex-shrink: 0; }

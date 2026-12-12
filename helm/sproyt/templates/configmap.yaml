@@ -54,6 +54,9 @@ data:
   SPROYT_UI_ADVANCED_ENABLED: {{ .Values.config.uiAdvancedEnabled | quote }}
   SPROYT_UI_AGENT_ENABLED: {{ .Values.config.uiAgentEnabled | quote }}
   SPROYT_CHAT_AGENTS_ENABLED: {{ .Values.config.chatAgentsEnabled | quote }}
+  {{- if .Values.config.chatAgentDefaultTimezone }}
+  SPROYT_CHAT_AGENT_DEFAULT_TIMEZONE: {{ .Values.config.chatAgentDefaultTimezone | quote }}
+  {{- end }}
   SPROYT_CHANNEL_CHAT_AGENTS_ENABLED: {{ .Values.config.channelChatAgentsEnabled | quote }}
   SPROYT_WEATHER_URL: {{ .Values.config.weatherUrl | quote }}
   SPROYT_WEATHER_AGENTS_ENABLED: {{ .Values.config.weatherAgentsEnabled | quote }}
@@ -74,6 +77,10 @@ data:
   SPROYT_PROCESS_PILOT_RUNTIME: {{ .Values.config.processPilotRuntime | quote }}
   SPROYT_PROCESS_PILOT_ENABLED: {{ .Values.config.processPilotEnabled | quote }}
   SPROYT_PROCESS_OUTBOX_ENABLED: {{ .Values.config.processOutboxEnabled | quote }}
+  SPROYT_SOFTWARE_FACTORY_ENABLED: {{ .Values.config.softwareFactoryEnabled | default false | quote }}
+  {{- with .Values.config.softwareFactorySetupChannels }}
+  SPROYT_SOFTWARE_FACTORY_SETUP_CHANNELS: {{ join "," . | quote }}
+  {{- end }}
   {{- if .Values.config.processPilotEnabled }}
   SPROYT_PROCESS_PILOT_ASSIGNEE_ID: {{ required "config.processPilotAssigneeId must identify the pilot participant" .Values.config.processPilotAssigneeId | quote }}
   SPROYT_PROCESS_PILOT_HEART_URL: {{ default (printf "http://%s:%v" (include "sproyt.heart.fullname" .) .Values.heart.service.port) .Values.config.processPilotHeartUrl | quote }}
@@ -88,6 +95,9 @@ data:
   SPROYT_AUTHENTIK_ENROLLMENT_FLOW_SLUG: {{ .Values.config.authentikEnrollmentFlowSlug | quote }}
   {{- with .Values.config.authentikEnrollmentFlowId }}
   SPROYT_AUTHENTIK_ENROLLMENT_FLOW_ID: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.factoryHeartUrl }}
+  SPROYT_FACTORY_HEART_URL: {{ . | quote }}
   {{- end }}
   {{- if .Values.config.heartUrl }}
   SPROYT_HEART_URL: {{ .Values.config.heartUrl | quote }}

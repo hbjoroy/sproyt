@@ -202,6 +202,11 @@ fn overview_sql(pg: bool, scope: &ProcessScope) -> String {
     } else {
         "json_extract(payload,'$.status')"
     };
+    let factory_engine = if pg {
+        "pe.payload->>'engine_url'"
+    } else {
+        "json_extract(pe.payload,'$.engine_url')"
+    };
     let process_time = epoch("p.created_at", pg);
     let pilot_time = epoch("a.occurred_at", pg);
     let work_time = if pg {
@@ -231,7 +236,8 @@ with eligible as ({eligible}), visible_work as (
  select 'process:'||cast(p.id as text) as key,'process' as kind,cast(p.id as text) as source_id,
  cast(p.channel_id as text) as channel_id,e.name as channel_name,p.definition_name as title,
  coalesce((select {inspected_status} from process_events pe where pe.process_link_id=p.id and pe.event_type='process.inspected' and pe.occurred_at>=p.updated_at order by pe.occurred_at desc,pe.id desc limit 1),p.status) as status,
- p.definition_name,'v1' as runtime,p.namespace,p.definition_version,cast(p.heart_instance_id as text) as instance_id,cast(null as text) as engine_url,{process_time} as created_at
+ p.definition_name,case when p.namespace='programvarefabrikk' then 'v2' else 'v1' end as runtime,p.namespace,p.definition_version,cast(p.heart_instance_id as text) as instance_id,
+ (select {factory_engine} from process_events pe where pe.process_link_id=p.id and pe.event_key='factory.intent') as engine_url,{process_time} as created_at
  from process_links p join eligible e on e.id=p.channel_id
  union all
  select 'pilot:'||p.id,'pilot',p.id,cast(p.channel_id as text),e.name,'Oppgåveflyt',p.status,p.definition_name,p.runtime_model,'sproyt',p.definition_version,p.instance_id,p.engine_url,

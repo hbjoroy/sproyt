@@ -68,7 +68,8 @@ apk mkpkg --sign-key /tmp/media.rsa --files /tmp/media-apk --output /tmp/vips-pr
     -I "depends:$needed"
 printf '%s\n' '@glibfix https://dl-cdn.alpinelinux.org/alpine/edge/main' >>/worker-root/etc/apk/repositories
 apk --root /worker-root --arch "$arch" --initdb --no-scripts --no-cache add \
-    /tmp/vips-preview.apk 'glib@glibfix=2.90.2-r0' 'libexpat=2.11.0-r0' 'zlib=1.4-r0'
+    /tmp/vips-preview.apk 'glib@glibfix=2.90.2-r0' 'libexpat=2.11.0-r0' 'zlib=1.4-r0' \
+    'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32'
 rm /tmp/media.rsa /worker-root/etc/apk/keys/media.rsa.pub
 cp -L /etc/os-release /worker-root/etc/os-release
 cp -L /etc/alpine-release /worker-root/etc/alpine-release

@@ -1,5 +1,6 @@
 mod account_data;
 mod agent;
+mod ai_availability;
 mod auth;
 mod chat;
 mod chatbot;
@@ -33,6 +34,7 @@ mod protocol;
 mod release_news;
 mod server;
 mod topics;
+mod vllm;
 mod web;
 mod work_items;
 mod ws;

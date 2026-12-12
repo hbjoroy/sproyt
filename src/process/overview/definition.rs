@@ -150,11 +150,9 @@ impl CircleProcess {
     pub(crate) async fn load_definition(&mut self, client: &Client, base: &str) {
         // Use only the configured address. A pilot pinned to another deployment
         // must never resolve by name against the current deployment.
-        if self.kind == "pilot"
-            && self.engine_url.as_deref().is_some_and(|url| {
-                !url.is_empty() && url.trim_end_matches('/') != base.trim_end_matches('/')
-            })
-        {
+        if self.engine_url.as_deref().is_some_and(|url| {
+            !url.is_empty() && url.trim_end_matches('/') != base.trim_end_matches('/')
+        }) {
             return;
         }
         let _ = self.resolve_definition(client, base).await;

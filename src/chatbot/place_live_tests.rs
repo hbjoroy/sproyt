@@ -4,6 +4,7 @@ use super::*;
 #[ignore = "requires an explicitly configured real vLLM endpoint; no Google requests or chat writes"]
 async fn live_qwen_hotel_search_and_real_die_use_executable_tools() {
     let model = VllmChat {
+        default_clock_timezone: None,
         base: std::env::var("SPROYT_TEST_VLLM_URL").expect("explicit test endpoint"),
         key: std::env::var("SPROYT_TEST_VLLM_API_KEY").ok(),
         http: reqwest::Client::builder()

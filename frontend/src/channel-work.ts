@@ -1,4 +1,5 @@
 import type { HttpClient } from "./api";
+import { SoftwareFactoryApi } from "./software-factory";
 import { decodeCircleProcesses, type CircleProcess, type CircleProcessPage } from "./circle-processes";
 import { decodePilotTask, type PilotTask } from "./process-pilot";
 import { githubIssueNumber } from "./feedback-issue";
@@ -73,7 +74,8 @@ export function decodeChannelProcess(value: unknown): ChannelProcess {
 }
 
 export class ChannelWorkApi {
-  constructor(private readonly http: HttpClient) {}
+  readonly factory: SoftwareFactoryApi;
+  constructor(private readonly http: HttpClient) { this.factory = new SoftwareFactoryApi(http); }
 
   tasks(owner: string, channelId: string | undefined, after: string | null, signal: AbortSignal, admitted: () => boolean): Promise<TaskPage> {
     const query = new URLSearchParams({ limit: "25" });

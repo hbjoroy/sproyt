@@ -20,7 +20,8 @@ fi
 
 rendered=$(mktemp)
 heart_rendered=$(mktemp)
-trap 'rm -f "$rendered" "$heart_rendered"' EXIT
+clock_rendered=$(mktemp)
+trap 'rm -f "$rendered" "$heart_rendered" "$clock_rendered"' EXIT
 "$helm_command" template sproyt "$chart" "${common[@]}" \
   --set "image.digest=$digest" \
   --set secret.existingSecret=sproyt-ci \
@@ -30,6 +31,16 @@ trap 'rm -f "$rendered" "$heart_rendered"' EXIT
   --set 'networkPolicy.heartNamespaceSelector.matchLabels.kubernetes\.io/metadata\.name=heart' \
   --set networkPolicy.heartPodSelector.matchLabels.app=heart \
   --set networkPolicy.heartPort=3000 >"$rendered"
+
+# No installation clock environment is emitted unless explicitly configured.
+if grep -q 'SPROYT_CHAT_AGENT_DEFAULT_TIMEZONE' "$rendered"; then
+  echo "unset clock default unexpectedly changed the runtime environment" >&2
+  exit 1
+fi
+"$helm_command" template sproyt "$chart" "${common[@]}" \
+  --set "image.digest=$digest" \
+  --set config.chatAgentDefaultTimezone=Europe/Oslo >"$clock_rendered"
+grep -F -q 'SPROYT_CHAT_AGENT_DEFAULT_TIMEZONE: "Europe/Oslo"' "$clock_rendered"
 
 image="oci.bjoroy.me/sproyt/sproyt@$digest"
 test "$(grep -F -c "image: \"$image\"" "$rendered")" -eq 2
@@ -51,7 +62,7 @@ test "$(grep -F -c "serviceAccountName: default" "$rendered")" -eq 1
 
 rollback_digest=sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 rollback_rendered=$(mktemp)
-trap 'rm -f "$rendered" "$heart_rendered" "$rollback_rendered"' EXIT
+trap 'rm -f "$rendered" "$heart_rendered" "$clock_rendered" "$rollback_rendered"' EXIT
 "$helm_command" template sproyt "$chart" "${common[@]}" \
   --set "image.digest=$rollback_digest" \
   --set "migration.image.digest=$digest" >"$rollback_rendered"

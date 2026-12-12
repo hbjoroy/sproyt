@@ -327,7 +327,9 @@ impl ProcessService {
     ) -> Result<ProcessLink, RepositoryError> {
         // The user-task pilot has its own server-selected definition and
         // channel/assignee policy. Generic HTTP/MCP process start cannot bypass it.
-        if command.definition_name == "sproyt-user-task-pilot" {
+        if command.definition_name == "sproyt-user-task-pilot"
+            || command.namespace == "programvarefabrikk"
+        {
             return Err(RepositoryError::PermissionDenied);
         }
         self.repository.enqueue_start(command).await
@@ -337,6 +339,16 @@ impl ProcessService {
         &self,
         command: EnqueueCorrelation,
     ) -> Result<OutboxId, RepositoryError> {
+        if self
+            .repository
+            .get_process(command.actor.clone(), command.process_link_id)
+            .await?
+            .process
+            .namespace
+            == "programvarefabrikk"
+        {
+            return Err(RepositoryError::PermissionDenied);
+        }
         self.repository.enqueue_correlation(command).await
     }
 
@@ -352,6 +364,16 @@ impl ProcessService {
         &self,
         command: EnqueueInspection,
     ) -> Result<OutboxId, RepositoryError> {
+        if self
+            .repository
+            .get_process(command.actor.clone(), command.process_link_id)
+            .await?
+            .process
+            .namespace
+            == "programvarefabrikk"
+        {
+            return Err(RepositoryError::PermissionDenied);
+        }
         self.repository.enqueue_inspection(command).await
     }
 

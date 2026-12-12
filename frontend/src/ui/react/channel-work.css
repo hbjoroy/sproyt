@@ -119,6 +119,13 @@
 .sp-channel-work-announcement:empty {
   position: absolute;
 }
+.sp-factory-inbox { margin-block-start: 24px; }
+.sp-factory-task form, .sp-factory-task label { display: grid; gap: 8px; }
+.sp-factory-task form { gap: 12px; }
+.sp-factory-task textarea, .sp-factory-task select {
+  inline-size: 100%; padding: 8px; color: var(--sp-text); background: var(--sp-surface);
+  border: 1px solid var(--sp-line); border-radius: 4px; font: inherit;
+}
 .sp-channel-work-announcement:not(:empty) {
   margin-block: 8px;
 }
