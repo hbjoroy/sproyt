@@ -517,6 +517,8 @@ pub trait ChatRepository: ProfileRepository {
     fn subscribe_presence(&self) -> Option<broadcast::Receiver<ChatEvent>> {
         None
     }
+    /// Verify current membership. Return true if distributed presence delivers the pulse.
+    fn typing_pulse(&self, actor: UserId, channel: ChannelId) -> RepositoryFuture<'_, bool>;
     fn register_presence<'a>(
         &'a self,
         _lease: PresenceLease,
@@ -779,6 +781,19 @@ impl AccountExportRepository for InMemoryChatRepository {
 
 #[cfg(test)]
 impl ChatRepository for InMemoryChatRepository {
+    fn typing_pulse(&self, actor: UserId, channel: ChannelId) -> RepositoryFuture<'_, bool> {
+        Box::pin(async move {
+            if !self
+                .lock_state()?
+                .memberships
+                .contains_key(&(channel, actor))
+            {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            Ok(false)
+        })
+    }
+
     fn profile_avatar(&self, _person: UserId) -> RepositoryFuture<'_, Option<Vec<u8>>> {
         Box::pin(async { Ok(None) })
     }

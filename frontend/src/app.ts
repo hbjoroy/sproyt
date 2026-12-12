@@ -44,6 +44,7 @@
       import { ChannelEventsApi } from "./channel-events";
       import { ChannelTopicsApi } from "./channel-topics";
       import { ChannelReferenceApi } from "./channel-references";
+      import { ChannelTyping } from "./channel-typing";
       import { ChannelWorkApi } from "./channel-work";
       import { CircleProcessApi } from "./circle-processes";
       import { ViewHistory, readViewTarget, type ViewTarget, type ViewPosition } from "./view-history";
@@ -834,6 +835,7 @@
       const channelEvents = new ChannelEventsApi(http, () => currentParticipantId, () => accountGeneration);
       const channelTopics = new ChannelTopicsApi(http, () => currentParticipantId, () => accountGeneration);
       const channelReferences = new ChannelReferenceApi(http);
+      const channelTyping = new ChannelTyping(http, () => currentParticipantId, () => activeChannelId);
       async function openPersonalSpace(owner: string): Promise<void> {
         const epoch = directNavigationEpoch;
         const account = accountGeneration;
@@ -4125,6 +4127,8 @@
 
         if (event.type === "chat") {
           const chatEvent = event.payload.event;
+          channelTyping.receive(chatEvent);
+          if (chatEvent.type === "participant_typing") return;
           if (chatEvent.type === "channel_created") {
             // Membership was committed atomically with the private group, so a
             // normal list refresh is enough to reveal it without switching the
@@ -6759,6 +6763,7 @@
               refreshDevelopmentPreview();
             },
             composer: composerController.snapshot,
+            channelTyping,
             upload: (target, files) => {
               const state = composerController.snapshot(target);
               if (state.disabled || state.busy) return;

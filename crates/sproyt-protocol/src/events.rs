@@ -19,6 +19,10 @@ pub enum ChatEvent {
         channel_id: ChannelId,
         participant_id: UserId,
     },
+    ParticipantTyping {
+        channel_id: ChannelId,
+        participant_id: UserId,
+    },
     MessageAccepted {
         message: ChatMessage,
     },

@@ -416,6 +416,10 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
             axum::routing::put(enable_channel_notifications).delete(disable_channel_notifications),
         )
         .route(
+            "/api/v1/channels/{id}/typing",
+            post(crate::web::channel_typing::pulse),
+        )
+        .route(
             "/api/v1/channels/{id}/channel-references",
             post(crate::web::channel_references::resolve).layer(DefaultBodyLimit::max(8192)),
         )

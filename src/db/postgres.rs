@@ -252,6 +252,7 @@ impl PostgresChatRepository {
                     Ok(notification) if notification.channel() == "sproyt_presence" => {
                         match serde_json::from_str::<ChatEvent>(notification.payload()) {
                             Ok(event @ ChatEvent::ParticipantJoined { .. })
+                            | Ok(event @ ChatEvent::ParticipantTyping { .. })
                             | Ok(event @ ChatEvent::ParticipantLeft { .. }) => {
                                 let _ = presence_publisher.send(event);
                             }
@@ -527,6 +528,25 @@ impl AccountExportRepository for PostgresChatRepository {
 }
 
 impl ChatRepository for PostgresChatRepository {
+    fn typing_pulse(&self, actor: UserId, channel: ChannelId) -> RepositoryFuture<'_, bool> {
+        Box::pin(async move {
+            let event = ChatEvent::ParticipantTyping {
+                channel_id: channel.clone(),
+                participant_id: actor.clone(),
+            };
+            // Check access in the same statement as the transient notification.
+            sqlx::query("select pg_notify('sproyt_presence', $3) from channel_memberships where channel_id=$1 and user_id=$2")
+                .bind(*channel.as_uuid())
+                .bind(*actor.as_uuid())
+                .bind(serde_json::to_string(&event).map_err(storage)?)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(sql_error)?
+                .ok_or(RepositoryError::PermissionDenied)?;
+            Ok(true)
+        })
+    }
+
     fn profile_avatar(&self, person: UserId) -> RepositoryFuture<'_, Option<Vec<u8>>> {
         Box::pin(async move {
             sqlx::query_scalar("select jpeg from profile_avatars where owner_id = $1")
@@ -5208,6 +5228,36 @@ mod tests {
             connection_id: Uuid::now_v7(),
             ..lease_one.clone()
         };
+
+        assert_eq!(
+            first
+                .typing_pulse(UserId::from_uuid(Uuid::now_v7()), channel.id.clone())
+                .await,
+            Err(RepositoryError::PermissionDenied)
+        );
+        assert!(
+            first
+                .typing_pulse(user.clone(), channel.id.clone())
+                .await
+                .unwrap()
+        );
+        for events in [&mut first_events, &mut second_events] {
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                loop {
+                    if let ChatEvent::ParticipantTyping {
+                        channel_id,
+                        participant_id,
+                    } = events.recv().await.unwrap()
+                        && channel_id == channel.id
+                    {
+                        assert_eq!(participant_id, user);
+                        break;
+                    }
+                }
+            })
+            .await
+            .expect("replica missed typing pulse");
+        }
 
         first
             .register_presence(lease_one.clone(), std::time::Duration::from_secs(75))

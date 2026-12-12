@@ -269,6 +269,13 @@ impl AccountExportRepository for SqliteChatRepository {
 }
 
 impl ChatRepository for SqliteChatRepository {
+    fn typing_pulse(&self, actor: UserId, channel: ChannelId) -> RepositoryFuture<'_, bool> {
+        Box::pin(async move {
+            ensure_membership(&self.pool, &channel, &actor).await?;
+            Ok(false)
+        })
+    }
+
     fn profile_avatar(&self, person: UserId) -> RepositoryFuture<'_, Option<Vec<u8>>> {
         Box::pin(async move {
             sqlx::query_scalar("select jpeg from profile_avatars where owner_id = $1")
