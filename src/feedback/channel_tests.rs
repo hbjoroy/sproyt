@@ -106,7 +106,7 @@ async fn feedback_contract(f: Fixture) {
         "only the new human root enters the queue"
     );
     execute(store,"update feedback_jobs set status='published',publication_kind='create',issue_id=789,issue_number=9,
-        issue_url='https://github.com/owner/repo/issues/9' where source_message_id=?uuid",&[root]).await;
+        published_title='Finn tråden',published_body='Omtale',issue_url='https://github.com/owner/repo/issues/9' where source_message_id=?uuid",&[root]).await;
     execute(
         store,
         "update channel_chat_agent_settings set enabled=false where channel_id=?uuid",
@@ -221,6 +221,13 @@ async fn feedback_contract(f: Fixture) {
     assert_eq!(reviewer_view.repository_name, "owner/repo");
     assert!(reviewer_view.issue_url.is_none());
     assert_eq!(reviewer_view.clarification_task_id, Some(task.to_string()));
+    let legacy = Uuid::now_v7();
+    execute(
+        store,
+        "insert into feedback_heart(source_message_id,instance_id,stage) values(?uuid,?uuid,'review')",
+        &[root, legacy],
+    )
+    .await;
     for (user, visible) in [(actor.clone(), true), (viewer.clone(), false)] {
         let page = f
             .service
@@ -228,6 +235,22 @@ async fn feedback_contract(f: Fixture) {
             .await
             .unwrap();
         let queue = serde_json::to_value(page).unwrap();
+        let reviews: Vec<_> = queue["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| {
+                row["kind"] == "feedback" && row["task"]["message_id"] == root.to_string()
+            })
+            .collect();
+        assert_eq!(reviews.len(), usize::from(visible));
+        if visible {
+            assert_eq!(reviews[0]["task"]["id"], legacy.to_string());
+            assert_eq!(
+                reviews[0]["task"]["issue_url"],
+                "https://github.com/owner/repo/issues/9"
+            );
+        }
         assert_eq!(
             queue["tasks"]
                 .as_array()
@@ -237,6 +260,32 @@ async fn feedback_contract(f: Fixture) {
             visible
         );
     }
+    f.service
+        .review_feedback(
+            actor.clone(),
+            f.channel,
+            root,
+            FeedbackReview {
+                task_id: None,
+                request_id: Uuid::now_v7(),
+                assessment: "Prioritert".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let page = f
+        .service
+        .task_queue(actor.clone(), Some(f.channel), None, 50, None)
+        .await
+        .unwrap();
+    let queue = serde_json::to_value(page).unwrap();
+    assert!(
+        !queue["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["task"]["id"] == legacy.to_string())
+    );
     let cmd = || {
         serde_json::from_value(json!({"task_id":task,"decision":"dismiss","issue_number":null,"note":"Allereie løyst"})).unwrap()
     };

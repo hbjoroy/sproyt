@@ -39,7 +39,6 @@ struct Job {
     source_body: String,
     attempts: i64,
     intake_version: i32,
-    intake_clarification_needed: bool,
     publication_kind: Option<String>,
     installation_id: i64,
     repository_id: i64,
@@ -168,7 +167,7 @@ impl WorkItems {
             let now = Utc::now().timestamp();
             let claim=format!("update feedback_jobs as j set available_at=?,lease_token=?uuid,attempts=attempts+case when status='pending' then 1 else 0 end
                 where source_message_id=?uuid and available_at<=? and status in ('pending','sending','uncertain','published','done') and ({ready}) and {heart_ready}
-                returning cast(source_message_id as text) as source,status,source_body,attempts,cast(intake_version as integer) as intake_version,intake_clarification_needed,publication_kind,installation_id,repository_id,
+                returning cast(source_message_id as text) as source,status,source_body,attempts,cast(intake_version as integer) as intake_version,publication_kind,installation_id,repository_id,
                     repository_name,bot_login,published_title,published_body,issue_number,issue_id");
             macro_rules! claim_job {
                 ($executor:expr,$pg:expr) => {
@@ -351,7 +350,7 @@ impl WorkItems {
                                 )
                                 .await;
                             match current {
-                                Ok(current) if current.eligible => {
+                                Ok(current) if current.eligible || current.resolved() => {
                                     self.feedback_published(job, lease, &current.issue).await?
                                 }
                                 _ => self.feedback_state(job, lease, "pending").await?,
@@ -491,13 +490,10 @@ impl WorkItems {
         token: &str,
     ) -> Result<Outcome> {
         let github = self.github.as_ref().ok_or(RepositoryError::Conflict)?;
-        let Some(options) = github
+        let options = github
             .feedback_candidates(target, token)
             .await
-            .map_err(storage)?
-        else {
-            return Ok(Outcome::Review);
-        };
+            .map_err(storage)?;
         let decision = agents
             .draft_feedback(&job.source_body, &options)
             .await
@@ -520,13 +516,14 @@ impl WorkItems {
                 title,
                 need,
                 criteria,
+                related_number,
             } if public_text(&title, 160)
                 && !title.contains('\n')
                 && public_text(&need, 2500)
                 && (1..=4).contains(&criteria.len())
                 && criteria.iter().all(|c| public_text(c, 600)) =>
             {
-                let body = format!(
+                let mut body = format!(
                     "{}\n\n### Akseptansekriterium\n\n{}",
                     need.trim(),
                     criteria
@@ -535,11 +532,26 @@ impl WorkItems {
                         .collect::<Vec<_>>()
                         .join("\n")
                 );
+                if let Some(number) =
+                    related_number.filter(|n| options.iter().any(|issue| issue.number == *n))
+                {
+                    body.push_str(&format!("\n\nMogleg samanheng med #{number}."));
+                }
                 Ok(Outcome::Publish(Draft {
                     kind: "create",
                     title: Some(title.trim().to_owned()),
                     body,
                     number: None,
+                }))
+            }
+            Decision::Resolved { number }
+                if options.iter().any(|i| i.number == number && i.resolved) =>
+            {
+                Ok(Outcome::Publish(Draft {
+                    kind: "duplicate",
+                    number: Some(number),
+                    body: String::new(),
+                    title: None,
                 }))
             }
             Decision::Match { number } => {

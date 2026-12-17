@@ -76,6 +76,7 @@ struct FeedbackRun {
     reviewer: String,
     instance: Option<String>,
     review_request: Option<String>,
+    automatic_review: bool,
     closure: Option<String>,
 }
 
@@ -297,6 +298,76 @@ impl WorkItems {
         Ok(())
     }
 
+    // Both workflows store a durable decision before sending a command to Heart.
+    // A manual assessment racing this transition wins or loses on the same row/key.
+    // Leave the owner fields empty and invalidate the closing observation so that
+    // await-github needs an independent GET, even after a restart.
+    pub(super) async fn bypass_closed_feedback_review(
+        &self,
+        source: &str,
+        lease: &str,
+        intake_task: Option<&str>,
+    ) -> Result<bool> {
+        let observe = "update feedback_jobs set github_checked_at=0, available_at=0
+            where source_message_id=?uuid and lease_token is null and status='done'
+            and publication_kind='create' and github_state='closed'
+            and github_state_reason in ('completed','not_planned') and github_checked_at>?";
+        let legacy = "update feedback_heart set stage='review_submitted'
+            where source_message_id=?uuid and lease_token=?uuid and stage='review'
+            and review_request_id is null";
+        let intake =
+            "insert into feedback_intake_results(source_message_id,node_id,task_id,result_json)
+            select source_message_id,stage,task_id,? from feedback_intakes
+            where source_message_id=?uuid and lease_token=?uuid and stage='review' and task_id=?uuid
+            on conflict(task_id) do nothing";
+        macro_rules! commit_bypass {
+            ($pool:expr, $pg:expr) => {{
+                let mut tx = $pool.begin().await.map_err(storage)?;
+                // The normal polling interval is two minutes. Never bypass a human
+                // task using a stale cached result after an outage.
+                let observed = sqlx::query(&sql(observe, $pg))
+                    .bind(source)
+                    .bind(Utc::now().timestamp() - 180)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+                if observed.rows_affected() != 1 {
+                    tx.rollback().await.map_err(storage)?;
+                    return Ok(false);
+                }
+                let saved = match intake_task {
+                    Some(task) => {
+                        sqlx::query(&sql(intake, $pg))
+                            .bind(automatic_review_result().to_string())
+                            .bind(source)
+                            .bind(lease)
+                            .bind(task)
+                            .execute(&mut *tx)
+                            .await
+                    }
+                    None => {
+                        sqlx::query(&sql(legacy, $pg))
+                            .bind(source)
+                            .bind(lease)
+                            .execute(&mut *tx)
+                            .await
+                    }
+                }
+                .map_err(storage)?;
+                if saved.rows_affected() != 1 {
+                    tx.rollback().await.map_err(storage)?;
+                    return Ok(false);
+                }
+                tx.commit().await.map_err(storage)?;
+                Ok(true)
+            }};
+        }
+        match &self.store {
+            Store::Pg(pool) => commit_bypass!(pool, true),
+            Store::Sqlite(pool) => commit_bypass!(pool, false),
+        }
+    }
+
     async fn drive_feedback_review(&self, source: &str, token: &str) -> Result<bool> {
         type Run = (
             String,
@@ -304,10 +375,13 @@ impl WorkItems {
             Option<String>,
             Option<String>,
             Option<String>,
+            bool,
         );
-        let (agent,reviewer,instance,review_request,closure) = query_store!(self,
+        let (agent,reviewer,instance,review_request,closure,automatic_review) = query_store!(self,
             "select cast(j.agent_id as text),cast(j.reviewer_id as text),cast(h.instance_id as text),
-             cast(h.review_request_id as text),h.closure from feedback_heart h join feedback_jobs j
+             cast(h.review_request_id as text),h.closure,
+             h.review_request_id is null and h.stage in ('review_submitted','waiting_for_close')
+             from feedback_heart h join feedback_jobs j
              on j.source_message_id=h.source_message_id where h.source_message_id=?uuid and h.lease_token=?uuid",
             pool,q,sqlx::query_as::<_,Run>(&q).bind(source).bind(token).fetch_one(pool).await)?;
         let run = FeedbackRun {
@@ -315,6 +389,7 @@ impl WorkItems {
             reviewer,
             instance,
             review_request,
+            automatic_review,
             closure,
         };
         let base = self
@@ -419,22 +494,31 @@ impl WorkItems {
                 Err(RepositoryError::Conflict)
             };
         };
-        if review.status == "pending" {
-            if wait.is_some() || status == "completed" {
-                return Err(RepositoryError::Conflict);
-            }
-            if let Some(request) = &run.review_request {
-                self.complete_feedback_task(base, review, request, review_result(request))
-                    .await?;
+        if review.status == "pending" && (wait.is_some() || status == "completed") {
+            return Err(RepositoryError::Conflict);
+        }
+        let (key, result) = if let Some(request) = run.review_request {
+            let result = review_result(&request);
+            (request, result)
+        } else if run.automatic_review {
+            (review.id.to_string(), automatic_review_result())
+        } else if review.status == "pending" {
+            if self
+                .bypass_closed_feedback_review(source, token, None)
+                .await?
+            {
                 return Ok(true);
             }
             return self.feedback_stage(source, token, "review").await;
+        } else {
+            return Err(RepositoryError::Conflict);
+        };
+        if review.status == "pending" {
+            self.complete_feedback_task(base, review, &key, result)
+                .await?;
+            return Ok(true);
         }
-        let request = run
-            .review_request
-            .as_ref()
-            .ok_or(RepositoryError::Conflict)?;
-        if review.result_metadata != Some(review_result(request)) {
+        if review.result_metadata != Some(result) {
             return Err(RepositoryError::Conflict);
         }
         let Some(wait) = wait else {
@@ -501,9 +585,9 @@ impl WorkItems {
         query_store!(self,"update feedback_heart set closure=coalesce(closure,(
             select case j.github_state_reason when 'completed' then 'resolved' when 'not_planned' then 'rejected' end
             from feedback_jobs j where j.source_message_id=feedback_heart.source_message_id and j.github_state='closed'
-            and j.github_checked_at>feedback_heart.reviewed_at))
+            and j.github_checked_at>coalesce(feedback_heart.reviewed_at,0)))
             where source_message_id=?uuid and lease_token=?uuid and stage='waiting_for_close'
-            and review_request_id is not null returning closure",pool,q, sqlx::query_scalar::<_,Option<String>>(&q)
+            returning closure",pool,q, sqlx::query_scalar::<_,Option<String>>(&q)
             .bind(source).bind(token).fetch_one(pool).await)
     }
 
@@ -532,6 +616,10 @@ fn json_uuid(value: &Value) -> Result<Uuid> {
         .and_then(|id| Uuid::parse_str(id).ok())
         .ok_or(RepositoryError::Conflict)
 }
+pub(super) fn automatic_review_result() -> Value {
+    json!({"reviewed":false, "bypassed_by":"github_closure"})
+}
+
 fn review_result(request: &str) -> Value {
     json!({"reviewed":true,"assessment_id":request})
 }
@@ -580,10 +668,14 @@ mod tests {
         let (target, key, actor) = if id == f.review {
             (
                 &mut results.0,
-                body["result_metadata"]["assessment_id"]
-                    .as_str()
-                    .unwrap()
-                    .to_owned(),
+                if body["result_metadata"] == automatic_review_result() {
+                    f.review.to_string()
+                } else {
+                    body["result_metadata"]["assessment_id"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned()
+                },
                 &f.input["reviewer_id"],
             )
         } else {
@@ -608,7 +700,7 @@ mod tests {
         statement.execute(pool).await.unwrap();
     }
 
-    async fn exercise(reason: &str, outcome: &str) {
+    async fn exercise(reason: &str, outcome: &str, automatic: bool) {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
@@ -737,35 +829,59 @@ mod tests {
                 .is_err()
         );
         assert!(f.results.lock().unwrap().1.is_none());
-        if outcome == "rejected" {
-            // Closed before review, then reopened: no stale closing signal.
-            seed(
-                &pool,
-                "update feedback_jobs set github_state='open',github_state_reason='reopened'",
-                &[],
-            )
-            .await;
-        }
-        let accept = service
-            .review_feedback(actor(), channel, ack, cmd("Vurdert for neste leveranse"))
-            .await
-            .unwrap();
-        assert_eq!(accept.stage, "review_submitted");
-        assert!(
-            service
-                .review_feedback(actor(), channel, source, cmd("Endra"))
+        if automatic {
+            sqlx::query("update feedback_jobs set github_checked_at=?,github_state_reason=?")
+                .bind(Utc::now().timestamp())
+                .bind(reason)
+                .execute(&pool)
                 .await
-                .is_err()
-        );
+                .unwrap();
+            service.sync_feedback_reviews(600).await.unwrap();
+            let (request, assessment, observed): (Option<String>, Option<String>, i64) =
+                sqlx::query_as("select h.review_request_id,h.assessment,j.github_checked_at
+                    from feedback_heart h join feedback_jobs j on h.source_message_id=j.source_message_id")
+                    .fetch_one(&pool).await.unwrap();
+            assert_eq!((request, assessment, observed), (None, None, 0));
+            assert!(
+                service
+                    .review_feedback(actor(), channel, source, cmd("Late review"))
+                    .await
+                    .is_err()
+            );
+        } else {
+            if outcome == "rejected" {
+                // Closed before review, then reopened: no stale closing signal.
+                seed(
+                    &pool,
+                    "update feedback_jobs set github_state='open',github_state_reason='reopened'",
+                    &[],
+                )
+                .await;
+            }
+            let accept = service
+                .review_feedback(actor(), channel, ack, cmd("Vurdert for neste leveranse"))
+                .await
+                .unwrap();
+            assert_eq!(accept.stage, "review_submitted");
+            assert!(
+                service
+                    .review_feedback(actor(), channel, source, cmd("Endra"))
+                    .await
+                    .is_err()
+            );
+        }
         service.sync_feedback_reviews(700).await.unwrap(); // Heart commits, 502 returned.
         service.sync_feedback_reviews(900).await.unwrap();
         assert!(
             f.results.lock().unwrap().1.is_none(),
             "A stale pre-review closure must never complete Heart"
         );
+        if automatic {
+            assert_eq!(f.results.lock().unwrap().0, Some(automatic_review_result()));
+        }
         // Simulate the first successful GitHub GET started after acceptance.
         sqlx::query(
-            "update feedback_jobs set github_checked_at=(select reviewed_at+1 from feedback_heart)",
+            "update feedback_jobs set github_checked_at=(select coalesce(reviewed_at,0)+1 from feedback_heart)",
         )
         .execute(&pool)
         .await
@@ -808,19 +924,110 @@ mod tests {
             outcome
         );
         assert_eq!(f.results.lock().unwrap().1, Some(closure_result(outcome)));
-        assert_eq!(
-            service
-                .review_feedback(actor(), channel, source, cmd("Vurdert for neste leveranse"))
-                .await
-                .unwrap()
-                .stage,
-            outcome
-        );
+        if !automatic {
+            assert_eq!(
+                service
+                    .review_feedback(actor(), channel, source, cmd("Vurdert for neste leveranse"))
+                    .await
+                    .unwrap()
+                    .stage,
+                outcome
+            );
+        }
         server.abort();
     }
     #[tokio::test]
     async fn feedback_heart_follows_verified_review_and_actual_closure_after_lost_responses() {
-        exercise("completed", "resolved").await;
-        exercise("not_planned", "rejected").await;
+        exercise("completed", "resolved", false).await;
+        exercise("not_planned", "rejected", false).await;
+    }
+    #[tokio::test]
+    async fn feedback_intake_closure_preserves_the_first_review_receipt() {
+        use crate::work_items::{
+            feedback_channel::tests::seed_feedback_route, github_export::tests::Fixture as Channel,
+        };
+        for manual_first in [false, true] {
+            let f = Channel::sqlite(false).await;
+            seed_feedback_route(&f).await;
+            let Store::Sqlite(pool) = &f.service.store else {
+                unreachable!()
+            };
+            seed(
+                pool,
+                "update channels set circle_id=null,kind='public' where id=?",
+                &[f.channel],
+            )
+            .await;
+            seed(
+                pool,
+                "update feedback_routes set intake_enabled=true where channel_id=?",
+                &[f.channel],
+            )
+            .await;
+            let owner = UserId::from_uuid(f.reviewer);
+            f.service
+                .feedback_activation(&owner, f.channel, f.message, true)
+                .await
+                .unwrap();
+            let checked = Utc::now().timestamp();
+            sqlx::query(
+                "update feedback_jobs set status='done', publication_kind='create', issue_number=9,
+                issue_id=789, issue_url='https://github.com/owner/repo/issues/9',
+                github_state='closed', github_state_reason='completed', github_checked_at=?",
+            )
+            .bind(checked)
+            .execute(pool)
+            .await
+            .unwrap();
+            let task = Uuid::now_v7();
+            let token = Uuid::now_v7();
+            seed(
+                pool,
+                "insert into feedback_intakes(source_message_id,stage,task_id,lease_token)
+                values(?,'review',?,?)",
+                &[f.message, task, token],
+            )
+            .await;
+            let request = Uuid::now_v7();
+            let submit = || {
+                f.service
+                    .submit_intake_review(&owner, f.channel, f.message, task, request, "Reviewed")
+            };
+            if manual_first {
+                submit().await.unwrap();
+            }
+            let bypass = f
+                .service
+                .bypass_closed_feedback_review(
+                    &f.message.to_string(),
+                    &token.to_string(),
+                    Some(&task.to_string()),
+                )
+                .await
+                .unwrap();
+            assert_ne!(bypass, manual_first);
+            assert_eq!(submit().await.is_ok(), manual_first);
+            let (result, note, checked_at): (String, Option<String>, i64) = sqlx::query_as(
+                "select rr.result_json,rr.owner_note,j.github_checked_at from feedback_intake_results rr
+                join feedback_jobs j on j.source_message_id=rr.source_message_id")
+                .fetch_one(pool).await.unwrap();
+            let result: Value = serde_json::from_str(&result).unwrap();
+            if manual_first {
+                assert_eq!(result, review_result(&request.to_string()));
+                assert_eq!(note.as_deref(), Some("Reviewed"));
+                assert_eq!(checked_at, checked);
+            } else {
+                assert_eq!(result, automatic_review_result());
+                assert_eq!(note, None);
+                assert_eq!(checked_at, 0);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn feedback_heart_skips_review_on_confirmed_github_closure_without_faking_an_assessment()
+    {
+        exercise("completed", "resolved", true).await;
+        exercise("not_planned", "rejected", true).await;
     }
 }

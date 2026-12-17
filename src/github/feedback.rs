@@ -9,6 +9,7 @@ pub(crate) struct Candidate {
     pub title: String,
     pub body: String,
     pub eligible: bool,
+    pub resolved: bool,
 }
 
 pub(crate) struct FeedbackStatus {
@@ -18,6 +19,12 @@ pub(crate) struct FeedbackStatus {
     pub reason: Option<String>,
     pub proposed: bool,
     pub eligible: bool,
+}
+
+impl FeedbackStatus {
+    pub fn resolved(&self) -> bool {
+        self.state == "closed" && self.reason.as_deref() == Some("completed")
+    }
 }
 
 fn status(value: &Value, target: &Destination) -> Result<FeedbackStatus, &'static str> {
@@ -109,52 +116,70 @@ impl GitHub {
             title: title.to_owned(),
             body: body.to_owned(),
             eligible: checked.eligible,
+            resolved: checked.resolved(),
         }))
     }
 
-    // None signals that a complete comparison exceeds the model's budget.
+    // Keep the comparison bounded. A large backlog must not turn every new
+    // request into a manual task. Only completed issues can be linked as solved.
     pub(crate) async fn feedback_candidates(
         &self,
         target: &Destination,
         token: &str,
-    ) -> Result<Option<Vec<Candidate>>, &'static str> {
+    ) -> Result<Vec<Candidate>, &'static str> {
         let mut result = Vec::new();
         let mut bytes = 0;
-        for page in 1..=4 {
-            let value = Self::response(
-                self.request(
-                    Method::GET,
-                    &format!("/repos/{}/issues", target.repository),
-                    token,
+        for (state, pages) in [("open", 4), ("closed", 1)] {
+            for page in 1..=pages {
+                let value = Self::response(
+                    self.request(
+                        Method::GET,
+                        &format!("/repos/{}/issues", target.repository),
+                        token,
+                    )
+                    .query(&[
+                        ("state", state),
+                        ("sort", "updated"),
+                        ("direction", "desc"),
+                        ("per_page", "50"),
+                        ("page", &page.to_string()),
+                    ]),
                 )
-                .query(&[
-                    ("state", "open"),
-                    ("per_page", "50"),
-                    ("page", &page.to_string()),
-                ]),
-            )
-            .await?;
-            let rows = value.as_array().ok_or("invalid issue list")?;
-            for row in rows.iter().filter(|row| row["pull_request"].is_null()) {
-                let issue = status(row, target)?;
-                let title = row["title"].as_str().ok_or("missing title")?.to_owned();
-                let body = row["body"].as_str().unwrap_or("").to_owned();
-                bytes += title.len() + body.len();
-                if result.len() >= 40 || bytes > 65000 {
-                    return Ok(None);
+                .await?;
+                let rows = value.as_array().ok_or("invalid issue list")?;
+                for row in rows.iter().filter(|row| row["pull_request"].is_null()) {
+                    let issue = status(row, target)?;
+                    if issue.state != state
+                        || (state == "closed" && !issue.resolved())
+                        || result
+                            .iter()
+                            .any(|other: &Candidate| other.number == issue.issue.number)
+                    {
+                        continue;
+                    }
+                    let title = row["title"].as_str().ok_or("missing title")?;
+                    let body = row["body"].as_str().unwrap_or("");
+                    if bytes + title.len() + body.len() > 65000 {
+                        continue;
+                    }
+                    bytes += title.len() + body.len();
+                    result.push(Candidate {
+                        number: issue.issue.number,
+                        eligible: issue.eligible,
+                        resolved: issue.resolved(),
+                        title: title.to_owned(),
+                        body: body.to_owned(),
+                    });
+                    if result.len() == 40 {
+                        return Ok(result);
+                    }
                 }
-                result.push(Candidate {
-                    number: issue.issue.number,
-                    eligible: issue.eligible,
-                    title,
-                    body,
-                });
-            }
-            if rows.len() < 50 {
-                return Ok(Some(result));
+                if rows.len() < 50 {
+                    break;
+                }
             }
         }
-        Ok(None)
+        Ok(result)
     }
 
     pub(crate) async fn feedback_comments(

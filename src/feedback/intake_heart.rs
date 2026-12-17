@@ -77,6 +77,7 @@ fn validate_result(node: &str, value: &Value) -> Result<()> {
             matches!(outcome, "published" | "clarify")
         }
         "ack" => matches!(outcome, "created" | "linked"),
+        "review" if value == &super::feedback_heart::automatic_review_result() => true,
         "review" => {
             value["reviewed"] == true
                 && value["assessment_id"]
@@ -402,6 +403,13 @@ impl WorkItems {
             .map_err(storage)?;
             return Ok(0);
         }
+        if node == "review"
+            && self
+                .bypass_closed_feedback_review(source, lease, Some(&id))
+                .await?
+        {
+            return Ok(0);
+        }
         if node == "await-github" {
             // Freeze the closure and its Heart command together. An intervening
             // reopening before this insert makes it ineligible; later retries
@@ -413,7 +421,7 @@ impl WorkItems {
                     when 'completed' then '{"outcome":"resolved"}' else '{"outcome":"rejected"}' end
                 from feedback_intakes i join feedback_jobs j on i.source_message_id=j.source_message_id
                 where i.source_message_id=?uuid and i.stage='await-github' and i.task_id=?uuid and i.lease_token=?uuid
-                and j.github_state='closed' and j.github_checked_at>i.reviewed_at
+                and j.github_state='closed' and j.github_checked_at>coalesce(i.reviewed_at,0)
                 and j.github_state_reason in ('completed','not_planned') on conflict do nothing"#,
                 [source, &id, lease]
             )?;

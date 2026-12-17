@@ -84,17 +84,6 @@ impl WorkItems {
             return Ok(60);
         }
         if operation == "qualify" {
-            if job.intake_clarification_needed {
-                return self
-                    .request_intake_clarification(
-                        job,
-                        lease,
-                        &task,
-                        "Meldinga venta på manuell avklaring før overgangen til Heart.",
-                        None,
-                    )
-                    .await;
-            }
             return match agents.qualifies_feedback(&job.source_body).await {
                 Ok(qualified) => {
                     let outcome = if qualified { "qualified" } else { "ignored" };
@@ -146,31 +135,25 @@ impl WorkItems {
         github.verify(&target, &token).await.map_err(storage)?;
         match operation {
             "match" => {
-                let Some(options) = github
+                let options = github
                     .feedback_candidates(&target, &token)
                     .await
-                    .map_err(storage)?
-                else {
-                    return self
-                        .request_intake_clarification(
-                            job,
-                            lease,
-                            &task,
-                            "Det var for mange opne saker til at agenten kunne samanlikne alle.",
-                            Some(&[]),
-                        )
-                        .await;
-                };
+                    .map_err(storage)?;
                 let prepared = async {
                     let decision = agents
                         .draft_feedback(&job.source_body, &options)
                         .await
                         .map_err(storage)?;
-                    self.prepare_feedback_draft(job, agents, &target, &token, decision, &options)
-                        .await
+                    let reason = match decision {
+                        Decision::Conflict => "Meldinga inneheld motstridande krav. Avklar kva som skal prioriterast.",
+                        Decision::NeedsReview => "Vurder om innhaldet kan publiserast eller handlinga krev godkjenning.",
+                        _ => "Agenten kunne ikkje lage eit trygt utkast eller stadfeste den valde saka.",
+                    };
+                    let draft = self.prepare_feedback_draft(job, agents, &target, &token, decision, &options).await?;
+                    Ok::<_, RepositoryError>((draft,reason))
                 }
                 .await;
-                let decision =
+                let (decision, reason) =
                     match prepared {
                         Ok(decision) => decision,
                         Err(_) if job.attempts >= 5 => return self
@@ -185,8 +168,9 @@ impl WorkItems {
                         Err(error) => return Err(error),
                     };
                 let Outcome::Publish(draft) = decision else {
-                    return self.request_intake_clarification(job,lease,&task,
-                        "Agenten fann ikkje eitt sikkert val mellom ny sak og ei eksisterande sak.",Some(&options)).await;
+                    return self
+                        .request_intake_clarification(job, lease, &task, reason, Some(&options))
+                        .await;
                 };
                 let outcome = if draft.kind == "duplicate" {
                     "link"
@@ -377,23 +361,24 @@ impl WorkItems {
                     .feedback_candidates(target, token)
                     .await
                     .map_err(storage)?;
-                if latest
-                    .as_ref()
-                    .map(|value| comparison_digest(value))
-                    .transpose()?
-                    .as_deref()
-                    != decision["comparison_digest"].as_str()
-                    || latest.is_none()
-                {
-                    return self
-                        .request_intake_clarification(
-                            job,
-                            lease,
-                            task,
-                            "Dei opne GitHub-sakene har endra seg sidan samanlikninga.",
-                            latest.as_deref(),
-                        )
-                        .await;
+                if decision["comparison_digest"] != comparison_digest(&latest)? {
+                    // An unrelated edit in the repository is not a reason to
+                    // involve the owner. Recheck that the create route still fits.
+                    let fresh = agents
+                        .draft_feedback(&job.source_body, &latest)
+                        .await
+                        .map_err(storage)?;
+                    if !matches!(fresh, Decision::New { .. }) {
+                        return self
+                            .request_intake_clarification(
+                                job,
+                                lease,
+                                task,
+                                "Ny samanlikning gav eit anna utfall før publisering.",
+                                Some(&latest),
+                            )
+                            .await;
+                    }
                 }
                 Draft {
                     kind: "create",
@@ -451,7 +436,7 @@ impl WorkItems {
                     )
                     .await;
             };
-            if !candidate.eligible {
+            if !(candidate.eligible || operation == "link" && candidate.resolved) {
                 return self.request_intake_clarification(job,lease,task,
                     "Den valde GitHub-saka er lukka, påbegynt eller utan avklart arbeidsstatus.",None).await;
             }
@@ -506,7 +491,7 @@ impl WorkItems {
                 .feedback_status(target, token, number)
                 .await
                 .map_err(storage)?;
-            if !snapshot.eligible {
+            if !snapshot.eligible && !snapshot.resolved() {
                 return self
                     .request_intake_clarification(
                         job,

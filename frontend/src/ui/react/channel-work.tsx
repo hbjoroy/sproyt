@@ -88,7 +88,10 @@ function OpenFeedback({ api, channelId, messageId, taskId, onCompleted }: {
     try {
       const current = await api.feedbackPanel(channelId, messageId, controller.signal);
       if (controller.signal.aborted) return;
-      if (taskId && current && ![current.intake?.clarification_task_id, current.intake?.review_task_id].includes(taskId)) {
+      const activeTask = current?.intake
+        ? current.intake.clarification_task_id ?? current.intake.review_task_id
+        : current?.issue?.can_review && current.issue.stage === "review" ? current.issue.heart_instance_id : null;
+      if (taskId && current && taskId !== activeTask) {
         setError("Denne oppgåva er ikkje lenger aktiv. Oppdater oppgåvelista.");
       } else if (current) setPanel(current);
       else setError("Fann ikkje tilbakemeldingsprosessen.");

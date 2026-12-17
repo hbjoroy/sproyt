@@ -6,16 +6,16 @@ Med Heart-opptak aktivert i **Felles → Tilbakemeldingar Sprøyt** får kvar ny
 
 | Heart-steg | Ansvar og utfall |
 | --- | --- |
-| Kvalifiser | Standardagenten spør Santorini om meldinga er eit konkret produktbehov. Heart går vidare til samanlikning, avklaring eller «Avslutta utan sak». |
-| Finn sak | Agenten samanliknar med opne GitHub-saker. Heart vel å opprette, kommentere, knyte til ei sak som dekkjer behovet, eller be produkteigaren velje. |
-| Avklar tilbakemeldinga | Produkteigaren får ei oppgåve i **Mine oppgåver** med meldinga, grunngjevinga og aktuelle saker. Vel ny sak, ei konkret eksisterande sak eller avslutning utan publisering. Skriv ei kort grunngjeving. |
+| Kvalifiser | Agenten tek med korte bestillingar og sannsynlege produktbehov. Tydeleg merkte produksjonsprøver og prat blir avslutta utan sak. |
+| Finn sak | Agenten sjekkar opne og nyleg løyste saker innanfor ei grense på 40 saker og 65 000 byte med tittel og tekst. Han knyter kjende løysingar til meldinga, legg til nye opplysningar på opne, upåbegynte saker og føreslår ny sak ved tvil. Moglege duplikat får ein kryssreferanse. |
+| Avklar tilbakemeldinga | Motstridande produktkrav, irreversible handlingar og innhald som krev kontroll før publisering går til produkteigaren i **Mine oppgåver**. Agenten skriv vanlege føresetnader inn i brukarhistoria. |
 | Publiser og kvitter | Sprøyt kontrollerer gjeldande kanal- og GitHub-rettar og at saka framleis er aktuell. Ei kvittering knyter reaksjon og trådsvar til meldinga. Når eit tillegg er publisert eller innhaldet alt er dekt, endar meldingsprosessen som «Knytt til eksisterande sak». |
-| Vurder den nye saka | For ei ny sak får produkteigaren ei vurderingsoppgåve i same instans. **Utført** registrerer vurderinga. |
+| Vurder den nye saka | Produkteigaren kan vurdere saka i **Mine oppgåver** og kvittere med **Utført**. Ved stadfesta lukking før vurdering fullfører Sprøyt steget med `reviewed: false` og `bypassed_by: github_closure`. Dette gjeld òg eldre Heart-instansar. |
 | Vent på GitHub | Etter ei fersk stadfesting av lukking gir GitHub-grunnen `completed` utfallet «Løyst» og `not_planned` utfallet «Avvist». Andre grunnar held oppgåva open. |
 
 Eit mål som blir uaktuelt før publisering gir ei ny avklaring. Dersom også det andre valet blir uaktuelt, kan produkteigaren avslutte utan publisering. Ved eit uvisst svar på ei skriving avstemmer arbeidaren den eksisterande publiseringa før neste skriving. Vurderingstekst frå produkteigaren blir lagra i Sprøyt.
 
-**Overgang.** Migrering 0082 let ein slå på nytt opptak per kanal etter at alle arbeidarane er oppgraderte. Køyr operatørskriptet nedanfor først som prøvekøyring og deretter med `apply=on`. Trygge, upubliserte jobbar kan takast inn i den nye flyten. Meldingar som venta på manuell avklaring går til produkteigaren. Allereie publiserte saker og eldre Heart-instansar fullfører på den opphavlege versjonen. Etter opptak på ny versjon krev ei tilbakeføring ein arbeidar som forstår dei aktive instansane.
+**Overgang.** Migrering 0082 let ein slå på nytt opptak per kanal etter at alle arbeidarane er oppgraderte. Køyr operatørskriptet nedanfor først som prøvekøyring og deretter med `apply=on`. Trygge, upubliserte jobbar kan takast inn i den nye flyten. Meldingar som blir tekne inn i Heart for første gong, får ei fersk vurdering. Eksisterande avklaringsoppgåver beheld den aktive Heart-instansen. Allereie publiserte saker og eldre Heart-instansar fullfører på den opphavlege versjonen. Etter opptak på ny versjon krev ei tilbakeføring ein arbeidar som forstår dei aktive instansane.
 
 ## Tidlegare flyt og integrasjonskontraktar
 
@@ -29,13 +29,13 @@ Ein deltakar i **Felles → Tilbakemeldingar Sprøyt** skal kunne melde eit konk
 | Ny brukarhistorie | Opprettar ei sak i `hbjoroy/sproyt` med behovsorientert tittel, brukarhistorie og akseptansekriterium | Reaksjon, trådsvar og saksvisning |
 | Ny opplysning om ei open sak i Backlog eller Todo | Les sak og eksisterande kommentarar. Formulerer kva den nye meldinga konkret tilfører | Reaksjon og lenkje til same sak |
 | Heile innhaldet er allereie dekt | Knyter meldinga til saka utan ein ny GitHub-kommentar | Kvittering om at innhaldet er dekt |
-| Fleire moglege treff, arbeid i gang eller uavklart status | Lagrar meldinga til manuell avklaring | Ingen kvittering om publisering |
+| Fleire moglege treff, arbeid i gang eller uavklart status | Føreslår ei eiga sak med referanse til mogleg overlapp | Kvittering med lenkje til forslaget |
 
 Kjeldemeldinga sitert i bestillinga er eit døme på eit konkret produktbehov. Ved aktivering blir startpunktet sett til siste tildelte meldingssekvens. Det gir eit skilje mellom dømet som alt ligg i kanalen og meldingar som blir publiserte etter aktivering.
 
 ## Fire arbeidspakkar og akseptanse
 
-1. **Vurdering og GitHub.** Gjenbruk standardagenten sin vLLM-klient og den repoavgrensa GitHub App-installasjonen. Første modellkall vurderer om meldinga kvalifiserer. Ved kvalifisering samanliknar eit nytt kall behovet med opne saker. Ved treff les agenten kommentarane før han formulerer eit tillegg. Kandidatnummer, tekstgrenser og publiseringsmål blir kontrollerte på tenarsida. Ei ufullstendig samanlikning går til avklaring.
+1. **Vurdering og GitHub.** Gjenbruk standardagenten sin vLLM-klient og den repoavgrensa GitHub App-installasjonen. Første modellkall vurderer om meldinga kvalifiserer. Ved kvalifisering samanliknar eit nytt kall behovet med opne saker. Ved treff les agenten kommentarane før han formulerer eit tillegg. Kandidatnummer, tekstgrenser og publiseringsmål blir kontrollerte på tenarsida. Ved usikker overlapping føreslår agenten ei ny sak.
 2. **Kanal og varig kvittering.** Slepp berre gjennom nye menneskeskrivne rotmeldingar i den uttrykkeleg bundne Felles-kanalen. Sjekk kjeldetekst, agenttilgang, produktansvar og GitHub-binding på nytt før publisering. Lagra føremålet med skrivinga før nettverkskallet. Ved tapt svar må rett bot, repo, tekst og markør kunne stadfestast før arbeidaren kvitterer. Reaksjon og trådsvar får éi felles transaksjonskvittering.
 3. **Heart og produkteigar.** Ei ny sak startar som GitHub **Backlog**, vist som «Føreslått». Kvar ny sak får éin Heart-instans og ei vurderingsoppgåve tildelt produkteigaren. Eit utfylt vurderingsfelt og «Utført» registrerer vurderinga. Heart går vidare når kvitteringa samsvarar med oppgåva. Eit ferskt GitHub-oppslag etter vurderinga kan sende ventesteget til **Løyst** (`completed`) eller **Avvist** (`not_planned`). Ei anna eller ukjend sluttårsak står til avklaring. Ei gjenopning før stadfesta lukking held prosessen open. Eit tillegg til ei sak som denne agenten har oppretta, viser den same prosessen.
 4. **Brukarflate og drift.** Prøv innsyn via kjeldemelding og kvittering, produkteigarrettar, begge sluttgreiner, tidleg lukking, gjenopning, avbrot mellom skriving og svar og to arbeidarar som prøver å kvittere samtidig. Kontroller status med GitHub-lesing, og prøv SQLite, PostgreSQL og mobilvisning. Eit delt bygg eller testbevis skal publiserast i `oci.bjoroy.me` med identifiserbar revisjon og digest. Phoenix kan køyre bygg ved behov.

@@ -15,7 +15,9 @@ const GREETING: &str = "God morgon!";
 const REQUEST: &str = "Eg må kunne finne vedlegga igjen i tråden.";
 const EXTRA: &str = "Det gjeld også PDF-filer.";
 const REPEAT: &str = "Eg tenkjer framleis på PDF-filene.";
-const UNCLEAR: &str = "Same behov for vedlegg, kanskje ei endring av den aktive saka.";
+const UNCLEAR: &str = "Skjul alltid vedlegga, men dei skal òg alltid vere synlege.";
+const SOLVED: &str = "Eg vil finne att vedlegg i tråden.";
+const OVERLAP: &str = "Eg vil finne vedlegg i fleire kanalar.";
 const NEED: &str = "Som deltakar vil eg finne vedlegga i tråden for å kunne lese dei om att.";
 const DELTA: &str = "Attfinning av vedlegg må også omfatte PDF-formatet.";
 const ISSUE_URL: &str = "https://github.com/owner/repo/issues/4";
@@ -40,10 +42,19 @@ async fn model(State(remote): State<Shared>, Json(request): Json<Value>) -> Json
             assert!(issues.is_empty());
             json!({"action":"new","title":"Finn att vedlegg i tråden","need":NEED,
                 "criteria":["Eit tidlegare vedlegg kan opnast frå tråden."]})
+        } else if message == SOLVED {
+            assert_eq!(issues.len(), 1);
+            assert_eq!(issues[0]["resolved"], true);
+            json!({"action":"resolved","number":4})
+        } else if message == OVERLAP {
+            json!({"action":"new","title":"Finn vedlegg på tvers av kanalar","need":NEED,
+                "criteria":["Søk omfattar fleire kanalar."],"related_number":4})
+        } else if message == UNCLEAR {
+            json!({"action":"conflict"})
         } else {
             assert_eq!(issues.len(), 1);
             assert_eq!(issues[0]["number"], 4);
-            assert_eq!(issues[0]["eligible"], message != UNCLEAR);
+            assert_eq!(issues[0]["eligible"], true);
             json!({"action":"match","number":4})
         }
     } else if let Some(comments) = input["comments"].as_array() {
@@ -468,6 +479,16 @@ async fn drive_intake_to(h: &Harness, source: Uuid, expected: &str) {
 #[tokio::test]
 #[ignore = "requires an isolated Heart v2 at SPROYT_HEART_INTAKE_TEST_URL"]
 async fn real_heart_drives_intake_worker_and_owner_end_to_end() {
+    run_heart_intake(false).await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated Heart v2 at SPROYT_HEART_INTAKE_TEST_URL"]
+async fn real_heart_drives_automatic_closure_and_links_completed_issue() {
+    run_heart_intake(true).await;
+}
+
+async fn run_heart_intake(automatic: bool) {
     let heart = std::env::var("SPROYT_HEART_INTAKE_TEST_URL").unwrap();
     let host = reqwest::Url::parse(&heart).unwrap();
     assert!(
@@ -533,6 +554,39 @@ async fn real_heart_drives_intake_worker_and_owner_end_to_end() {
         1,
         "uncertain publication must reconcile rather than repost"
     );
+    if automatic {
+        {
+            let mut state = remote.lock().unwrap();
+            let issue = state.issue.as_mut().unwrap();
+            issue["state"] = json!("closed");
+            issue["state_reason"] = json!("completed");
+        }
+        drive_intake_to(&h, source, "resolved").await;
+        let auto: (String,Option<String>) = sqlx::query_as("select result_json, owner_note from feedback_intake_results where source_message_id=? and node_id='review'")
+            .bind(source.to_string()).fetch_one(&h.pool).await.unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&auto.0).unwrap(),
+            json!({"reviewed":false,"bypassed_by":"github_closure"})
+        );
+        assert!(auto.1.is_none());
+        let solved = h.source(SOLVED).await;
+        drive_intake_to(&h, solved, "linked").await;
+        h.linked(solved, "duplicate").await;
+        assert_eq!(remote.lock().unwrap().creations, 1);
+        assert!(remote.lock().unwrap().comments.is_empty());
+        let overlap = h.source(OVERLAP).await;
+        drive_intake_to(&h, overlap, "create").await;
+        let draft: String = sqlx::query_scalar(
+            "select published_body from feedback_jobs where source_message_id=?",
+        )
+        .bind(overlap.to_string())
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+        assert!(draft.contains("Mogleg samanheng med #4."));
+        server.abort();
+        return;
+    }
     h.f.service
         .review_feedback(
             reviewer(),

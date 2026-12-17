@@ -43,9 +43,17 @@ with assigned as (
     select 'feedback',cast(i.task_id as text),j.source_message_id,j.channel_id
     from feedback_intakes i join feedback_jobs j on j.source_message_id=i.source_message_id
     join channel_memberships cm on cm.channel_id=j.channel_id and cm.user_id=?uuid
-    where i.stage in ('review','clarify','clarify-publication','final-clarify') and i.task_id is not null
+    where j.intake_version=1 and i.stage in ('review','clarify','clarify-publication','final-clarify')
+      and i.task_id is not null
       and not exists(select 1 from feedback_intake_results rr where rr.task_id=i.task_id)
       and {FEEDBACK_OWNER}
+    union all
+    select 'feedback',cast(h.instance_id as text),j.source_message_id,j.channel_id
+    from feedback_heart h join feedback_jobs j on j.source_message_id=h.source_message_id
+    join channel_memberships cm on cm.channel_id=j.channel_id and cm.user_id=?uuid
+    where j.intake_version=0 and j.publication_kind='create' and j.status in ('published','done')
+      and h.stage='review' and h.instance_id is not null and h.review_request_id is null
+      and {LEGACY_FEEDBACK_OWNER}
     union all
     select 'process_pilot', t.id, t.message_id, r.channel_id
     from process_pilot_tasks t
@@ -235,11 +243,13 @@ impl WorkItems {
         let query = CANDIDATES
             .replace("{ASSIGNMENT_RIGHTS}", ASSIGNMENT_RIGHTS)
             .replace("{FEEDBACK_OWNER}", &super::intake_actions::owner_rights())
+            .replace("{LEGACY_FEEDBACK_OWNER}", super::feedback_heart::OWNER)
             .replace("{ROUTE_JOINS}", ROUTE_JOINS)
             .replace("{ROUTE_PHASE}", ROUTE_PHASE);
         macro_rules! fetch {
             ($pool:expr, $pg:expr) => {
                 sqlx::query_as(&sql(&query, $pg))
+                    .bind(&actor)
                     .bind(&actor)
                     .bind(&actor)
                     .bind(&actor)
@@ -287,7 +297,26 @@ impl WorkItems {
                     .feedback_intake(actor.clone(), channel, key.message)
                     .await?
                 else {
-                    return Ok(None);
+                    // The legacy flow has one review per instance and stores no task UUID.
+                    let Some(issue) = self
+                        .feedback_issue(actor.clone(), channel, key.message)
+                        .await?
+                    else {
+                        return Ok(None);
+                    };
+                    if !issue.can_review
+                        || issue.stage != "review"
+                        || issue.heart_instance_id.as_deref() != Some(candidate.task_id.as_str())
+                    {
+                        return Ok(None);
+                    }
+                    return Ok(Some(QueueTask::Feedback(FeedbackTask {
+                        id: candidate.task_id.clone(),
+                        message_id: candidate.message_id.clone(),
+                        title: "Vurder GitHub-saka",
+                        source_excerpt: issue.published_title.unwrap_or_default(),
+                        issue_url: Some(issue.issue_url),
+                    })));
                 };
                 let title =
                     if view.clarification_task_id.as_deref() == Some(candidate.task_id.as_str()) {

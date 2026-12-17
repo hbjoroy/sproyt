@@ -75,6 +75,50 @@ test("source message opens the published issue and retries the owner's exact ass
   await expect(dialog).toHaveCount(0);
 });
 
+test("the legacy review opens only for its current Heart instance and submits without an intake task ID", async ({ page }) => {
+  if (process.env.SPROYT_E2E_EMBEDDED_CLIENT !== "1") {
+    const bundle = await readFile(new URL("../dist/app.js", import.meta.url));
+    await page.route(/\/assets\/app\/[^/]+\/app.js$/, route => route.fulfill({ contentType: "text/javascript", body: bundle }));
+  }
+  const messageId = crypto.randomUUID();
+  const instance = crypto.randomUUID();
+  const issue = { issue_number: 460, issue_url: "https://github.com/example/app/issues/460", publication_kind: "create",
+    published_title: "Hald oversikt over lageret", published_body: "Vis kva som er att.", stage: "review",
+    can_review: true, github_state: "open", heart_instance_id: instance };
+  const reviews: unknown[] = [];
+  let currentInstance = crypto.randomUUID();
+  await page.route(/\/me\/process-tasks/, route => {
+    const channel = new URL(route.request().url()).searchParams.get("channel_id");
+    return route.fulfill({ json: { tasks: reviews.length ? [] : [{
+      kind: "feedback", circle_id: null, circle_name: null, channel_id: channel, channel_name: "Tilbakemeldingar",
+      task: { id: instance, message_id: messageId, issue_url: issue.issue_url, source_excerpt: issue.published_title, title: "Vurder GitHub-saka" },
+    }], next_cursor: null } });
+  });
+  await page.route(/\/feedback-issue\/intake(?:\?|$)/, route => route.fulfill({ json: null }));
+  await page.route(/\/feedback-issue(?:\?|$)/, route => route.fulfill({ json: { ...issue, heart_instance_id: currentInstance } }));
+  await page.route(/\/feedback-issue\/review(?:\?|$)/, route => {
+    reviews.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ...issue, can_review: false, stage: "review_submitted" } });
+  });
+  await page.goto("/?participant=feedback-legacy&ui=react");
+  const app = page.locator("#sproyt-react-preview");
+  await app.getByRole("tab", { name: "Arbeid", exact: true }).click();
+  const queue = app.getByRole("region", { name: "Mine oppgåver" });
+  const link = queue.getByRole("link", { name: "Opne sak #460 i GitHub" });
+  await expect(link).toHaveAttribute("href", issue.issue_url);
+  await queue.getByText(issue.published_title, { exact: true }).click();
+  const open = queue.getByRole("button", { name: "Opne oppgåva" });
+  await open.click();
+  await expect(queue.getByText(/Denne oppgåva er ikkje lenger aktiv/)).toBeVisible();
+  currentInstance = instance;
+  await open.click();
+  const dialog = app.getByRole("dialog", { name: "GitHub-sak #460" });
+  await dialog.getByLabel("Produkteigarvurdering").fill("Prioritert.");
+  await dialog.getByRole("button", {name: "Utført"}).click();
+  await expect(link).toHaveCount(0);
+  expect(reviews).toEqual([{request_id: expect.any(String), assessment: "Prioritert."}]);
+});
+
 test("the product owner can activate a selected older message once", async ({ page }) => {
   const bundle = await readFile(new URL("../dist/app.js", import.meta.url));
   if (process.env.SPROYT_E2E_EMBEDDED_CLIENT !== "1") {
