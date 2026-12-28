@@ -74,7 +74,7 @@ metadata:
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 90
+  activeDeadlineSeconds: {{ ternary 900 90 (and $isProd (eq $phase "web")) }}
   podReplacementPolicy: Failed
   template:
     metadata:
