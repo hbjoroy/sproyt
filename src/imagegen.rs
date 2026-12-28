@@ -30,8 +30,6 @@ pub(crate) struct GenerationOptions {
 
 const MAX_IMAGE: usize = 8 * 1024 * 1024;
 const RETENTION: i64 = 7 * 24 * 3600;
-const MARIA_IMAGE: &[u8] =
-    include_bytes!("../assets/imagegen-characters/maria/references/00-canonical-maria.jpg");
 
 #[derive(Clone)]
 enum Store {
@@ -762,12 +760,16 @@ impl Gateway {
             if images.len() > 2 {
                 return Err("Maria needs one reference slot".into());
             }
-            images.push(MARIA_IMAGE.to_vec());
+            images.push(identity::MARIA.reference.to_vec());
         }
         for (index, image) in images.iter().enumerate() {
-            let filename = format!("{}-{index}.jpg", job.id);
+            let (extension, mime) = match image::guess_format(image) {
+                Ok(image::ImageFormat::Png) => ("png", "image/png"),
+                _ => ("jpg", "image/jpeg"),
+            };
+            let filename = format!("{}-{index}.{extension}", job.id);
             let boundary = format!("sproyt-{}", job.id);
-            let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"subfolder\"\r\n\r\nsproyt-private\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{filename}\"\r\nContent-Type: image/jpeg\r\n\r\n").into_bytes();
+            let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"subfolder\"\r\n\r\nsproyt-private\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{filename}\"\r\nContent-Type: {mime}\r\n\r\n").into_bytes();
             body.extend_from_slice(image);
             body.extend(format!("\r\n--{boundary}--\r\n").as_bytes());
             let result: Value = self
@@ -1516,6 +1518,7 @@ mod tests {
                 .prompt
                 .contains("Image 1 is Maria's identity reference only")
         );
+        assert!(generation.prompt.contains("same woman"));
         assert!(!generation.prompt.contains("edit target"));
         let edit = literal_expansion("Keep background. Add Maria.", 2);
         assert!(edit.prompt.starts_with("Keep background. Add Maria.\n"));
@@ -1539,10 +1542,11 @@ mod tests {
             &[
                 "target.jpg".into(),
                 "support.jpg".into(),
-                "maria.jpg".into(),
+                "maria.png".into(),
             ],
         );
         assert_eq!(graph["20"]["inputs"]["image"], "target.jpg");
+        assert_eq!(graph["28"]["inputs"]["image"], "maria.png");
         assert!(!graph.to_string().contains("artemis"));
     }
 
@@ -1783,7 +1787,11 @@ mod tests {
                     let uploads = upload_count.clone();
                     async move {
                         let mut count = uploads.lock().await;
-                        let marker = b"Content-Type: image/jpeg\r\n\r\n";
+                        let marker: &[u8] = if *count == 0 {
+                            b"Content-Type: image/jpeg\r\n\r\n"
+                        } else {
+                            b"Content-Type: image/png\r\n\r\n"
+                        };
                         let header_end = body
                             .windows(marker.len())
                             .position(|w| w == marker)
@@ -1800,13 +1808,14 @@ mod tests {
                         let expected: &[u8] = if *count == 0 {
                             b"draft scene"
                         } else {
-                            MARIA_IMAGE
+                            include_bytes!("../assets/imagegen-characters/maria/references/01-expression-and-context-sheet.png")
                         };
-                        assert_eq!(&body[header_end..header_end + expected.len()], expected);
+                        assert!(body[header_end..].starts_with(expected));
                         *count += 1;
                         Json(json!({"name":filename,"subfolder":"sproyt-private","type":"input"}))
                     }
-                }),
+                })
+                .layer(axum::extract::DefaultBodyLimit::max(MAX_IMAGE)),
             )
             .route(
                 "/prompt",
@@ -1862,7 +1871,7 @@ mod tests {
         );
         assert_eq!(
             submitted["prompt"]["24"]["inputs"]["image"],
-            format!("sproyt-private/{}-1.jpg", job.id)
+            format!("sproyt-private/{}-1.png", job.id)
         );
         assert!(
             submitted["prompt"]["4"]["inputs"]["prompt"]

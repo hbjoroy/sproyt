@@ -39,19 +39,21 @@ case-insensitively, including `$maria`. Her character instructions are supplied
 to prompt interpretation and expansion, and appended to the final image prompt.
 They also apply when vLLM is disabled or unavailable.
 
-The canonical identity photo is embedded in the server binary and uploaded to
+The eight-panel identity sheet is embedded in the server binary and uploaded to
 ComfyUI automatically for each Maria job. No manual copying to Santorini or
 connection to a personal Codex skills folder is required. Draft reference images
-come first, followed by Maria's identity photo, then geographic references if
+come first, followed by Maria's identity sheet, then geographic references if
 slots remain. Maria requests support at most two draft images; three are rejected
 with an explanation before admission. Maria's identity takes priority over
 optional ferry/waterfront references. Her outfit, expression, pose and medium
-follow the request; the identity photo's background and pose are not copied.
+follow the request. The prompt describes the panels as the same woman and asks
+the model to avoid reproducing the grid.
 
 The original character package and all ten reference images are preserved under
-`assets/imagegen-characters/maria/`. Runtime uses the canonical JPEG and the
-compact `identity.txt` instructions; the remaining images document expression,
-wardrobe, rear/profile and style variations. A new server build and deployment
+`assets/imagegen-characters/maria/`. Both ordinary requests and the
+`maria-v1` agent use `references/01-expression-and-context-sheet.png` as one
+reference. The original grey-shirt photo remains in the collection and appears
+in the first panel. Expanded and agent prompts include `identity.txt`. A new server build and deployment
 are required to activate this integration on an existing installation.
 
 ## Model profiles
@@ -204,7 +206,7 @@ ComfyUI, evict other users' jobs, or stop vLLM.
 
 Use `/imagegen literal "Keep the background. Add Maria."` to submit the text directly to Qwen without vLLM expansion, research or automatic Paroikia, Artemis or waterfront references. Ordinary `/imagegen "description"` keeps its existing expanded behavior. A quoted prompt beginning with `literal`, such as `/imagegen "literal blue square"`, remains an ordinary expanded request.
 
-The first attached draft image is the edit target. Subsequent draft images are supporting references only. Literal mode appends only deterministic instructions defining these roles and preserving target details except explicitly requested changes. If Maria is mentioned, her canonical image is appended after the draft images and used only for identity, not its background, clothes, lighting or pose. Maria requires one of the three reference slots, leaving at most two draft images. Without draft images, literal mode generates a new scene; Maria's reference alone does not become an edit target.
+The first attached draft image is the edit target. Subsequent draft images are supporting references only. Literal mode appends only deterministic instructions defining these roles and preserving target details except explicitly requested changes. If Maria is mentioned, her identity sheet is appended after the draft images and used only for identity, not its background, clothes, lighting or pose. Maria requires one of the three reference slots, leaving at most two draft images. Without draft images, literal mode generates a new scene; Maria's reference alone does not become an edit target.
 
 The API accepts `mode: "expanded" | "literal"`, defaulting to `expanded` for older clients and queued jobs. Mode is persisted and part of admission retry matching. Private prompt details display the mode and submitted prompt, including deterministic role instructions.
 

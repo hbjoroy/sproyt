@@ -45,7 +45,7 @@ pub(crate) fn literal_expansion(prompt: &str, count: usize) -> Expansion {
         }
     }
     if maria_requested(prompt) {
-        submitted.push_str(&format!("\nImage {} is Maria's identity reference only. Use it for her face and identity, not its scene, clothing, pose or lighting.", count + 1));
+        submitted.push_str(&format!("\nImage {} is Maria's identity reference only. All panels show the same woman. Use her face and hair for identity. Follow the requested scene and wardrobe. Do not copy the grid, outfits, poses, backgrounds or lighting.", count + 1));
     }
     Expansion {
         prompt: submitted,

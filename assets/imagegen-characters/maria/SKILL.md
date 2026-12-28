@@ -10,9 +10,7 @@ description: Reusable visual character definition for Maria, a fictional AI-gene
 Use this skill whenever the user asks for **Maria** in an image. Maria is a fictional, AI-generated recurring character. Preserve her visual identity across scenes while allowing natural changes in expression, pose, clothing, lighting, camera angle and artistic style.
 
 ## Canonical source
-The strongest identity anchor is `references/00-canonical-maria.jpg`. Use it as the primary face/identity reference whenever reference-image conditioning is available.
-
-Use `references/01-expression-and-context-sheet.png` as a secondary identity sheet. The other images demonstrate successful variations, not separate identities.
+Use `references/01-expression-and-context-sheet.png` as Maria's primary identity reference. Its eight panels show one woman across different scenes. Follow the requested wardrobe and composition. Keep the grid out of the result.
 
 ## Visual identity
 Maria is an adult woman with:
@@ -101,5 +99,5 @@ Avoid:
 5. `07-bartender.png` — role/wardrobe variation.
 6. `09-oil-painting-style.png` — stylized rendering only.
 
-## Sprøyt integration recommendation
-Store a stable `character_id = "maria"` that resolves to this skill plus the canonical reference images. For every ImageGen request containing Maria, attach `00-canonical-maria.jpg`; attach one additional context reference when it closely matches the requested angle/expression/style. Keep scene instructions separate from identity instructions so scene changes do not overwrite character identity.
+## Sprøyt integration
+For Maria requests, attach only the identity sheet after any draft images. It occupies one reference slot. The `maria-v1` agent uses the same sheet. Keep the requested scene and outfit separate from the identity instructions.
