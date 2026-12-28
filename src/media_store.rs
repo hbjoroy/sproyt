@@ -11,14 +11,9 @@ use crate::{
     domain::{MediaId, RepositoryError, UserId},
 };
 
-pub(crate) const CHUNK_BYTES: usize = 1024 * 1024;
+pub(crate) use sproyt_media::{CHUNK_BYTES, UploadError};
+use sproyt_media::{Store, sql, with_store, write_transaction};
 const UPLOAD_TTL: i64 = 24 * 60 * 60;
-
-#[derive(Clone)]
-enum Store {
-    Postgres(PgPool),
-    Sqlite(SqlitePool),
-}
 
 #[derive(Clone)]
 pub(crate) struct MediaStore {
@@ -58,96 +53,8 @@ pub(crate) struct UploadStatus {
     pub chunk_bytes: usize,
 }
 
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum UploadError {
-    #[error("upload not found or expired")]
-    NotFound,
-    #[error("upload conflicts with stored state")]
-    Conflict,
-    #[error("media storage budget is full")]
-    Quota,
-    #[error("invalid upload")]
-    Invalid,
-    #[error("unsupported media type")]
-    Unsupported,
-    #[error("media storage unavailable")]
-    Storage(#[source] sqlx::Error),
-}
-
-impl UploadError {
-    fn from_storage(error: sqlx::Error) -> Self {
-        match &error {
-            sqlx::Error::Database(db) if db.message() == "SPROYT_MEDIA_QUOTA" => Self::Quota,
-            sqlx::Error::Database(db) if db.message() == "SPROYT_MEDIA_IMMUTABLE" => Self::Conflict,
-            _ => Self::Storage(error),
-        }
-    }
-}
-
-fn sql(query: &str, pg: bool) -> String {
-    let mut output = String::new();
-    let mut rest = query;
-    let mut index = 0;
-    while let Some(at) = rest.find('?') {
-        output.push_str(&rest[..at]);
-        index += 1;
-        rest = &rest[at + 1..];
-        let marker = if rest.starts_with("uuid") {
-            rest = &rest[4..];
-            Some("uuid")
-        } else if rest.starts_with("json") {
-            rest = &rest[4..];
-            Some("jsonb")
-        } else {
-            None
-        };
-        if pg {
-            let parameter = format!("${index}");
-            if let Some(kind) = marker {
-                output.push_str(&format!("cast({parameter} as {kind})"));
-            } else {
-                output.push_str(&parameter);
-            }
-        } else {
-            output.push('?');
-        }
-    }
-    output.push_str(rest);
-    output
-}
-
-// Both adapters execute the same state transitions; SQL parameter types are
-// explicit casts, and SQLite obtains a write lock before read/modify/write.
-macro_rules! with_store {
-    ($self:expr, |$pool:ident, $pg:ident| $body:block) => {
-        match &$self.store {
-            Store::Postgres($pool) => {
-                let $pg = true;
-                $body
-            }
-            Store::Sqlite($pool) => {
-                let $pg = false;
-                $body
-            }
-        }
-    };
-}
-
 mod attachments;
 pub(crate) mod monitoring;
-macro_rules! write_transaction {
-    ($pool:expr, $pg:expr) => {{
-        let mut tx = $pool.begin().await.map_err(UploadError::from_storage)?;
-        if !$pg {
-            sqlx::query("update media_upload_budget set revision=revision where id=1")
-                .execute(&mut *tx)
-                .await
-                .map_err(UploadError::from_storage)?;
-        }
-        tx
-    }};
-}
-
 const UPLOAD_QUERY: &str = "select cast(u.id as text) as id,cast(u.channel_id as text) as channel_id,u.original_filename,u.declared_type,u.expected_bytes,u.received_bytes,cast(u.next_chunk as bigint) as next_chunk,u.state,u.expires_at,cast(u.media_id as text) as media_id from media_uploads u join channel_memberships cm on cm.channel_id=u.channel_id and cm.user_id=u.owner_id where u.id=?uuid and u.owner_id=?uuid";
 
 macro_rules! read_upload {
@@ -599,8 +506,7 @@ impl MediaStore {
         for index in 0..status.next_chunk {
             let bytes = self.read_sealed_chunk(actor, id, index).await?;
             if index == 0 {
-                detected_type =
-                    crate::web::media::detected_media_type(&bytes, &status.declared_type);
+                detected_type = sproyt_media::detected_media_type(&bytes, &status.declared_type);
                 // A declared document must never be promoted to an inline
                 // image/video merely because its text resembles a magic header.
                 detected_type = match status.declared_type.as_str() {
@@ -710,5 +616,3 @@ impl MediaStore {
 
 #[cfg(test)]
 mod tests;
-
-pub(crate) mod preview;

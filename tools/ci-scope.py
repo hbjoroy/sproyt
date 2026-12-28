@@ -7,6 +7,10 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import delivery
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,7 +60,7 @@ PROFILE_ADDITIONS = {'src/imagegen/profiles.rs', 'crates/sproyt-image-profiles/s
 BACKEND_FILES = {
     'src/account_data.rs', 'src/agent.rs', 'src/auth.rs', 'src/chat.rs', 'src/chatbot.rs', 'src/config.rs', 'src/enrollment.rs',
     'src/github.rs', 'src/imagegen.rs', 'src/imagegen_prompt.rs', 'src/integration.rs', 'src/main.rs',
-    'src/media_store.rs', 'src/media_worker.rs', 'src/native_sessions.rs', 'src/notification.rs',
+    'src/media_store.rs', 'src/native_sessions.rs', 'src/notification.rs',
     'src/operations.rs', 'src/process.rs', 'src/process_pilot.rs', 'src/protocol.rs', 'src/release_news.rs', 'src/server.rs',
     'src/work_items.rs', 'src/ws.rs',
 }
@@ -77,7 +81,7 @@ AUTH_SOURCES = BOOTSTRAP | {
 }
 AUTH_PREFIXES = ('src/auth/', 'src/native_sessions/', 'src/web/native/')
 CODEC_SOURCES = BOOTSTRAP | {
-    'src/chatbot/agent_images.rs', 'src/chatbot/vision.rs', 'src/media_store.rs', 'src/media_worker.rs',
+    'src/chatbot/agent_images.rs', 'src/chatbot/vision.rs', 'src/media_store.rs',
     'src/web/media.rs', 'src/web/media_uploads.rs', 'src/web/native/media_uploads.rs',
 }
 OPERATIONS_SOURCES = BOOTSTRAP | {
@@ -229,6 +233,70 @@ def application_scope(paths, force_full=False):
     return result('full', 'shared or unclassified frontend logic', **checks)
 
 
+# Versioned image inputs. Unclassified files and changes to the selector
+# invalidate both images. Values and the chart are promoted separately.
+INPUTS_VERSION = 1
+TARGETS = {
+    'app': {'repository': 'sproyt', 'file': 'Dockerfile', 'target': 'runtime'},
+    'worker': {'repository': 'media-worker', 'file': 'media-worker/Dockerfile', 'target': 'media-worker'},
+}
+BOTH = frozenset(TARGETS)
+CONSUMER = 'crates/sproyt-media/src/preview.rs'
+WORKER_INPUTS = {CONSUMER, 'tools/build-media-runtime.sh', 'media-worker/Dockerfile',
+                 'media-worker/Cargo.toml', 'media-worker/Cargo.lock'}
+APP_INPUTS = {'Cargo.toml', 'Cargo.lock', 'build.rs', 'Dockerfile', '.node-version'}
+SELECTOR = POLICY | {'tools/delivery.py', 'tools/test-delivery.py', 'tools/deployed-images.py', 'tools/verify_components.py', 'tools/test-verify-components.py'}
+SHARED_INPUTS = ('.cargo/', 'vendor/', 'crates/sproyt-media/')
+APP_PREFIXES = ('frontend/', 'packages/sproyt-ui/', 'assets/', 'helm/sproyt/definitions/',
+                'crates/sproyt-image-profiles/') + BACKEND_DIRECTORIES
+
+
+def owners(path):
+    if path in WORKER_INPUTS or path.startswith('media-worker/src/'):
+        return {'worker'}
+    if path in SELECTOR | AUTH_SOURCES or path.startswith(AUTH_PREFIXES + SHARED_INPUTS):
+        return BOTH
+    if path in APP_INPUTS | BACKEND_FILES | PROFILE_ADDITIONS or path.startswith(APP_PREFIXES):
+        return {'app'}
+    if (path.startswith(('docs/', 'helm/sproyt/', 'media-worker/tests/', '.agents/skills/sproyt-ui/'))
+            or path in CODEC_TOOLS | OPERATIONS_TOOLS | HEART_DELIVERY | OPERATOR_SQL | RECOVERY_TOOLS
+            or ('/' not in path and path.endswith('.md'))):
+        return set()
+    return BOTH
+
+
+def delivery_scope(paths, force=False):
+    paths = set(paths)
+    shared = any(owners(path) == BOTH for path in paths)
+    full = force or shared
+    targets = BOTH if full else set().union(*(owners(path) for path in paths))
+    worker_paths = {p for p in paths if owners(p) == {'worker'} or p.startswith('media-worker/tests/')}
+    # Only the consumer feature contains the claim and publish implementation.
+    # Its DB cross-check runs against the actual producer without shipping it.
+    contracts = {'src/media_store.rs'} if CONSUMER in paths else set()
+    checks = scope((paths - worker_paths) | contracts, full)
+    if worker_paths:
+        checks['codec'] = 'true'
+        checks['reason'] = ('isolated media worker and codec' if paths == worker_paths and not full and not contracts
+                            else checks['reason'] + ' plus media worker')
+    # The producer is also a client of the preview queue. Run consumer
+    # contracts on either side of that boundary without rebuilding its image.
+    checks['worker'] = str(checks['codec'] == 'true' or any(p.startswith('migrations/') for p in paths)).lower()
+    checks['delivery_matrix'] = {'include': [dict(component=k, **v) for k, v in TARGETS.items() if k in targets]}
+    checks['deliver'] = str(bool(targets)).lower()
+    return checks
+
+
+def release_scope(baseline, force):
+    # A change already delivered in one component is not a change in another.
+    paths, broad = set(), force
+    for component in TARGETS:
+        changed, unsafe = change_range('workflow_dispatch', {}, '', baseline['parts'][component]['revision'], False)
+        broad |= unsafe
+        paths.update(p for p in changed if component in owners(p) or not owners(p))
+    return sorted(paths), broad
+
+
 def event_base(event_name, event, manual_base):
     if event_name == 'pull_request':
         return event.get('pull_request', {}).get('base', {}).get('sha', '')
@@ -238,8 +306,7 @@ def event_base(event_name, event, manual_base):
 
 
 def structural_risk(entries):
-    additions = {path for status, path in entries if status == 'A'}
-    if additions & PROFILE_ADDITIONS and any(status in {'D', 'T'} for status, _ in entries):
+    if any(status in {'D', 'T'} for status, _ in entries):
         return True
     for status, path in entries:
         if status == 'M' or not path.startswith(BACKEND_PREFIXES) or path.endswith('.md'):
@@ -313,20 +380,39 @@ def main():
     event_path = os.environ.get('GITHUB_EVENT_PATH')
     event = json.loads(Path(event_path).read_text(encoding='utf-8')) if event_path else {}
     event_name = os.environ.get('GITHUB_EVENT_NAME', '')
-    paths, full = change_range(event_name, event,
-                              os.environ.get('GITHUB_REF', ''), os.environ.get('CI_BASE_REVISION', ''),
-                              os.environ.get('CI_FORCE_FULL', '').lower() == 'true')
-    selected = scope(paths, full)
+    force = os.environ.get('CI_FORCE_FULL', '').lower() == 'true'
+    publishing = event_name == 'workflow_dispatch' and os.environ.get('CI_PUBLISH') == 'true'
+    baseline = None
+    if publishing and os.environ.get('CI_DELIVERY_BASELINE'):
+        baseline = delivery.validate(json.loads(os.environ['CI_DELIVERY_BASELINE']))
+        paths, full = release_scope(baseline, force)
+    else:
+        paths, full = change_range(event_name, event, os.environ.get('GITHUB_REF', ''),
+                                   '' if publishing else os.environ.get('CI_BASE_REVISION', ''), force)
+    selected = delivery_scope(paths, full)
+    if baseline and not all(subprocess.run(['git', 'merge-base', '--is-ancestor',
+            baseline['parts'][name]['revision'], 'HEAD'], stderr=subprocess.DEVNULL).returncode == 0
+            for name in TARGETS):
+        # History unavailable or rewritten. Build both for diagnosis, but these
+        # results cannot be promoted against a stale or unrelated baseline.
+        baseline = None
+    if os.environ.get('CI_SELECTION_FILE'):
+        plan = {'version': INPUTS_VERSION, 'baseline': baseline,
+                'revision': os.environ['GITHUB_SHA'],
+                'selected': [row['component'] for row in selected['delivery_matrix']['include']]}
+        Path(os.environ['CI_SELECTION_FILE']).write_text(json.dumps(plan), encoding='utf-8')
     recovery = recovery_reason(paths, event_name,
                                os.environ.get('CI_FORCE_RECOVERY', '').lower() == 'true',
+                               baseline['parts']['app']['revision'] if baseline else
                                event_base(event_name, event, os.environ.get('CI_BASE_REVISION', '')))
     selected['recovery'] = str(bool(recovery)).lower()
     selected['recovery_reason'] = recovery or 'no recovery trigger; review risk outside automatic path selection'
     print(json.dumps({**selected, 'changed_files': len(paths)}))
     if args.github_output:
         with open(args.github_output, 'a', encoding='utf-8') as output:
-            for key in ('browser', 'frontend', *CHECK_FLAGS):
+            for key in ('browser', 'frontend', 'worker', 'deliver', *CHECK_FLAGS):
                 output.write(f'{key}={selected[key]}\n')
+            output.write('delivery_matrix=' + json.dumps(selected['delivery_matrix'], separators=(',', ':')) + '\n')
             output.write('browser_matrix=' + json.dumps(selected['browser_matrix'], separators=(',', ':')) + '\n')
     if args.summary:
         with open(args.summary, 'a', encoding='utf-8') as summary:
@@ -336,9 +422,16 @@ def main():
                           f"auth: **{selected['auth']}**; operations: **{selected['operations']}**. "
                           f"{selected['reason']}. Browser jobs: **{len(selected['browser_matrix']['include'])}**.\n\n"
                           f"Recovery decision: {selected['recovery_reason']}.\n")
+            built = {row['component'] for row in selected['delivery_matrix']['include']}
+            for component in TARGETS:
+                action = 'build' if component in built else 'no changed inputs'
+                if baseline:
+                    pin = baseline['parts'][component]
+                    action += f" (base {pin['revision']}, {pin['digest']})"
+                summary.write(f"- {component}: {action} (map v{INPUTS_VERSION})\n")
             summary.write("\n<details><summary>Changed inputs and selection rules</summary>\n\n")
             for path in sorted(paths)[:100]:
-                rule = 'reviewed profile module' if path in PROFILE_ADDITIONS else scope([path])['reason']
+                rule = 'reviewed profile module' if path in PROFILE_ADDITIONS else delivery_scope([path])['reason']
                 safe_path = html.escape(json.dumps(path, ensure_ascii=True))
                 summary.write(f"- <code>{safe_path}</code> — {rule}\n")
             summary.write("\n</details>\n")

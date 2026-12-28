@@ -1,0 +1,6 @@
+{{- if .Values.standalone }}
+{{- if or (ne .Release.Namespace "sproyt") (ne .Release.Name "sproyt") (not .Values.mediaWorker.enabled) (not .Values.networkPolicy.enabled) (not .Values.capacityAdmission.enabled) (not (has .Values.mediaWorker.ownership (list "protected" "external"))) }}
+{{- fail "standalone worker needs the protected production identity, capacity reservation and network policy" }}
+{{- end }}
+{{- include "sproyt.media.resources" . }}
+{{- end }}

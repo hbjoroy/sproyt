@@ -180,10 +180,11 @@ ei tilråding om å slå på funksjonen før dei andre gatane er ferdige.
 
 ## Separat worker og feilisolering
 
-`sproyt media-worker` skal veljast før server/AppConfig/OIDC-start. Han
-treng berre DB, logging, scratch, ressursgrenser og shutdown. Legg til
-Tokio fs/process/io-util. Web-image blir verande utan libvips; eit eige
-worker-image har libvips-runtime og same Rust-binær. Éin worker først.
+[Mediearbeidaren](../media-worker/src/main.rs) har eigen Rust-binær, låsefil og
+[Dockerfile](../media-worker/Dockerfile). Han treng database, logging, eit
+avgrensa arbeidsområde og signal for avslutting. Berre arbeidaren har libvips.
+[Den delte køkontrakten](../crates/sproyt-media/src/lib.rs) held filtypekontroll
+og lagring uavhengig av web. Produksjon har éin arbeidar med Recreate.
 
 Worker claim-ar jobben med token og utløp, skriv originalen blokkvis til
 unik diskfil og køyrer `vipsthumbnail` utan shell, med faste argument og

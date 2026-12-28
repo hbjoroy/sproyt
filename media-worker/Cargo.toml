@@ -1,0 +1,22 @@
+[package]
+name = "sproyt-media-worker"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+sproyt-media = { path = "../crates/sproyt-media", features = ["consumer"] }
+sqlx = { version = "0.8", default-features = false, features = ["postgres", "sqlite", "runtime-tokio-rustls"] }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+sha2 = "0.11"
+hex = "0.4.3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+[patch.crates-io]
+sqlx-sqlite = { path = "../vendor/sqlx-sqlite" }

@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Git for Windows may use native curl and jq with CRLF output.
+if [[ -n "${MSYSTEM:-}" ]]; then
+  curl() { command curl "$@" | sed 's/\r$//'; }
+  jq() { command jq -b "$@"; }
+  export -f curl jq
+fi
+
 usage() {
   cat >&2 <<'EOF'
-usage: verify-production-rollout.sh <app-revision> <image-digest> [gitops-revision]
+usage: verify-production-rollout.sh <app-revision> <image-digest> [gitops-revision] [component-inventory.json]
 
 Read-only verification of the Argo CD and Kubernetes rollout plus the public
 anonymous OIDC boundary. The current kubectl context must point at the target
@@ -16,6 +23,8 @@ app_revision=${1:-}
 chart_revision=${SPROYT_CHART_REVISION:-$app_revision}
 image_digest=${2:-}
 gitops_revision=${3:-}
+inventory=${4:-}
+components_verified=false
 [[ -n "$app_revision" && "$app_revision" =~ ^[0-9a-f]{40}$ ]] || usage
 [[ "$chart_revision" =~ ^[0-9a-f]{40}$ ]] || usage
 [[ "$image_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || usage
@@ -73,8 +82,10 @@ actual_image=$(jq -r '.spec.template.spec.containers[] | select(.name == "sproyt
   exit 1
 }
 
-jq -e '
-  (.spec.replicas >= 2) and
+minimum=2
+if [[ "$namespace" == sproyt-canary ]]; then minimum=1; fi
+jq -e --argjson minimum "$minimum" '
+  (.spec.replicas >= $minimum) and
   (.status.observedGeneration == .metadata.generation) and
   (.status.updatedReplicas == .spec.replicas) and
   (.status.availableReplicas == .spec.replicas) and
@@ -84,8 +95,8 @@ jq -e '
 ready_endpoints=$(kubectl -n "$namespace" get endpointslice \
   -l "kubernetes.io/service-name=$service" -o json | jq \
   '[.items[].endpoints[] | select(.conditions.ready != false)] | length')
-[[ "$ready_endpoints" -ge 2 ]] || {
-  echo "expected at least two ready service endpoints, got $ready_endpoints" >&2
+[[ "$ready_endpoints" -ge "$minimum" ]] || {
+  echo "expected at least $minimum ready service endpoints, got $ready_endpoints" >&2
   exit 1
 }
 
@@ -126,7 +137,13 @@ read -r login_status login_redirect < <(curl --silent --show-error --output /dev
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 "$script_dir/verify-oidc-provider.sh" "$issuer" >/dev/null
 
+if [[ -n "$inventory" ]]; then
+  "${SPROYT_PYTHON:-python3}" "$script_dir/verify_components.py" "$inventory" "$namespace" "$gitops_revision" "$chart_revision" <<<"$version"
+  components_verified=true
+fi
+
 jq -n \
+  --argjson componentsVerified "$components_verified" \
   --arg chartRevision "$chart_revision" --arg appRevision "$app_revision" \
   --arg image "$expected_image" \
   --argjson replicas "$(jq '.spec.replicas' <<<"$workload")" \
@@ -134,6 +151,6 @@ jq -n \
   --arg publicUrl "$public_url" \
   --arg issuer "$issuer" \
   --arg publicRevision "$(jq -r '.revision' <<<"$version")" \
-  '{status:"verified", appRevision:$appRevision, chartRevision:$chartRevision, image:$image, replicas:$replicas,
+  '{status:"verified", componentsVerified:$componentsVerified, appRevision:$appRevision, chartRevision:$chartRevision, image:$image, replicas:$replicas,
     readyEndpoints:$readyEndpoints, publicUrl:$publicUrl, issuer:$issuer,
     publicRevision:$publicRevision}'

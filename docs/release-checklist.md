@@ -8,19 +8,16 @@ checks apply and record the evidence for the exact revision or digest.
 
 Use a `CI` dispatch from `main` with `publish_image=true`, or a reviewed `v*`
 release tag. The workflow rejects publish dispatches from other refs.
-Confirm the run SHA is the reviewed release commit. For a dispatch, supply the
-last verified application revision as `base_revision` so selection covers the
-entire change range. See the
-[delivery phases](ci-iteration-strategy.md#delivery-phases) for full-regression
-triggers and the checks required for publication.
+Confirm the run SHA is the reviewed release commit. For selective delivery supply the output of
+`tools/sproyt_delivery.py baseline` from the verified GitOps checkout as
+`delivery_baseline`. See the [delivery phases](ci-iteration-strategy.md#delivery-phases).
 
 ```bash
-gh workflow run ci.yml --ref main -f publish_image=true -f base_revision="$LAST_VERIFIED_REVISION"
+gh workflow run ci.yml --ref main -f publish_image=true -f delivery_baseline="$BASELINE"
 ```
 
-Set `LAST_VERIFIED_REVISION` to the full 40-character revision. Retain the scope
-summary and delivery evidence. Record the registry manifest digests for the
-application and media worker from `registry-evidence-<commit>`.
+Retain the selection summary, component evidence and
+`component-release/release.json`. Verify the previous and new pins before promotion.
 
 Observe long CI waits with a bounded watcher and report meaningful stage changes.
 Avoid duplicate watchers, minute-by-minute model polling, redundant local full

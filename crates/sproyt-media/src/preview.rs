@@ -1,7 +1,13 @@
 //! Worker-only operations. No HTTP route exposes privileged original reads.
-use super::*;
+use crate::{PREVIEW_MAX_BYTES, Store, UploadError, sql};
+use sqlx::Row;
+use uuid::Uuid;
 
-pub(crate) const PREVIEW_MAX_BYTES: usize = 4 * CHUNK_BYTES;
+#[derive(Clone)]
+pub struct PreviewQueue {
+    pub store: Store,
+}
+
 const LEASE_SECONDS: i64 = 180;
 const MAX_ATTEMPTS: i64 = 3;
 
@@ -23,15 +29,15 @@ macro_rules! lock_preview {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct PreviewJob {
+pub struct PreviewJob {
     pub media_id: Uuid,
     pub token: Uuid,
     pub size_bytes: u64,
     pub sha256: String,
 }
 
-impl MediaStore {
-    pub(crate) async fn claim_preview(&self) -> Result<Option<PreviewJob>, UploadError> {
+impl PreviewQueue {
+    pub async fn claim_preview(&self) -> Result<Option<PreviewJob>, UploadError> {
         let now = chrono::Utc::now().timestamp();
         with_store!(self, |pool, pg| {
             let mut tx = write_transaction!(pool, pg);
@@ -65,7 +71,9 @@ impl MediaStore {
                 token: Uuid::now_v7(),
                 size_bytes: row
                     .try_get::<i64, _>("size_bytes")
-                    .map_err(UploadError::from_storage)? as u64,
+                    .map_err(UploadError::from_storage)?
+                    .try_into()
+                    .map_err(|_| UploadError::Invalid)?,
                 sha256: row.try_get("sha256").map_err(UploadError::from_storage)?,
             };
             sqlx::query(&sql("update media_preview_jobs set state='running',attempts=attempts+1,lease_token=?uuid,lease_until=? where media_id=?uuid",pg))
@@ -77,7 +85,7 @@ impl MediaStore {
     }
 
     // A stolen/expired lease cannot read chunks, publish, or change the new job.
-    pub(crate) async fn preview_chunk(
+    pub async fn preview_chunk(
         &self,
         job: &PreviewJob,
         index: u32,
@@ -90,7 +98,7 @@ impl MediaStore {
         })
     }
 
-    pub(crate) async fn publish_preview(
+    pub async fn publish_preview(
         &self,
         job: &PreviewJob,
         bytes: Vec<u8>,
@@ -125,7 +133,7 @@ impl MediaStore {
         })
     }
 
-    pub(crate) async fn fail_preview(&self, job: &PreviewJob) -> Result<(), UploadError> {
+    pub async fn fail_preview(&self, job: &PreviewJob) -> Result<(), UploadError> {
         with_store!(self, |pool, pg| {
             let mut tx = write_transaction!(pool, pg);
             lock_preview!(tx, pg, job.media_id);

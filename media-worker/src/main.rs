@@ -1,9 +1,14 @@
-//! Isolated, sequential preview worker. Decoding runs in a killable subprocess.
-use crate::media_store::{
-    CHUNK_BYTES, MediaStore, UploadLimits,
-    preview::{PREVIEW_MAX_BYTES, PreviewJob},
-};
+//! Sequential preview worker. Decoding runs in a killable subprocess.
 use sha2::{Digest, Sha256};
+use sproyt_media::{
+    CHUNK_BYTES, PREVIEW_MAX_BYTES, Store,
+    preview::{PreviewJob, PreviewQueue},
+};
+use sqlx::{
+    postgres::PgPoolOptions,
+    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+};
+use std::str::FromStr;
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
@@ -16,19 +21,55 @@ use tokio::{
 };
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
-pub(crate) async fn run() -> Result<(), Error> {
-    let database = crate::config::AppConfig::database_from_env()?;
-    let pool = crate::db::connect_postgres_pool(&database, 2).await?;
-    let store = MediaStore::connect(
-        &database,
-        pool.as_ref(),
-        UploadLimits {
-            max_file_bytes: 1024 * 1024 * 1024,
-            owner_bytes: 1024 * 1024 * 1024,
-            total_bytes: 1024 * 1024 * 1024,
-        },
-    )
-    .await?;
+async fn connect(url: &str) -> Result<Store, Error> {
+    match url.split_once(':').map(|(scheme, _)| scheme) {
+        Some("postgres" | "postgresql") => Ok(Store::Postgres(
+            PgPoolOptions::new()
+                .max_connections(2)
+                .acquire_timeout(Duration::from_secs(5))
+                .idle_timeout(Duration::from_secs(60))
+                .connect(url)
+                .await?,
+        )),
+        Some("sqlite") => Ok(Store::Sqlite(
+            SqlitePoolOptions::new()
+                .max_connections(2)
+                .connect_with(
+                    SqliteConnectOptions::from_str(url)?
+                        .foreign_keys(true)
+                        .busy_timeout(Duration::from_secs(5)),
+                )
+                .await?,
+        )),
+        _ => Err("unsupported DATABASE_URL scheme".into()),
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Error> {
+    match std::env::args().nth(1).as_deref() {
+        Some("--version") => {
+            println!(
+                "sproyt-media-worker {} {}",
+                option_env!("SPROYT_BUILD_REVISION").unwrap_or("dev"),
+                sproyt_media::QUEUE_VERSION
+            );
+            return Ok(());
+        }
+        None => {}
+        _ => return Err("usage: sproyt-media-worker [--version]".into()),
+    }
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("sproyt_media_worker=info"));
+    let log = tracing_subscriber::fmt().with_env_filter(filter);
+    match std::env::var("SPROYT_LOG_FORMAT").as_deref() {
+        Ok("json") => log.json().try_init()?,
+        Ok("pretty") | Err(std::env::VarError::NotPresent) => log.try_init()?,
+        _ => return Err("invalid SPROYT_LOG_FORMAT".into()),
+    }
+    let store = PreviewQueue {
+        store: connect(&std::env::var("DATABASE_URL")?).await?,
+    };
     let scratch = PathBuf::from(
         std::env::var("SPROYT_MEDIA_SCRATCH_DIR").unwrap_or_else(|_| "/tmp/media-worker".into()),
     );
@@ -86,7 +127,7 @@ pub(crate) async fn run() -> Result<(), Error> {
     Ok(())
 }
 
-async fn write_original(store: &MediaStore, job: &PreviewJob, input: &Path) -> Result<(), Error> {
+async fn write_original(store: &PreviewQueue, job: &PreviewJob, input: &Path) -> Result<(), Error> {
     let mut file = tokio::fs::File::create(input).await?;
     let mut remaining = job.size_bytes;
     let mut index = 0;
@@ -110,7 +151,7 @@ async fn write_original(store: &MediaStore, job: &PreviewJob, input: &Path) -> R
 }
 
 async fn process(
-    store: &MediaStore,
+    store: &PreviewQueue,
     job: &PreviewJob,
     directory: &Path,
     shutdown: &mut watch::Receiver<bool>,
@@ -135,6 +176,7 @@ async fn process(
             "{}[Q=85,keep=none,optimize_coding]",
             output.display()
         ))
+        .env_clear()
         .env("VIPS_CONCURRENCY", "1")
         .env("VIPS_DISC_THRESHOLD", "16m")
         .env("TMPDIR", directory)

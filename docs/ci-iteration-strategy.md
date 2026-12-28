@@ -131,27 +131,34 @@ The weekly synthetic drill complements the quarterly operational restore in the
   selector and runs identity-provider contracts after successful selection.
   Backend, frontend and browser work follow the selection. The browser gate
   requires success from every selected shard or an explicit no-browser decision.
-- **Publish a new application revision.** Dispatch CI from reviewed `main`
-  with `publish_image=true`, or use a reviewed `v*` release tag. The canonical
-  run validates the exact application revision. Pass the last verified application
-  revision as `base_revision` to cover the full release interval, or omit it for
-  full application checks. Recovery is selected independently. A PR run validates its PR revision. Merging does not trigger an
-  additional automatic main-push run of `CI`. Verify the run's head SHA before
-  accepting its artifacts. Publication requires successful selection,
-  quality, browser gate, dependency audit and ARM64 delivery. PostgreSQL and
-  recovery may skip only when the selector explicitly excludes them. The
-  delivery job builds the web and media worker images, validates revision and
-  architecture, checks Helm delivery, generates SBOMs and scans both images.
-  Publication imports those same artifacts as immutable commit tags and records
-  registry digests. Heart archive publication follows its separate checks.
-- **Promote the verified Canary release.** Reuse the same image digests and chart
-  revision. Validate the production values and GitOps Application, then verify
-  Argo, ready replicas, public readiness and the deployed revision. Application
-  CI evidence follows the digest. Assess separate migration, auth, backup or
-  network changes and record worker and authenticated smoke evidence as
-  applicable. See the [release checklist](release-checklist.md).
+- **Publish selected components.** Dispatch reviewed `main` with
+  `publish_image=true` and the verified `delivery_baseline` from the GitOps
+  operator tool. The app and preview worker each use the complete Git range
+  from their own verified source. The v1 map in `tools/ci-scope.py` includes
+  lockfiles, Dockerfiles with pinned base images, generated inputs and shared
+  contracts. An isolated codec change runs worker checks without a browser,
+  Node or server build. A queue consumer change also runs producer database
+  tests. Unclassified inputs, shared security, unsafe structural changes and
+  selector edits choose both targets. Use `base_revision` only for rehearsals.
+  A tag or missing baseline runs both builds and produces no automatic
+  promotion authority. Keep recovery selection independent.
+- **Publish once.** The `delivery-arm64` and `publish-image` matrices use the
+  same component list. Existing quality, browser, PostgreSQL, audit and recovery
+  gates still apply. Every selected image has its own tar, SBOM, vulnerability
+  report, verified Linux ARM64 identity and registry evidence. Match the
+  manifest config digest to the tested image ID. The release job joins all
+  results and carries forward unchanged pins in `component-release/release.json`.
+  Heart archive publication remains separate.
+- **Promote through canary.** Follow `docs/sproyt-component-delivery.md` in
+  rocket-applications. Promote the same registry digest, preserving independent
+  chart, migration and Heart pins. No worker runs in canary. A worker-only
+  candidate is verified in isolation before the single production worker changes.
+  Keep the [application release checklist](release-checklist.md) for app revisions.
 - **Weekly regression.** Monday at 03:17 UTC, run full browser, backend,
   PostgreSQL, recovery, dependency and ARM64 delivery checks without publishing.
+  The scheduled GitOps inventory scan needs read access to rocket-applications
+  via `SPROYT_GITOPS_READER` when private. It scans distinct live pins including
+  the migration and validator, even when their source is unchanged.
   CI/release reviews failures and omissions, including regressions missed by
   scoped runs. A manual `force_full=true` and `force_recovery=true` dispatch with both publish inputs off
   provides the same breadth without publishing.

@@ -815,45 +815,7 @@ fn media_content_response(content_type: String, content: Vec<u8>) -> axum::respo
     response
 }
 
-pub(crate) fn detected_media_type(content: &[u8], declared: &str) -> Option<String> {
-    let detected = if content.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
-    } else if content.starts_with(&[0xff, 0xd8, 0xff]) {
-        Some("image/jpeg")
-    } else if content.starts_with(b"GIF87a") || content.starts_with(b"GIF89a") {
-        Some("image/gif")
-    } else if content.starts_with(b"RIFF") && content.get(8..12) == Some(b"WEBP") {
-        Some("image/webp")
-    } else if content.get(4..8) == Some(b"ftyp") {
-        match content.get(8..12) {
-            Some(b"heic" | b"heix" | b"hevc" | b"hevx" | b"mif1" | b"msf1") => Some("image/heic"),
-            Some(b"avif" | b"avis") => Some("image/avif"),
-            Some(b"qt  ") => Some("video/quicktime"),
-            _ => Some("video/mp4"),
-        }
-    } else if content.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
-        Some(if declared == "video/webm" {
-            "video/webm"
-        } else {
-            "video/x-matroska"
-        })
-    } else if content.starts_with(b"%PDF-")
-        && content.get(5).is_some_and(u8::is_ascii_digit)
-        && content.get(6) == Some(&b'.')
-        && content.get(7).is_some_and(u8::is_ascii_digit)
-    {
-        Some("application/pdf")
-    } else if content.starts_with(b"PK\x03\x04") || content.starts_with(b"PK\x05\x06") {
-        Some("application/zip")
-    } else if matches!(declared, "text/plain" | "text/csv") {
-        // Full UTF-8/control-character validation is streamed by MediaStore;
-        // never guess text from an octet-stream or accept uploaded HTML/SVG.
-        Some(declared)
-    } else {
-        None
-    };
-    detected.map(str::to_owned)
-}
+pub(crate) use sproyt_media::detected_media_type;
 
 #[cfg(test)]
 mod tests {

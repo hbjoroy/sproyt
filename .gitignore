@@ -1,4 +1,5 @@
 /target/
+/media-worker/target/
 /.local/
 /.env
 /.env.*

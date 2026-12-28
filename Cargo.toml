@@ -6,11 +6,12 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace]
-members = ["crates/sproyt-client-core", "crates/sproyt-protocol", "crates/sproyt-image-profiles"]
-exclude = ["vendor/sqlx-sqlite"]
+members = ["crates/sproyt-client-core", "crates/sproyt-protocol", "crates/sproyt-image-profiles", "crates/sproyt-media"]
+exclude = ["media-worker", "vendor/sqlx-sqlite"]
 resolver = "3"
 
 [dependencies]
+sproyt-media = { path = "crates/sproyt-media" }
 async-stream = "0.3"
 axum = { version = "0.8", features = ["ws", "multipart"] }
 aes-gcm = "0.11.1"
@@ -49,6 +50,7 @@ zeroize = "1"
 rustface = { version = "=0.1.7", default-features = false }
 
 [dev-dependencies]
+sproyt-media = { path = "crates/sproyt-media", features = ["consumer"] }
 rsa = { version = "0.9", features = ["sha2"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
 

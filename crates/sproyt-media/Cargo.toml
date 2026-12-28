@@ -1,0 +1,15 @@
+[package]
+name = "sproyt-media"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+consumer = ["dep:chrono", "dep:uuid"]
+
+[dependencies]
+sqlx = { version = "0.8", default-features = false, features = ["chrono", "postgres", "sqlite", "runtime-tokio-rustls"] }
+thiserror = "2"
+chrono = { version = "0.4", optional = true }
+uuid = { version = "1", features = ["v7"], optional = true }

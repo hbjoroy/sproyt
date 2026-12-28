@@ -25,6 +25,7 @@ COPY vendor/sqlx-sqlite/ ./vendor/sqlx-sqlite/
 COPY crates/sproyt-client-core/Cargo.toml crates/sproyt-client-core/Cargo.toml
 COPY crates/sproyt-protocol/Cargo.toml crates/sproyt-protocol/Cargo.toml
 COPY crates/sproyt-image-profiles/ ./crates/sproyt-image-profiles/
+COPY crates/sproyt-media/ ./crates/sproyt-media/
 ARG TARGETARCH
 RUN case "$TARGETARCH" in \
       amd64) rust_target=x86_64-unknown-linux-musl ;; \
@@ -64,6 +65,7 @@ COPY vendor/sqlx-sqlite/ ./vendor/sqlx-sqlite/
 COPY crates/sproyt-client-core/Cargo.toml crates/sproyt-client-core/Cargo.toml
 COPY crates/sproyt-protocol/Cargo.toml crates/sproyt-protocol/Cargo.toml
 COPY crates/sproyt-image-profiles/ ./crates/sproyt-image-profiles/
+COPY crates/sproyt-media/ ./crates/sproyt-media/
 RUN mkdir -p src crates/sproyt-client-core/src crates/sproyt-protocol/src \
     && printf 'fn main() {}\n' > src/main.rs \
     && printf 'pub fn placeholder() {}\n' > crates/sproyt-client-core/src/lib.rs \
@@ -85,24 +87,6 @@ RUN cargo clean --package sproyt --package sproyt-client-core --package sproyt-p
     && install -D target/release/sproyt /out/sproyt
 
 FROM ${BUILD_VARIANT}-builder AS compiled
-
-# Native build tools cross-compile only the codecs used for local previews.
-FROM --platform=$BUILDPLATFORM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6 AS media-runtime-builder
-ARG TARGETARCH
-COPY tools/build-media-runtime.sh /tmp/build-media-runtime.sh
-RUN sh /tmp/build-media-runtime.sh "$TARGETARCH"
-
-FROM scratch AS media-worker
-COPY assets/avatar-detection/LICENSE /usr/share/licenses/sproyt/avatar-detection/LICENSE
-ARG VCS_REF=unknown
-LABEL org.opencontainers.image.source="https://github.com/hbjoroy/sproyt" \
-      org.opencontainers.image.revision="$VCS_REF"
-COPY --from=media-runtime-builder /worker-root/ /
-COPY --from=compiled /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=compiled /out/sproyt /app/sproyt
-USER 65532:65532
-ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt SPROYT_LOG_FORMAT=json
-ENTRYPOINT ["/app/sproyt", "media-worker"]
 
 # Keep the default target and existing web image unchanged.
 FROM scratch AS runtime

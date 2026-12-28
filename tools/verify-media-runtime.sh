@@ -3,7 +3,7 @@ set -euo pipefail
 # This runs native CI container tools. No emulated Rust or target binary.
 # Check ARM64 package signature verification and libraries without executing
 # target binaries. /etc/apk/keys only contains the native architecture's keys.
-docker build --target media-runtime-builder --build-arg TARGETARCH=arm64 -t local/sproyt-media-runtime-arm64 .
+docker build -f media-worker/Dockerfile --target media-runtime-builder --build-arg TARGETARCH=arm64 -t local/sproyt-media-runtime-arm64 .
 docker run --rm --entrypoint /bin/sh local/sproyt-media-runtime-arm64 -ec '
   # Independently guard both the APK inventory and the installed shared objects.
   test -z "$(find /worker-root \( -name "libssl.so*" -o -name "libcrypto.so*" -o -name "libxml2.so*" \) -print -quit)"
@@ -19,7 +19,7 @@ docker run --rm --entrypoint /bin/sh local/sproyt-media-runtime-arm64 -ec '
   if grep -Eq "^P:(libcrypto3|libssl3|libxml2)$" /worker-root/lib/apk/db/installed; then exit 1; fi
   test -n "$(find /worker-root/usr/lib -name "*heif*.so*" -print -quit)"
 '
-docker build --target media-runtime-builder --build-arg TARGETARCH=amd64 -t local/sproyt-media-runtime .
+docker build -f media-worker/Dockerfile --target media-runtime-builder --build-arg TARGETARCH=amd64 -t local/sproyt-media-runtime .
 docker run --rm --mount "type=bind,source=$PWD/tools/media-fixtures,target=/test-fixtures,readonly" --memory=512m --cpus=1 --entrypoint /bin/sh local/sproyt-media-runtime -ec '
   apk --root /worker-root --no-network info -e "glib=2.90.2-r0"
   apk --root /worker-root --no-network info -e "libexpat=2.11.0-r0"

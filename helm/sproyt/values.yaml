@@ -262,6 +262,8 @@ networkPolicy:
 # Isolated decoder, disabled until upload/client/preview acceptance gates pass.
 mediaWorker:
   enabled: false
+  # embedded -> protected -> external, keeping capacity reservation throughout
+  ownership: embedded
   image:
     repository: oci.bjoroy.me/sproyt/media-worker
     tag: development

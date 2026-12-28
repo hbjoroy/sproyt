@@ -19,8 +19,12 @@ on:
         required: false
         default: false
         type: boolean
+      delivery_baseline:
+        description: Verified component inventory from GitOps (required for selective publication)
+        required: false
+        type: string
       base_revision:
-        description: Last verified application revision; omit to run the full release checks
+        description: Comparison revision for manual checks without publication
         required: false
         type: string
       force_full:
@@ -64,6 +68,9 @@ jobs:
     name: Select relevant checks
     runs-on: ubuntu-24.04
     outputs:
+      worker: ${{ steps.scope.outputs.worker }}
+      deliver: ${{ steps.scope.outputs.deliver }}
+      delivery_matrix: ${{ steps.scope.outputs.delivery_matrix }}
       browser: ${{ steps.scope.outputs.browser }}
       recovery: ${{ steps.scope.outputs.recovery }}
       backend: ${{ steps.scope.outputs.backend }}
@@ -85,15 +92,28 @@ jobs:
       - name: Check scope selection and profile release regression
         run: |
           python3 tools/test-ci-scope.py
+          python3 tools/test-delivery.py
+          python3 tools/test-verify-components.py
           python3 tools/test-audit-dependencies.py
           python3 tools/test-browser-shards.py
       - name: Select checks from the complete change range
         id: scope
         env:
+          CI_PUBLISH: ${{ inputs.publish_image }}
+          CI_DELIVERY_BASELINE: ${{ inputs.delivery_baseline }}
+          CI_SELECTION_FILE: selection.json
           CI_BASE_REVISION: ${{ inputs.base_revision }}
           CI_FORCE_FULL: ${{ inputs.force_full }}
           CI_FORCE_RECOVERY: ${{ inputs.force_recovery }}
         run: python3 tools/ci-scope.py --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.publish_image || startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: selected-components
+          path: selection.json
+          if-no-files-found: error
+          overwrite: true
 
   quality:
     name: Format, lint, and test
@@ -137,6 +157,14 @@ jobs:
           shared-key: linux-checks
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Check standalone preview worker
+        if: needs.changes.outputs.worker == 'true'
+        working-directory: media-worker
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
 
       - name: Check formatting
         if: needs.changes.outputs.backend == 'true'
@@ -205,6 +233,7 @@ jobs:
         run: |
           docker compose config --quiet
           bash tools/test-production-rollout-verifier.sh
+          bash tools/verify-helm-delivery.sh
           node tools/test-mcp-load.mjs
           node --test tools/test-capacity-probe.mjs
           bash tools/test-capacity-admission.sh
@@ -449,7 +478,9 @@ jobs:
         # The rsa exception covers public verification and test-only keys.
         # GitHub private-key signing uses ring; all other vulnerability findings
         # still block publication. See docs/security-exceptions.md.
-        run: python3 tools/audit-dependencies.py "$RUNNER_TEMP/rustsec-advisory-db" "$RUNNER_TEMP/audit-evidence"
+        run: |
+          python3 tools/audit-dependencies.py "$RUNNER_TEMP/rustsec-advisory-db" "$RUNNER_TEMP/audit-evidence/app"
+          (cd media-worker && python3 ../tools/audit-dependencies.py "$RUNNER_TEMP/rustsec-advisory-db" "$RUNNER_TEMP/audit-evidence/worker")
 
       - name: Retain dependency audit evidence
         if: always()
@@ -567,11 +598,72 @@ jobs:
           path: sproyt.dump
           retention-days: 7
 
+  deployed-inventory:
+    name: Resolve pinned GitOps images
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.inventory.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: hbjoroy/rocket-applications
+          ref: main
+          token: ${{ secrets.SPROYT_GITOPS_READER || github.token }}
+          path: gitops
+          persist-credentials: false
+          sparse-checkout: |
+            values/sproyt
+            values/sproyt-canary
+      - id: inventory
+        run: |
+          python3 -m pip install -r tools/requirements-heart-rollout-tests.txt
+          echo "matrix=$(python3 tools/deployed-images.py gitops)" >> "$GITHUB_OUTPUT"
+
+  deployed-scan:
+    name: Weekly scan / ${{ matrix.image }}
+    needs: deployed-inventory
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.deployed-inventory.outputs.matrix) }}
+    environment:
+      name: production-registry
+      deployment: false
+    steps:
+      - name: Authenticate to the private registry
+        env:
+          USERNAME: ${{ secrets.SPROYT_OCI_USERNAME }}
+          PASSWORD: ${{ secrets.SPROYT_OCI_PASSWORD }}
+        run: printf '%s' "$PASSWORD" | docker login oci.bjoroy.me --username "$USERNAME" --password-stdin
+      - uses: anchore/scan-action@v7
+        id: scan
+        with:
+          image: registry:${{ matrix.image }}
+          severity-cutoff: high
+          fail-build: true
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.scan.outputs.sarif != ''
+        with:
+          name: deployed-vulnerabilities-${{ strategy.job-index }}
+          path: ${{ steps.scan.outputs.sarif }}
+          overwrite: true
+
   delivery-arm64:
-    name: ARM64 release image and delivery evidence
-    # A Heart-only publication reuses its separately tested image archive.
-    # Existing Sproyt publication/release paths keep their complete build gates.
-    if: (github.event_name == 'workflow_dispatch' && (!inputs.publish_heart_image || inputs.publish_image)) || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v')
+    name: ARM64 / ${{ matrix.component }}
+    needs: [changes, quality]
+    if: >-
+      needs.changes.outputs.deliver == 'true' &&
+      ((github.event_name == 'workflow_dispatch' && (!inputs.publish_heart_image || inputs.publish_image)) ||
+      github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v'))
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.delivery_matrix) }}
+    env:
+      LOCAL_IMAGE: local/${{ matrix.repository }}-arm64:${{ github.sha }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -589,73 +681,30 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Cross-build ARM64 release image
+      - name: Build selected image once
         uses: docker/build-push-action@v7
         with:
           context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
           platforms: linux/arm64
           build-args: VCS_REF=${{ github.sha }}
           load: true
           push: false
-          tags: local/sproyt-arm64:${{ github.sha }}
-          labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: |
-            type=gha,scope=arm64-web
-            type=gha,scope=arm64
-          cache-to: type=gha,mode=max,scope=arm64-web
+          tags: ${{ env.LOCAL_IMAGE }}
+          cache-from: type=gha,scope=arm64-${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=arm64-${{ matrix.component }}
 
-      - name: Cross-build isolated ARM64 media worker
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: media-worker
-          platforms: linux/arm64
-          build-args: VCS_REF=${{ github.sha }}
-          load: true
-          push: false
-          tags: local/sproyt-media-worker-arm64:${{ github.sha }}
-          cache-from: |
-            type=gha,scope=arm64-worker
-            type=gha,scope=arm64-web
-            type=gha,scope=arm64
-          cache-to: type=gha,mode=max,scope=arm64-worker
-
-      - name: Verify media worker image identity
-        id: worker-evidence
-        env:
-          WORKER_IMAGE: local/sproyt-media-worker-arm64:${{ github.sha }}
+      - name: Check image origin and architecture
         run: |
-          test "$(docker image inspect "$WORKER_IMAGE" --format '{{.Architecture}}')" = arm64
-          test "$(docker image inspect "$WORKER_IMAGE" --format '{{.Os}}')" = linux
-          test "$(docker image inspect "$WORKER_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
-          docker image inspect "$WORKER_IMAGE" > worker-image-evidence.json
-          echo "digest=$(docker image inspect "$WORKER_IMAGE" --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
+          docker image inspect "$LOCAL_IMAGE" > image-evidence.json
+          jq -e --arg sha "$GITHUB_SHA" 'length == 1 and (.[0] |
+            .Architecture == "arm64" and .Os == "linux" and
+            .Config.Labels["org.opencontainers.image.revision"] == $sha and
+            (.Id | test("^sha256:[0-9a-f]{64}$")))' image-evidence.json
+          jq -r '.[0].Id' image-evidence.json > image-id
 
-      - name: Record image-to-commit evidence
-        id: image-evidence
-        env:
-          SPROYT_IMAGE: local/sproyt-arm64:${{ github.sha }}
-        run: |
-          image_id=$(docker image inspect "$SPROYT_IMAGE" --format '{{.Id}}')
-          revision=$(docker image inspect "$SPROYT_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
-          architecture=$(docker image inspect "$SPROYT_IMAGE" --format '{{.Architecture}}')
-          operating_system=$(docker image inspect "$SPROYT_IMAGE" --format '{{.Os}}')
-          test "$revision" = "$GITHUB_SHA"
-          test "$architecture" = arm64
-          test "$operating_system" = linux
-          test "${image_id#sha256:}" != "$image_id"
-          echo "digest=$image_id" >> "$GITHUB_OUTPUT"
-          jq --null-input \
-            --arg image "$SPROYT_IMAGE" \
-            --arg image_id "$image_id" \
-            --arg revision "$revision" \
-            --arg architecture "$architecture" \
-            --arg operating_system "$operating_system" \
-            '{image: $image, image_id: $image_id, revision: $revision, architecture: $architecture, operating_system: $operating_system}' \
-            > image-evidence.json
-
+      # These are chart contract fixtures. Registry digests are recorded after push.
       - name: Render digest-pinned production manifests
         run: >-
           helm template sproyt helm/sproyt
@@ -664,39 +713,27 @@ jobs:
           --set config.oidcIssuer=https://sproyt-security.bjoroy.me/application/o/sproyt/
           --set config.oidcClientId=ci-client
           --set secret.existingSecret=sproyt-ci
-          --set image.digest=${{ steps.image-evidence.outputs.digest }}
+          --set image.digest="$(cat image-id)"
           --set mediaWorker.enabled=true
-          --set mediaWorker.image.digest=${{ steps.worker-evidence.outputs.digest }}
+          --set mediaWorker.image.digest="$(cat image-id)"
           --set monitoring.serviceMonitor.enabled=true
           --set monitoring.prometheusRule.enabled=true
           --set monitoring.grafanaDashboard.enabled=true
           > rendered-manifests.yaml
 
       - name: Verify Helm production delivery contract
-        run: bash tools/verify-helm-delivery.sh helm/sproyt ${{ steps.image-evidence.outputs.digest }}
+        run: bash tools/verify-helm-delivery.sh helm/sproyt "$(cat image-id)"
 
-      - name: Generate image SBOM
+      - name: Generate SBOM
         uses: anchore/sbom-action@v0
         with:
-          image: local/sproyt-arm64:${{ github.sha }}
+          image: ${{ env.LOCAL_IMAGE }}
           format: spdx-json
-          output-file: sproyt.spdx.json
-
-      - name: Scan image for vulnerabilities
-        uses: anchore/scan-action@v7
-        with:
-          image: local/sproyt-arm64:${{ github.sha }}
-          fail-build: true
-          severity-cutoff: high
-
-      - name: Generate media worker SBOM
-        uses: anchore/sbom-action@v0
-        with:
-          image: local/sproyt-media-worker-arm64:${{ github.sha }}
-          format: spdx-json
-          output-file: sproyt-media-worker.spdx.json
+          output-file: component.spdx.json
+          upload-artifact: false
 
       - name: Verify media worker SBOM identifies Alpine runtime packages
+        if: matrix.component == 'worker'
         run: |
           jq -e '
             [.packages[].externalRefs[]? | select(.referenceType == "purl")
@@ -705,46 +742,46 @@ jobs:
               and ($apk | all(test("[?&]distro=alpine-3\\.24(?:\\.[0-9]+)?(?:&|$)")))
               and ($apk | any(startswith("pkg:apk/alpine/vips@")))
               and ($apk | any(startswith("pkg:apk/alpine/libheif@")))
-          ' sproyt-media-worker.spdx.json
+          ' component.spdx.json
 
-      - name: Scan media worker for vulnerabilities
-        id: worker-scan
+      - name: Scan image for vulnerabilities
+        id: scan
         uses: anchore/scan-action@v7
         with:
-          image: local/sproyt-media-worker-arm64:${{ github.sha }}
+          image: ${{ env.LOCAL_IMAGE }}
           fail-build: true
           severity-cutoff: high
 
-      - name: Retain media worker vulnerability report even when the gate fails
-        if: always() && steps.worker-scan.outputs.sarif != ''
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.scan.outputs.sarif != ''
         with:
-          name: media-worker-vulnerabilities
-          path: ${{ steps.worker-scan.outputs.sarif }}
+          name: ${{ matrix.component }}-vulnerabilities
+          path: ${{ steps.scan.outputs.sarif }}
+          overwrite: true
 
-      - name: Upload delivery evidence
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
-          name: delivery-evidence
+          name: delivery-evidence-${{ matrix.component }}
           path: |
             rendered-manifests.yaml
-            sproyt.spdx.json
             image-evidence.json
-            worker-image-evidence.json
-            sproyt-media-worker.spdx.json
+            component.spdx.json
+          overwrite: true
+          if-no-files-found: error
 
-      - name: Export tested ARM64 release image
+      - name: Export tested image
         run: |
-          docker save --output sproyt-arm64.tar local/sproyt-arm64:${{ github.sha }}
-          docker save --output sproyt-media-worker-arm64.tar local/sproyt-media-worker-arm64:${{ github.sha }}
-
-      - name: Upload tested ARM64 release image
-        uses: actions/upload-artifact@v7
+          sha256sum component.spdx.json | cut -d' ' -f1 > sbom-sha
+          docker save --output image.tar "$LOCAL_IMAGE"
+      - uses: actions/upload-artifact@v7
         with:
-          name: release-image-${{ github.sha }}
+          name: release-image-${{ matrix.component }}-${{ github.sha }}
           path: |
-            sproyt-arm64.tar
-            sproyt-media-worker-arm64.tar
+            image.tar
+            image-id
+            sbom-sha
+          if-no-files-found: error
+          overwrite: true
           retention-days: 1
           compression-level: 0
 
@@ -755,11 +792,12 @@ jobs:
   # Production currently publishes only the tested ARM64 Raspberry Pi image.
 
   publish-image:
-    name: Publish immutable OCI image
+    name: Publish / ${{ matrix.component }}
     if: >-
       always() && !cancelled() &&
       (startsWith(github.ref, 'refs/tags/v') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish_image)) &&
+      needs.changes.outputs.deliver == 'true' &&
       needs.changes.result == 'success' &&
       needs.quality.result == 'success' &&
       needs.browser-gate.result == 'success' &&
@@ -777,28 +815,26 @@ jobs:
       - security-audit
       - recovery-drill
       - delivery-arm64
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.delivery_matrix) }}
     runs-on: ubuntu-24.04
     environment:
       name: production-registry
       deployment: false
     env:
+      LOCAL_IMAGE: local/${{ matrix.repository }}-arm64:${{ github.sha }}
+      REGISTRY_IMAGE: oci.bjoroy.me/sproyt/${{ matrix.repository }}:${{ github.sha }}
+      COMPONENT: ${{ matrix.component }}
       REGCTL_IMAGE: regclient/regctl:v0.11.5@sha256:dbe356c6cf9f8f85e302b9e47fed481ef3f1b04807350e99b02ab2cadee0a993
     steps:
-      - name: Download tested ARM64 release image
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
-          name: release-image-${{ github.sha }}
-
+          name: release-image-${{ matrix.component }}-${{ github.sha }}
       - name: Load and verify tested image
-        env:
-          LOCAL_IMAGE: local/sproyt-arm64:${{ github.sha }}
         run: |
-          docker load --input sproyt-arm64.tar
-          docker load --input sproyt-media-worker-arm64.tar
-          WORKER_IMAGE="local/sproyt-media-worker-arm64:$GITHUB_SHA"
-          test "$(docker image inspect "$WORKER_IMAGE" --format '{{.Architecture}}')" = arm64
-          test "$(docker image inspect "$WORKER_IMAGE" --format '{{.Os}}')" = linux
-          test "$(docker image inspect "$WORKER_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+          docker load --input image.tar
+          test "$(docker image inspect "$LOCAL_IMAGE" --format '{{.Id}}')" = "$(cat image-id)"
           test "$(docker image inspect "$LOCAL_IMAGE" --format '{{.Architecture}}')" = arm64
           test "$(docker image inspect "$LOCAL_IMAGE" --format '{{.Os}}')" = linux
           test "$(docker image inspect "$LOCAL_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
@@ -816,61 +852,64 @@ jobs:
             "$REGCTL_IMAGE" \
             registry login oci.bjoroy.me --user "$SPROYT_OCI_USERNAME" --pass-stdin
 
-      - name: Publish immutable commit tag
-        id: publish
-        env:
-          REGISTRY_IMAGE: oci.bjoroy.me/sproyt/sproyt:${{ github.sha }}
+      - name: Publish immutable commit tag and compare the registry config with the tested image
         run: |
           set -euo pipefail
-          docker run --rm --user 0:0 \
-            -e HOME=/config \
-            -v "$RUNNER_TEMP/regctl-config:/config" \
-            -v "$PWD:/work:ro" \
-            "$REGCTL_IMAGE" \
-            image import "$REGISTRY_IMAGE" /work/sproyt-arm64.tar
-          registry_digest=$(docker run --rm --user 0:0 \
-            -e HOME=/config \
-            -v "$RUNNER_TEMP/regctl-config:/config" \
-            "$REGCTL_IMAGE" \
-            image digest "$REGISTRY_IMAGE")
-          [[ "$registry_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          echo "digest=$registry_digest" >> "$GITHUB_OUTPUT"
-          jq --null-input \
-            --arg image "$REGISTRY_IMAGE" \
-            --arg digest "$registry_digest" \
-            --arg revision "$GITHUB_SHA" \
-            --arg workflow_run "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
-            '{image: $image, digest: $digest, revision: $revision, workflow_run: $workflow_run}' \
-            > registry-evidence.json
+          regctl() {
+            docker run --rm --user 0:0 -e HOME=/config \
+              -v "$RUNNER_TEMP/regctl-config:/config" -v "$PWD:/work:ro" \
+              "$REGCTL_IMAGE" "$@"
+          }
+          if regctl manifest get "$REGISTRY_IMAGE" --platform linux/arm64 --format raw-body > existing.json 2> lookup.log; then
+            test "$(jq -r '.config.digest' existing.json)" = "$(cat image-id)"
+          else
+            grep -Eiq '(manifest unknown|not found|404)' lookup.log
+            regctl image import "$REGISTRY_IMAGE" /work/image.tar
+          fi
+          digest=$(regctl image digest "$REGISTRY_IMAGE")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          config=$(regctl manifest get "${REGISTRY_IMAGE%:*}@$digest" --platform linux/arm64 --format raw-body | jq -er '.config.digest')
+          test "$config" = "$(cat image-id)"
+          jq -n --arg image "$REGISTRY_IMAGE" --arg digest "$digest" --arg revision "$GITHUB_SHA" \
+            --arg workflow_run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg registry_config "$config" --arg image_id "$(cat image-id)" --arg sbom "sha256:$(cat sbom-sha)" \
+            '{image:$image,digest:$digest,revision:$revision,workflow_run:$workflow_run,registry_config:$registry_config,
+              image_id:$image_id,sbom:$sbom,scan:"passed"}' > "$COMPONENT.json"
 
-      - name: Publish immutable media worker commit tag
-        env:
-          REGISTRY_IMAGE: oci.bjoroy.me/sproyt/media-worker:${{ github.sha }}
-        run: |
-          set -euo pipefail
-          docker run --rm --user 0:0 \
-            -e HOME=/config \
-            -v "$RUNNER_TEMP/regctl-config:/config" \
-            -v "$PWD:/work:ro" \
-            "$REGCTL_IMAGE" \
-            image import "$REGISTRY_IMAGE" /work/sproyt-media-worker-arm64.tar
-          registry_digest=$(docker run --rm --user 0:0 \
-            -e HOME=/config \
-            -v "$RUNNER_TEMP/regctl-config:/config" \
-            "$REGCTL_IMAGE" image digest "$REGISTRY_IMAGE")
-          [[ "$registry_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          jq --null-input --arg image "$REGISTRY_IMAGE" --arg digest "$registry_digest" --arg revision "$GITHUB_SHA" \
-            '{image: $image, digest: $digest, revision: $revision}' > worker-registry-evidence.json
-
-      - name: Upload registry evidence
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
-          name: registry-evidence-${{ github.sha }}
-          path: |
-            registry-evidence.json
-            worker-registry-evidence.json
+          name: registry-evidence-${{ matrix.component }}
+          path: ${{ matrix.component }}.json
+          if-no-files-found: error
+          overwrite: true
           retention-days: 30
 
+  release:
+    name: Verify selected publication results
+    needs: [changes, publish-image]
+    if: >-
+      always() && !cancelled() && (inputs.publish_image || startsWith(github.ref, 'refs/tags/v')) &&
+      needs.changes.outputs.deliver == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.publish-image.result }}" = success
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: selected-components
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: registry-evidence-*
+          merge-multiple: true
+          path: registry
+      - run: python3 tools/delivery.py "$GITHUB_SHA" "$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: component-release
+          path: release.json
+          retention-days: 30
+          overwrite: true
+          if-no-files-found: error
 
   publish-heart-image:
     name: Publish verified Heart image

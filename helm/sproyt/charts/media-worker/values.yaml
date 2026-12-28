@@ -1,0 +1,3 @@
+# The parent invokes the named template with its complete values.
+# Standalone rendering also needs the pinned parent defaults and site values.
+standalone: false

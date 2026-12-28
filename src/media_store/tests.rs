@@ -206,8 +206,41 @@ async fn contract<R: ChatRepository>(repository: &R, store: &MediaStore) {
         "repeated completion creates one durable preview job"
     );
     let active = store.create(&actor, channel, &input(1)).await.unwrap();
+    // Exercise the old 7151bb7 consumer against the current producer. Roll
+    // back its claim so the new worker can run the full lifecycle below.
+    with_store!(store, |pool, pg| {
+        let mut tx = pool.begin().await.unwrap();
+        let mut query = sql(
+            "select cast(j.media_id as text) as media_id,m.size_bytes,m.sha256 from media_preview_jobs j join media_objects m on m.id=j.media_id where j.attempts<? and ((j.state='pending' and j.available_at<=?) or (j.state='running' and j.lease_until<=?)) order by j.available_at,j.media_id limit 1",
+            pg,
+        );
+        if pg {
+            query.push_str(" for update of j skip locked");
+        }
+        let now = chrono::Utc::now().timestamp();
+        let (id, size, hash): (String, i64, String) = sqlx::query_as(&query)
+            .bind(3_i64)
+            .bind(now)
+            .bind(now)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(id, media.to_string());
+        assert_eq!(size, bytes.len() as i64);
+        assert_eq!(hash, hex::encode(sha2::Sha256::digest(&bytes)));
+        let token = uuid::Uuid::now_v7().to_string();
+        sqlx::query(&sql("update media_preview_jobs set state='running',attempts=attempts+1,lease_token=?uuid,lease_until=? where media_id=?uuid",pg))
+            .bind(&token).bind(now+180).bind(&id).execute(&mut *tx).await.unwrap();
+        let chunk:Vec<u8>=sqlx::query_scalar(&sql("select c.content from media_upload_chunks c join media_uploads u on u.id=c.upload_id join media_preview_jobs j on j.media_id=u.media_id where u.media_id=?uuid and u.state='complete' and c.chunk_index=? and j.state='running' and j.lease_token=?uuid and j.lease_until>?",pg))
+            .bind(id).bind(0_i64).bind(token).bind(now).fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(chunk, &bytes[..CHUNK_BYTES]);
+        tx.rollback().await.unwrap();
+    });
     // A process killed by OOM is reclaimed, but cannot publish with its old token.
-    let first = store.claim_preview().await.unwrap().unwrap();
+    let queue = sproyt_media::preview::PreviewQueue {
+        store: store.store.clone(),
+    };
+    let first = queue.claim_preview().await.unwrap().unwrap();
     assert_eq!(
         repository
             .media_preview_state(actor.clone(), media)
@@ -216,9 +249,9 @@ async fn contract<R: ChatRepository>(repository: &R, store: &MediaStore) {
         "running"
     );
     assert_eq!(first.media_id, *media.as_uuid());
-    assert!(store.claim_preview().await.unwrap().is_none());
+    assert!(queue.claim_preview().await.unwrap().is_none());
     assert_eq!(
-        store.preview_chunk(&first, 0).await.unwrap(),
+        queue.preview_chunk(&first, 0).await.unwrap(),
         bytes[..CHUNK_BYTES]
     );
     with_store!(store, |pool, pg| {
@@ -232,18 +265,18 @@ async fn contract<R: ChatRepository>(repository: &R, store: &MediaStore) {
         .unwrap();
     });
     assert!(matches!(
-        store.publish_preview(&first, vec![1], 1, 1).await,
+        queue.publish_preview(&first, vec![1], 1, 1).await,
         Err(UploadError::Conflict)
     ));
-    let mut replacement = store.claim_preview().await.unwrap().unwrap();
+    let mut replacement = queue.claim_preview().await.unwrap().unwrap();
     assert_ne!(replacement.token, first.token);
     assert!(matches!(
-        store.preview_chunk(&first, 0).await,
+        queue.preview_chunk(&first, 0).await,
         Err(UploadError::Conflict)
     ));
-    store.fail_preview(&first).await.unwrap();
+    queue.fail_preview(&first).await.unwrap();
     assert_eq!(
-        store.preview_chunk(&replacement, 1).await.unwrap(),
+        queue.preview_chunk(&replacement, 1).await.unwrap(),
         bytes[CHUNK_BYTES..]
     );
     with_store!(store, |pool, pg| {
@@ -258,7 +291,7 @@ async fn contract<R: ChatRepository>(repository: &R, store: &MediaStore) {
             .execute(&mut *tx)
             .await
             .unwrap();
-            let blocked_store = store.clone();
+            let blocked_store = queue.clone();
             let blocked_job = replacement.clone();
             let blocked = tokio::spawn(async move {
                 blocked_store
@@ -269,16 +302,16 @@ async fn contract<R: ChatRepository>(repository: &R, store: &MediaStore) {
             assert!(!blocked.is_finished());
             tx.commit().await.unwrap();
             assert!(matches!(blocked.await.unwrap(), Err(UploadError::Conflict)));
-            replacement = store.claim_preview().await.unwrap().unwrap();
+            replacement = queue.claim_preview().await.unwrap().unwrap();
         }
     });
-    store
+    queue
         .publish_preview(&replacement, vec![1, 2, 3], 10, 20)
         .await
         .unwrap();
-    assert!(store.claim_preview().await.unwrap().is_none());
+    assert!(queue.claim_preview().await.unwrap().is_none());
     assert!(matches!(
-        store.publish_preview(&first, vec![4], 1, 1).await,
+        queue.publish_preview(&first, vec![4], 1, 1).await,
         Err(UploadError::Conflict)
     ));
     let preview = repository

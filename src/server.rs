@@ -100,8 +100,7 @@ pub(super) async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>
         return Ok(());
     }
     if std::env::args().nth(1).as_deref() == Some("media-worker") {
-        init_tracing(AppConfig::log_format_from_env()?)?;
-        return crate::media_worker::run().await;
+        return Err("use the separate sproyt-media-worker binary".into());
     }
     if matches!(
         std::env::args().nth(1).as_deref(),

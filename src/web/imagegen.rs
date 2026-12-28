@@ -159,9 +159,7 @@ pub(crate) async fn enqueue(
             .load_media_preview(principal.user.id.clone(), media_id)
             .await
         {
-            Ok(Some(preview))
-                if preview.content.len() <= crate::media_store::preview::PREVIEW_MAX_BYTES =>
-            {
+            Ok(Some(preview)) if preview.content.len() <= sproyt_media::PREVIEW_MAX_BYTES => {
                 preview.content
             }
             Ok(None) => {
