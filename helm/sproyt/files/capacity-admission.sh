@@ -23,11 +23,26 @@ if [ "$PHASE" = web ]; then
     *) echo "Capacity check could not read Deployment (HTTP $code)." >&2; exit 1 ;;
   esac
 fi
-for sample in 1 2 3; do
+# Only the full production web rollout may wait for spare connections.
+# The Job deadline bounds real elapsed time including SQL and network calls.
+waits=0
+sample=0
+while [ "$sample" -lt 3 ]; do
   result=$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -v extra="$extra" -f "$tmp/admission.sql")
+  available=${result%|*}
+  case "${available#-}" in ''|*[!0-9]*) echo "Invalid capacity result." >&2; exit 1 ;; esac
   case "$result" in
-    *'|1') echo "Capacity sample $sample: adjusted headroom ${result%|*}, phase $PHASE, increment $extra, reserve 2." ;;
-    *) echo "Capacity held: sample $sample, adjusted headroom ${result%|*}, phase $PHASE, increment $extra, reserve 2." >&2; exit 1 ;;
+    *'|1')
+      [ "$available" -ge "$((extra + 2))" ] || exit 1
+      sample=$((sample + 1))
+      echo "Capacity sample $sample: adjusted headroom $available, phase $PHASE, increment $extra, reserve 2."
+      if [ "$sample" -lt 3 ]; then sleep 5; fi ;;
+    *'|0')
+      echo "Capacity held: sample $((sample + 1)), adjusted headroom $available, phase $PHASE, increment $extra, reserve 2." >&2
+      if [ "$PHASE" != web ] || [ "$extra" != 13 ] || [ "$waits" -ge 85 ]; then exit 1; fi
+      sample=0
+      waits=$((waits + 1))
+      sleep 10 ;;
+    *) echo "Invalid capacity decision." >&2; exit 1 ;;
   esac
-  if [ "$sample" -lt 3 ]; then sleep 5; fi
 done
