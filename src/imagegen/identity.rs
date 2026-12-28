@@ -11,11 +11,11 @@ pub(crate) struct Identity {
     pub description: &'static str,
 }
 
-static MARIA: Identity = Identity {
+pub(super) static MARIA: Identity = Identity {
     id: "maria-v1",
     label: "Maria (30–40 år)",
     reference: Cow::Borrowed(include_bytes!(
-        "../../assets/imagegen-characters/maria/references/00-canonical-maria.jpg"
+        "../../assets/imagegen-characters/maria/references/01-expression-and-context-sheet.png"
     )),
     description: include_str!("../../assets/imagegen-characters/maria/identity.txt"),
 };
