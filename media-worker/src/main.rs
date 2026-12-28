@@ -21,6 +21,11 @@ use tokio::{
 };
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
+const BUILD_REVISION: &str = match option_env!("SPROYT_BUILD_REVISION") {
+    Some(revision) => revision,
+    None => "dev",
+};
+
 async fn connect(url: &str) -> Result<Store, Error> {
     match url.split_once(':').map(|(scheme, _)| scheme) {
         Some("postgres" | "postgresql") => Ok(Store::Postgres(
@@ -51,7 +56,7 @@ async fn main() -> Result<(), Error> {
         Some("--version") => {
             println!(
                 "sproyt-media-worker {} {}",
-                option_env!("SPROYT_BUILD_REVISION").unwrap_or("dev"),
+                BUILD_REVISION,
                 sproyt_media::QUEUE_VERSION
             );
             return Ok(());
@@ -99,6 +104,11 @@ async fn main() -> Result<(), Error> {
         }
         let _ = sender.send(true);
     });
+    tracing::info!(
+        revision = BUILD_REVISION,
+        queue = sproyt_media::QUEUE_VERSION,
+        "preview worker ready"
+    );
     while !*shutdown.borrow() {
         let job = tokio::select! {
             _=shutdown.changed()=>break,
