@@ -56,30 +56,56 @@ are required to activate this integration on an existing installation.
 
 ## Model profiles
 
-Choose a profile per request. Both use the same Qwen 2.5 VL encoder, Qwen Image
+Choose a profile per request. The initial profiles use the same Qwen 2.5 VL encoder, Qwen Image
 Edit 2511, VAE, reference handling and four-step Lightning acceleration.
 
 - `/imagegen "A blue teapot"` keeps the default workflow.
 - `/imagegen cfg uc "A blue teapot"` adds the model-only
-  `qwen-image-edit-plus-nsfw-lora.safetensors` at strength 0.7 before Lightning.
-- `/imagegen cfg list` and `/imagegen cfg info uc` display private help locally.
+  `qwen-image-edit-plus-nsfw-lora.safetensors` at an initial strength of 0.7 before Lightning.
+- `/imagegen cfg list` and `/imagegen cfg info uc` display private help from the authenticated catalog.
 - For a controlled comparison, run `/imagegen cfg default seed 12345 literal "A blue teapot"`,
   review the result, then repeat with `uc` in place of `default`. Keep draft
   references identical. A seed controls sampling noise. Expanded text may vary.
 
-Use the order `cfg <default|uc> [seed <integer>] [literal] "prompt"`.
+Use the order `cfg <profile> [seed <integer>] [literal] "prompt"`.
 Quote text that starts with a reserved word such as `cfg`. Unknown profile
 names fail before queueing. The server accepts only named profiles and optional
 seeds from 0 to 9007199254740991. Omitting the seed retains the creation-time
 seed. The private prompt details show the profile, settings and effective seed.
 Avatar and agent requests continue to use the default workflow.
 
-Profiles are defined in `src/imagegen/profiles.rs`. Confirm the extra LoRA
-is present in ComfyUI before enabling use of uc. The job JSON stores profile
-and optional seed and both participate in retry matching. Older jobs default to
-the original workflow. Upgrade **all workers sharing the queue**, including
-canary, before using the new commands. Old workers ignore the new fields and
-could run the default workflow instead. Drain profiled jobs before rollback.
+### Independent catalog delivery
+
+The pure Rust package `sproyt-image-profiles` owns the schema, approved model
+mapping and graph construction. Keep `src/legacy.json` in that package frozen
+for jobs written before activation. Its two original profiles are required.
+The v1 graph permits additional named variants, a reviewed adapter before
+Lightning, strength 0.1 to 1, four steps and bounded dimensions. Supporting a
+different encoder, a new model file or a new node requires reviewed server
+code. Keep older mappings available for jobs still in flight.
+
+`GET /api/v1/imagegen/profiles` returns private, non-cacheable help and hashes.
+The client sends `expected_profile_hash` for an explicit selection. A new
+request with a stale hash returns 409. Replaying an admitted request ID
+with the same input yields the original job even after a catalog change.
+The stored snapshot includes all graph settings and a profile hash. The
+effective seed is the explicit seed or the stored creation time. Workers
+reject invalid snapshots before uploading any references. Repeating an
+already completed draft with a new request ID selects the current profile.
+
+Deploy the reader with `imageProfiles.enabled=false` first. Until activation
+it keeps writing the existing job format. Check `/versionz` on **every**
+canary and production replica for `image_profiles.reader=imagegen-profile/v1`
+before enabling a mounted catalog anywhere. Follow the GitOps runbook in
+`rocket-applications/docs/sproyt-image-profiles.md`. A missing or invalid
+first catalog prevents new workshop jobs while chat stays available.
+Subsequent invalid updates keep the last valid catalog. A catalog rollback
+only changes new admissions. Before returning to a binary without snapshot
+support, stop new admissions and drain all jobs needing v1 readers.
+
+Run `python -I -B tools/test-image-profile-rollout.py PATH_TO_SPROYT` against
+a built server for a local temporary SQLite exercise. This checks live
+reload, cold startup and rollback without a model download or generation.
 
 ## Configuration
 

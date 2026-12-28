@@ -84,8 +84,16 @@ boundaries.
   Operator fixtures follow changes to operational configuration, verifiers and
   their app or MCP contracts.
 
-Use the union for mixed risks. Unknown changes and additions, deletions or type
-changes in backend files keep full regression. A rename contributes both paths.
+Use the union for mixed risks. Unknown changes, backend deletions and type
+changes keep full regression. New backend files also default to full regression.
+The exact paths in `PROFILE_ADDITIONS` are reviewed exceptions for image
+profile admission and pure graph construction. A deletion or type change
+alongside such an addition restores full selection. A rename contributes both
+paths. This exception retains Rust and PostgreSQL and combines with the
+existing imagegen browser suite for client changes. The historical nine-file
+range is exercised in `tools/test-ci-scope.py`. The summary shows changed inputs
+alongside the combined decision. GitOps-only catalog edits run the separate
+catalog validator and do not enter this workflow.
 
 ### Independent recovery decision
 

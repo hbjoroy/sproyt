@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     domain::{ChannelId, MediaId, MediaUpload, UserId},
-    imagegen::{GenerationOptions, ImageGeneration, Job, Profile, PromptMode},
+    imagegen::{AdmissionError, GenerationOptions, ImageGeneration, Job, PromptMode},
     server::AppState,
     web::{
         http::{WsQuery, auth_error_response, authenticate_http, chat_error_response},
@@ -45,10 +45,25 @@ pub(crate) struct Request {
     #[serde(default)]
     mode: PromptMode,
     #[serde(default)]
-    profile: Profile,
+    profile: Option<String>,
+    expected_profile_hash: Option<String>,
     seed: Option<u64>,
     #[serde(default)]
     reference_ids: Vec<String>,
+}
+
+pub(crate) async fn profiles(
+    State(state): State<AppState>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(error) = authenticate_http(&state, query, &headers).await {
+        return auth_error_response(error);
+    }
+    match state.imagegen.as_ref().and_then(|s| s.catalog().ok()) {
+        Some(catalog) => private_json(catalog),
+        None => unavailable(),
+    }
 }
 
 pub(crate) async fn enqueue(
@@ -237,6 +252,7 @@ pub(crate) async fn enqueue(
             GenerationOptions {
                 mode: body.mode,
                 profile: body.profile,
+                expected_profile_hash: body.expected_profile_hash,
                 seed: body.seed,
             },
         )
@@ -244,6 +260,14 @@ pub(crate) async fn enqueue(
     {
         Ok(job) => private_json(json!({"job":job.view()})),
         Err(e) => {
+            if let Some(reason) = e.downcast_ref::<AdmissionError>() {
+                let status = match reason {
+                    AdmissionError::Unknown => StatusCode::BAD_REQUEST,
+                    AdmissionError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+                    AdmissionError::Changed => StatusCode::CONFLICT,
+                };
+                return (status, reason.to_string()).into_response();
+            }
             tracing::warn!(error=%e,"image request admission failed");
             (
                 StatusCode::CONFLICT,
@@ -477,9 +501,9 @@ mod tests {
         profiled["profile"] = serde_json::json!("uc");
         profiled["seed"] = serde_json::json!(0);
         let request = serde_json::from_value::<super::Request>(profiled.clone()).unwrap();
-        assert_eq!(request.profile, Profile::Uc);
+        assert_eq!(request.profile.as_deref(), Some("uc"));
         assert_eq!(request.seed, Some(0));
-        profiled["profile"] = serde_json::json!("unknown");
+        profiled["profile"] = serde_json::json!({"node":"unknown"});
         assert!(serde_json::from_value::<super::Request>(profiled).is_err());
         let mut literal = base.clone();
         literal["mode"] = serde_json::json!("literal");

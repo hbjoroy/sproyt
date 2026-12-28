@@ -2,30 +2,33 @@ import { HttpClient } from "./api";
 import { isRecord, mediaFromUpload, type MediaObject } from "./types";
 
 export type ImagePromptMode = "expanded" | "literal";
-type ImageProfile = "default" | "uc";
-type ImageRequest = { prompt: string; mode: ImagePromptMode; profile?: ImageProfile; seed?: number };
-const profiles = {
-  default: "Qwen Image Edit 2511 med Lightning, fire steg.",
-  uc: "Qwen Image Edit 2511 med Qwen Image Edit Plus NSFW LoRA (0,7) og Lightning, fire steg."
-} satisfies Record<ImageProfile, string>;
+type ImageRequest = { prompt: string; mode: ImagePromptMode; profile?: string; seed?: number };
+type Profile = { id: string; settings: string; hash: string };
+const validId = /^[a-z][a-z0-9-]{0,31}$/;
 
-function profileName(value?: string): ImageProfile {
+function profileName(value?: string): string {
   const name = value?.toLowerCase();
-  if (name === "default" || name === "uc") return name;
-  throw new Error("Vel ein biletprofil med /imagegen cfg default eller /imagegen cfg uc.");
+  if (!name || !validId.test(name) || ["list", "info", "literal", "seed"].includes(name)) throw new Error("Vel ein biletprofil med /imagegen cfg list.");
+  return name;
 }
 
-export function imageRequest(draft: string): ImageRequest | { help: string } | null {
+function decodeCatalog(value: unknown): Profile[] {
+  if (!isRecord(value) || value.schema !== "imagegen-profile/v1" || !Array.isArray(value.profiles) || !value.profiles.length) throw new Error("Ugyldig profilkatalog.");
+  return value.profiles.map((p: unknown) => {
+    if (!isRecord(p) || typeof p.id !== "string" || !validId.test(p.id) || typeof p.settings !== "string" || typeof p.hash !== "string" || !/^[a-f0-9]{64}$/.test(p.hash)) throw new Error("Ugyldig biletprofil.");
+    return { id: p.id, settings: p.settings, hash: p.hash };
+  });
+}
+
+// Parse locally so the composer can recognise private commands before any network I/O.
+export function imageRequest(draft: string): ImageRequest | { help: "list" | "info"; profile?: string } | null {
   if (!/^\/imagegen(?:\s|$)/i.test(draft)) return null;
   let prompt = draft.replace(/^\/imagegen\s*/i, "").trim();
   const options: Pick<ImageRequest, "profile" | "seed"> = {};
   if (/^cfg(?:\s|$)/i.test(prompt)) {
-    if (/^cfg\s+list$/i.test(prompt)) return { help: 'Biletprofilar · default og uc. Skriv /imagegen cfg info uc eller /imagegen cfg uc "motiv".' };
+    if (/^cfg\s+list$/i.test(prompt)) return { help: "list" };
     const info = /^cfg\s+info\s+(\S+)$/i.exec(prompt);
-    if (info) {
-      const name = profileName(info[1]);
-      return { help: name + " · " + profiles[name] + " Begge profilane brukar Qwen 2.5 VL og støttar literal og opptil tre referansefoto." };
-    }
+    if (info) return { help: "info", profile: profileName(info[1]) };
     const prefix = /^cfg\s+(\S+)\s*/i.exec(prompt);
     options.profile = profileName(prefix?.[1]);
     prompt = prompt.slice(prefix?.[0].length).trim();
@@ -49,13 +52,13 @@ export function imagePrompt(draft: string): string | null {
 
 type Expansion = { prompt: string; model: string | null; style: string | null; sources: string[]; warning: string | null };
 type VisualReference = { title: string; url: string; credit: string };
-export type ImageGenerationJob = { profile?: ImageProfile; seed?: number; fixedSeed?: boolean; settings?: string; mode: ImagePromptMode; expansion: Expansion | null; visualReferences: VisualReference[]; id: string; channel_id: string; state: string; prompt: string; error: string | null };
+export type ImageGenerationJob = { profile?: string; seed?: number; fixedSeed?: boolean; settings?: string; mode: ImagePromptMode; expansion: Expansion | null; visualReferences: VisualReference[]; id: string; channel_id: string; state: string; prompt: string; error: string | null };
 type Job = ImageGenerationJob;
 /** Older jobs may predate local draft metadata; retain their original prompt mode. */
 type DraftOptions = Pick<Job, "prompt" | "mode" | "profile" | "seed" | "fixedSeed">;
 export function fallbackImageDraft(job: DraftOptions): string {
   const fixed = job.fixedSeed && job.seed !== undefined ? "seed " + job.seed + " " : "";
-  const config = job.profile === "uc" || fixed ? "cfg " + (job.profile ?? "default") + " " + fixed : "";
+  const config = (job.profile && job.profile !== "default") || fixed ? "cfg " + (job.profile ?? "default") + " " + fixed : "";
   return `/imagegen ${config}${job.mode === "literal" ? "literal " : ""}"${job.prompt}"`;
 }
 export interface ImageGenerationSnapshot {
@@ -78,7 +81,7 @@ function decodeJobs(value: unknown): Job[] {
       warning: typeof e.warning === "string" ? e.warning : null
     } : null;
     const visualReferences: VisualReference[] = Array.isArray(job.visual_references) ? job.visual_references.filter((r): r is VisualReference => isRecord(r) && typeof r.title === "string" && typeof r.credit === "string" && typeof r.url === "string" && r.url.startsWith("https://commons.wikimedia.org/wiki/File:")) : [];
-    const profile = job.profile === "uc" ? "uc" : "default";
+    const profile = typeof job.profile === "string" && validId.test(job.profile) ? job.profile : "default";
     const seed = typeof job.seed === "number" && Number.isSafeInteger(job.seed) ? job.seed : undefined;
     const settings = typeof job.settings === "string" ? [profile, job.settings, seed === undefined ? "" : "Seed " + seed].filter(Boolean).join(" · ") : undefined;
     return { profile, seed, fixedSeed: job.fixed_seed === true, settings, mode: job.mode === "literal" ? "literal" : "expanded", expansion, visualReferences, id: job.id, channel_id: job.channel_id, state: job.state, prompt: job.prompt, error: typeof job.error === "string" ? job.error : null };
@@ -298,20 +301,34 @@ export function createImageGeneration(options: {
     async submit(draft: string, channel: string, media: MediaObject[] = [], rootId?: string): Promise<boolean> {
       const request = imageRequest(draft);
       if (request === null) return false;
-      if ("help" in request) {
-        dismissed = false;
-        setStatus(request.help);
-        return true;
+      if (submitting) throw new Error("Biletførespurnaden blir allereie send.");
+      const identity = options.identity();
+      let expected_profile_hash: string | undefined;
+      if ("help" in request || request.profile) {
+        submitting = true;
+        try {
+          const response = await options.http.request("/api/v1/imagegen/profiles", { cache: "no-store" });
+          if (!response.ok) throw await HttpClient.error(response);
+          const profiles = decodeCatalog(await response.json());
+          if (identity !== options.identity() || channel !== options.channel()) return false;
+          const selected = profiles.find(p => p.id === request.profile);
+          if (request.profile && !selected) throw new Error("Ukjend biletprofil. Skriv /imagegen cfg list for å sjå vala.");
+          if ("help" in request) {
+            dismissed = false;
+            setStatus(selected ? selected.id + " · " + selected.settings + " · literal og opptil tre referansefoto."
+              : "Biletprofilar · " + profiles.map(p => p.id).join(", ") + ". Skriv /imagegen cfg info <profil>.");
+            return true;
+          }
+          expected_profile_hash = selected?.hash;
+        } finally { submitting = false; publish(); }
       }
       const { prompt } = request;
-      if (submitting) throw new Error("Biletførespurnaden blir allereie send.");
       const referenceIds = media.filter(item => item.channel_id === channel && item.content_type.startsWith("image/")).map(item => item.id);
       if (referenceIds.length > 3) throw new Error("Bruk høgst tre referansebilete i utkastet når du lagar eit bilete.");
       submitting = true; dismissed = false; panel.hidden = false;
       setStatus("Legg biletet i kø …");
-      const identity = options.identity();
       try {
-        const result = await jsonPost("/api/v1/imagegen", { channel_id: channel, request_id: requestId(channel, prompt, referenceIds, request, rootId), ...request, reference_ids: referenceIds });
+        const result = await jsonPost("/api/v1/imagegen", { expected_profile_hash, channel_id: channel, request_id: requestId(channel, prompt, referenceIds, request, rootId), ...request, reference_ids: referenceIds });
         if (identity !== options.identity()) return false;
         if (rootId && isRecord(result) && isRecord(result.job) && typeof result.job.id === "string") jobScope(result.job.id, rootId);
         if (isRecord(result) && isRecord(result.job) && typeof result.job.id === "string") {

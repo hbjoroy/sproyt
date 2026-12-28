@@ -18,12 +18,13 @@ use crate::{
 pub(crate) mod avatar;
 pub(crate) mod identity;
 mod profiles;
-pub(crate) use profiles::Profile;
+pub(crate) use profiles::{AdmissionError, check as check_profiles};
 
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub(crate) struct GenerationOptions {
     pub mode: PromptMode,
-    pub profile: Profile,
+    pub profile: Option<String>,
+    pub expected_profile_hash: Option<String>,
     pub seed: Option<u64>,
 }
 
@@ -41,6 +42,7 @@ enum Store {
 #[derive(Clone)]
 pub(crate) struct ImageGeneration {
     store: Store,
+    profiles: profiles::Source,
     gateway: Arc<Gateway>,
 }
 
@@ -74,8 +76,14 @@ pub(crate) struct Job {
     pub prompt: String,
     #[serde(default)]
     pub mode: PromptMode,
-    #[serde(default)]
-    profile: Profile,
+    #[serde(default = "profiles::default_id")]
+    profile: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "profiles::read_snapshot"
+    )]
+    profile_snapshot: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     seed: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,11 +109,12 @@ impl Job {
     }
 
     pub fn view(&self) -> Value {
+        let profile = self.profile_view();
         json!({"id":self.id,"channel_id":self.channel_id,"state":self.state,
             "prompt":self.prompt,"mode":self.mode,"created_at":self.created_at,"error":self.error,
             "media":self.media,"expansion":self.expansion,
             "profile":self.profile,"seed":self.sampler_seed(),"fixed_seed":self.seed.is_some(),
-            "settings":self.profile.settings(),
+            "settings":profile["settings"],"profile_hash":profile["profile_hash"],
             "reference_count":self.reference_ids.len(),
             "character_id":self.agent_identity.as_ref().map(|id|id.identity_id.as_str()).or_else(||maria_requested(&self.prompt).then_some("maria")),
             "visual_references":self.geographic_references()})
@@ -172,7 +181,8 @@ impl ImageGeneration {
             state: "queued".into(),
             prompt,
             mode: PromptMode::Expanded,
-            profile: Profile::Default,
+            profile: profiles::default_id(),
+            profile_snapshot: None,
             seed: None,
             agent_identity: Some(AgentIdentityBinding {
                 publication_id: publication.into(),
@@ -211,6 +221,7 @@ impl ImageGeneration {
         let store = Self::connect_store(config, postgres_pool).await?;
         Ok(Some(Self {
             store,
+            profiles: profiles::Source::from_env().await,
             gateway: Arc::new(Gateway {
                 expander: crate::imagegen_prompt::PromptExpander::from_env()?,
                 base: base.trim_end_matches('/').into(),
@@ -378,7 +389,9 @@ impl ImageGeneration {
             mode,
             profile,
             seed,
+            expected_profile_hash,
         } = options;
+        let profile = profile.unwrap_or_else(profiles::default_id);
         if references.len() > 3 {
             return Err("too many reference images".into());
         }
@@ -403,6 +416,9 @@ impl ImageGeneration {
             }
             return Ok(job);
         }
+        let profile_snapshot = self
+            .profiles
+            .resolve(&profile, expected_profile_hash.as_deref())?;
         let expansion = (mode == PromptMode::Literal)
             .then(|| crate::imagegen_prompt::literal_expansion(&prompt, reference_ids.len()));
         let job = Job {
@@ -413,6 +429,7 @@ impl ImageGeneration {
             prompt,
             mode,
             profile,
+            profile_snapshot,
             seed,
             agent_identity: None,
             expansion,
@@ -509,6 +526,7 @@ impl ImageGeneration {
                 tokio::select! {
                     _ = shutdown.changed() => break,
                     _ = tokio::time::sleep(Duration::from_secs(3)) => {
+                        this.profiles.reload().await;
                         if let Err(error) = this.tick().await { tracing::warn!(%error, "image generation worker failed"); }
                     }
                 }
@@ -585,6 +603,16 @@ impl ImageGeneration {
                 job.transition("failed");
                 job.error = Some("The server restarted during submission. The image may still be in ComfyUI; it was not queued again automatically.".into());
             } else if job.state == "queued" {
+                if job.resolved_profile().is_err() {
+                    job.transition("failed");
+                    job.error =
+                        Some("Ugyldig eller ukjend profilversjon. Jobben vart ikkje send.".into());
+                    if !job.is_avatar() {
+                        job.reference_images.clear();
+                    }
+                    self.save(&mut job).await?;
+                    continue;
+                }
                 if self.offline().await {
                     job.transition("failed");
                     job.error = Some(crate::ai_availability::NOTICE.into());
@@ -715,6 +743,7 @@ impl ImageGeneration {
 
 impl Gateway {
     async fn submit(&self, job: &Job) -> Result<String, Error> {
+        let profile = job.resolved_profile()?;
         let mut uploaded = vec![];
         let mut images = job
             .reference_images
@@ -760,7 +789,7 @@ impl Gateway {
             uploaded.push(format!("sproyt-private/{filename}"));
         }
         let response: Value = self.http.post(format!("{}/prompt", self.base))
-            .json(&json!({"prompt": job.profile.workflow(job.expansion.as_ref().map(|e| e.prompt.as_str()).unwrap_or(&job.prompt), job.sampler_seed(), job.expansion.as_ref().map(|e| e.scene).unwrap_or_default(), &uploaded), "client_id":job.id,
+            .json(&json!({"prompt": profile.workflow(job.expansion.as_ref().map(|e| e.prompt.as_str()).unwrap_or(&job.prompt), job.sampler_seed(), profiles::references(job.expansion.as_ref().map(|e| e.scene).unwrap_or_default()), &uploaded), "client_id":job.id,
                 "extra_data":{"extra_pnginfo":{"reference_photos":job.geographic_references(),"character_id":job.agent_identity.as_ref().map(|id|id.identity_id.as_str()).or_else(||maria_requested(&job.prompt).then_some("maria"))}}}))
             .send().await?.error_for_status()?.json().await?;
         let id = response["prompt_id"].as_str().ok_or("missing prompt id")?;
@@ -843,6 +872,7 @@ impl ImageGeneration {
     pub(crate) fn test_sqlite_pool(pool: SqlitePool) -> Self {
         Self {
             store: Store::Sqlite(pool),
+            profiles: profiles::Source::Legacy,
             gateway: Arc::new(Gateway {
                 expander: None,
                 base: "http://unused".into(),
@@ -853,6 +883,7 @@ impl ImageGeneration {
     pub(crate) fn test_postgres_pool(pool: PgPool) -> Self {
         Self {
             store: Store::Postgres(pool),
+            profiles: profiles::Source::Legacy,
             gateway: Arc::new(Gateway {
                 expander: None,
                 base: "http://unused".into(),
@@ -878,6 +909,7 @@ impl ImageGeneration {
             .unwrap();
         Self {
             store: Store::Sqlite(pool),
+            profiles: profiles::Source::Legacy,
             gateway: Arc::new(Gateway {
                 expander: None,
                 base: base.into(),
@@ -889,6 +921,20 @@ impl ImageGeneration {
 
 #[cfg(test)]
 mod tests {
+    fn legacy_workflow(
+        id: &str,
+        prompt: &str,
+        seed: u64,
+        scene: Scene,
+        uploaded: &[String],
+    ) -> Value {
+        sproyt_image_profiles::LEGACY.get(id).unwrap().workflow(
+            prompt,
+            seed,
+            profiles::references(scene),
+            uploaded,
+        )
+    }
     use super::*;
     use crate::domain::ChannelId;
 
@@ -935,8 +981,13 @@ mod tests {
             let uploads: Vec<String> = (0..count)
                 .map(|i| format!("sproyt-private/draft-{i}.jpg"))
                 .collect();
-            let graph =
-                Profile::Default.workflow("Paint these subjects", 42, Scene::Paroikia, &uploads);
+            let graph = legacy_workflow(
+                "default",
+                "Paint these subjects",
+                42,
+                Scene::Paroikia,
+                &uploads,
+            );
             assert_eq!(
                 graph
                     .as_object()
@@ -1022,7 +1073,7 @@ mod tests {
     #[test]
     fn scenes_route_only_appropriate_visual_references() {
         for (scene, count) in [(Scene::Other, 0), (Scene::Coast, 1), (Scene::Paroikia, 2)] {
-            let graph = Profile::Default.workflow("Two friends", 42, scene, &[]);
+            let graph = legacy_workflow("default", "Two friends", 42, scene, &[]);
             let nodes = graph.as_object().unwrap();
             assert_eq!(
                 nodes
@@ -1074,12 +1125,17 @@ mod tests {
         .unwrap();
         let service = ImageGeneration {
             store: Store::Postgres(pool.clone()),
+            profiles: profiles::Source::mounted(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("crates/sproyt-image-profiles/src/legacy.json"),
+            ),
             gateway: Arc::new(Gateway {
                 expander: None,
                 base: "http://127.0.0.1:1".into(),
                 http: reqwest::Client::new(),
             }),
         };
+        service.profiles.reload().await;
         let owner = UserId::named("postgres-image-owner");
         let channel = ChannelId::generate();
         let request = Uuid::now_v7();
@@ -1095,7 +1151,10 @@ mod tests {
                 .id,
             job.id
         );
-        assert_eq!(service.list(owner).await.unwrap().len(), 1);
+        let persisted = service.list(owner).await.unwrap();
+        assert_eq!(persisted.len(), 1);
+        assert!(persisted[0].profile_snapshot.is_some());
+        assert_eq!(persisted[0].profile_snapshot, job.profile_snapshot);
         job.transition("submitting");
         assert!(service.save(&mut job).await.unwrap());
         service.tick().await.unwrap();
@@ -1111,8 +1170,8 @@ mod tests {
     #[test]
     fn uc_changes_only_the_model_chain() {
         let uploaded = ["draft.jpg".into()];
-        let default = Profile::Default.workflow("Harbour", 42, Scene::Paroikia, &uploaded);
-        let mut uc = Profile::Uc.workflow("Harbour", 42, Scene::Paroikia, &uploaded);
+        let default = legacy_workflow("default", "Harbour", 42, Scene::Paroikia, &uploaded);
+        let mut uc = legacy_workflow("uc", "Harbour", 42, Scene::Paroikia, &uploaded);
         assert!(default.get("12").is_none());
         assert_eq!(default["10"]["inputs"]["model"], json!(["1", 0]));
         assert_eq!(uc["10"]["inputs"]["model"], json!(["12", 0]));
@@ -1132,7 +1191,7 @@ mod tests {
         let service = ImageGeneration::test("http://unused").await;
         let channel = ChannelId::generate();
         let id = Uuid::now_v7();
-        let submit = |profile, seed| {
+        let submit = |profile: &str, seed| {
             service.enqueue_with_options(
                 UserId::named("profile-owner"),
                 channel.clone(),
@@ -1140,28 +1199,152 @@ mod tests {
                 "Teapot".into(),
                 vec![],
                 GenerationOptions {
-                    profile,
+                    profile: Some(profile.into()),
+                    expected_profile_hash: None,
                     seed,
                     mode: PromptMode::Expanded,
                 },
             )
         };
-        let job = submit(Profile::Uc, Some(0)).await.unwrap();
-        let same = submit(Profile::Uc, Some(0)).await.unwrap();
+        let job = submit("uc", Some(0)).await.unwrap();
+        let same = submit("uc", Some(0)).await.unwrap();
         assert_eq!(same.id, job.id);
         let view = same.view();
         assert_eq!(view["profile"], "uc");
         assert_eq!(view["seed"], 0);
         assert_eq!(view["fixed_seed"], true);
-        assert!(submit(Profile::Default, Some(0)).await.is_err());
-        assert!(submit(Profile::Uc, None).await.is_err());
-        assert!(submit(Profile::Uc, Some(9)).await.is_err());
+        assert!(submit("default", Some(0)).await.is_err());
+        assert!(submit("uc", None).await.is_err());
+        assert!(submit("uc", Some(9)).await.is_err());
         let mut data = serde_json::to_value(&job).unwrap();
         data.as_object_mut().unwrap().remove("profile");
         data.as_object_mut().unwrap().remove("seed");
         let legacy = decode_job(&data.to_string()).unwrap();
-        assert_eq!(legacy.profile, Profile::Default);
+        assert_eq!(legacy.profile, "default");
         assert_eq!(legacy.sampler_seed(), job.created_at as u64);
+    }
+
+    #[tokio::test]
+    async fn profile_rollout_pins_jobs_across_reload_retry_worker_and_rollback() {
+        use sproyt_image_profiles::LEGACY;
+        let path = std::env::temp_dir().join(format!("sproyt-catalog-{}.json", Uuid::now_v7()));
+        let mut service = ImageGeneration::test("http://unused").await;
+        let owner = UserId::named("legacy-owner");
+        let channel = ChannelId::generate();
+        let submit = |s: ImageGeneration, user: UserId, id, hash: Option<String>| {
+            let channel = channel.clone();
+            async move {
+                s.enqueue_with_options(
+                    user,
+                    channel,
+                    id,
+                    "A blue square".into(),
+                    vec![],
+                    GenerationOptions {
+                        profile: Some("uc".into()),
+                        expected_profile_hash: hash,
+                        seed: Some(42),
+                        mode: PromptMode::Literal,
+                    },
+                )
+                .await
+            }
+        };
+        let old = submit(service.clone(), owner, Uuid::now_v7(), None)
+            .await
+            .unwrap();
+        assert!(old.profile_snapshot.is_none());
+        service.profiles = profiles::Source::mounted(path.clone());
+        service.profiles.reload().await;
+        assert!(service.catalog().is_err());
+        let user = UserId::named("mounted-owner");
+        let id = Uuid::now_v7();
+        assert!(
+            submit(service.clone(), user.clone(), id, None)
+                .await
+                .is_err()
+        );
+        let mut next = serde_json::to_value(&*LEGACY).unwrap();
+        next["profiles"][1]["loras"][0]["strength"] = json!(0.6);
+        tokio::fs::write(&path, serde_json::to_vec(&next).unwrap())
+            .await
+            .unwrap();
+        service.profiles.reload().await;
+        let version = service.catalog().unwrap()["version"].clone();
+        assert_ne!(version, LEGACY.version());
+        let hash = service.catalog().unwrap()["profiles"][1]["hash"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let admitted = submit(service.clone(), user.clone(), id, Some(hash.clone()))
+            .await
+            .unwrap();
+        assert!(admitted.profile_snapshot.is_some());
+        tokio::fs::write(&path, b"{bad").await.unwrap();
+        service.profiles.reload().await;
+        assert_eq!(version, service.catalog().unwrap()["version"]);
+        tokio::fs::write(&path, serde_json::to_vec(&*LEGACY).unwrap())
+            .await
+            .unwrap();
+        service.profiles.reload().await;
+        tokio::fs::remove_file(&path).await.unwrap();
+        assert_eq!(service.catalog().unwrap()["version"], LEGACY.version());
+        let repeated = submit(service.clone(), user, id, Some(hash.clone()))
+            .await
+            .unwrap();
+        assert_eq!(repeated.id, admitted.id);
+        let new_owner = UserId::named("after-rollback");
+        let new_id = Uuid::now_v7();
+        assert!(
+            submit(service.clone(), new_owner.clone(), new_id, Some(hash))
+                .await
+                .is_err()
+        );
+        let after = submit(service.clone(), new_owner, new_id, None)
+            .await
+            .unwrap();
+        // A different worker has neither the file nor the proposed catalog.
+        service.profiles = profiles::Source::Legacy;
+        for (job, expected) in [(old, 0.7), (admitted, 0.6), (after, 0.7)] {
+            let stored = service.get(&job.id).await.unwrap().unwrap();
+            let graph = stored.resolved_profile().unwrap().workflow(
+                "test",
+                stored.sampler_seed(),
+                &[],
+                &[],
+            );
+            assert_eq!(graph["12"]["inputs"]["strength_model"], expected);
+            assert_eq!(graph["7"]["inputs"]["seed"], 42);
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_snapshot_fails_without_submission_or_queue_poisoning() {
+        let service = ImageGeneration::test("http://unused").await;
+        let mut job = service
+            .enqueue(
+                UserId::named("unsupported"),
+                ChannelId::generate(),
+                Uuid::now_v7(),
+                "test".into(),
+            )
+            .await
+            .unwrap();
+        job.profile_snapshot = Some(json!({"schema":"future"}));
+        assert!(service.save(&mut job).await.unwrap());
+        let mut null = serde_json::to_value(&job).unwrap();
+        null["profile_snapshot"] = Value::Null;
+        assert!(
+            decode_job(&null.to_string())
+                .unwrap()
+                .resolved_profile()
+                .is_err()
+        );
+        service.tick().await.unwrap();
+        let failed = service.get(&job.id).await.unwrap().unwrap();
+        assert_eq!(failed.state, "failed");
+        assert!(failed.error.unwrap().contains("profilversjon"));
+        assert!(failed.prompt_id.is_none());
     }
 
     #[tokio::test]
@@ -1294,7 +1477,8 @@ mod tests {
                 vec![],
                 GenerationOptions {
                     mode: PromptMode::Literal,
-                    profile: Profile::Uc,
+                    profile: Some("uc".into()),
+                    expected_profile_hash: None,
                     seed: Some(12345),
                 },
             )
@@ -1347,7 +1531,8 @@ mod tests {
         assert_eq!(edit.scene, Scene::Other);
         assert!(edit.sources.is_empty());
         assert!(edit.model.is_none());
-        let graph = Profile::Default.workflow(
+        let graph = legacy_workflow(
+            "default",
             &edit.prompt,
             1,
             edit.scene,

@@ -733,6 +733,31 @@ async fn imagegen_http_preview_review_and_unpublished_attachment_contract() {
     let app = build_router(state.clone(), state.operations.clone());
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let client = reqwest::Client::new();
+    let url = format!("http://{address}/api/v1/imagegen");
+    let catalog = client
+        .get(format!("{url}/profiles?participant=image-owner"))
+        .send()
+        .await
+        .unwrap();
+    assert!(catalog.status().is_success());
+    assert_eq!(catalog.headers()["cache-control"], "private, no-store");
+    let data = catalog.json::<serde_json::Value>().await.unwrap();
+    assert_eq!(data["schema"], "imagegen-profile/v1");
+    assert_eq!(data["profiles"][1]["id"], "uc");
+    assert!(!data.to_string().contains("safetensors"));
+    for (name, hash, status) in [("unknown", "", 400), ("uc", "stale", 409)] {
+        let failed=client.post(format!("{url}?participant=image-owner"))
+            .json(&serde_json::json!({"channel_id":channel.id,"request_id":uuid::Uuid::now_v7(),"prompt":"sea","profile":name,"expected_profile_hash":hash}))
+            .send().await.unwrap();
+        assert_eq!(failed.status().as_u16(), status);
+    }
+    assert!(
+        service
+            .list(owner.user.id.clone())
+            .await
+            .unwrap()
+            .is_empty()
+    );
     let request_id = uuid::Uuid::now_v7();
     let response=client.post(format!("http://{address}/api/v1/imagegen?participant=image-owner"))
         .json(&serde_json::json!({"channel_id":channel.id,"request_id":request_id,"prompt":"a blue sea"})).send().await.unwrap();

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Choose CI checks from a complete, known change range."""
 import argparse
+import html
 import json
 import os
 from pathlib import Path
@@ -50,6 +51,8 @@ CODEC_TOOLS = {'tools/build-media-runtime.sh', 'tools/verify-media-runtime.sh',
 RECOVERY_TOOLS = {'tools/seed-media-recovery.sql', 'tools/verify-media-recovery.sql',
                   'tools/reset-agent-memory-after-restore.sql'}
 BACKEND_PREFIXES = ('src/', 'crates/', 'migrations/')
+# Exact, reviewed additions only. A move is seen as D+A by --no-renames.
+PROFILE_ADDITIONS = {'src/imagegen/profiles.rs', 'crates/sproyt-image-profiles/src/lib.rs'}
 BACKEND_FILES = {
     'src/account_data.rs', 'src/agent.rs', 'src/auth.rs', 'src/chat.rs', 'src/chatbot.rs', 'src/config.rs', 'src/enrollment.rs',
     'src/github.rs', 'src/imagegen.rs', 'src/imagegen_prompt.rs', 'src/integration.rs', 'src/main.rs',
@@ -175,7 +178,7 @@ def application_scope(paths, force_full=False):
         return full_checks('build, dependencies, configuration or unclassified changes')
 
     backend_paths = {p for p in paths if p.startswith(BACKEND_PREFIXES)}
-    if any(not p.startswith(BACKEND_DIRECTORIES) and p not in BACKEND_FILES for p in backend_paths):
+    if any(not p.startswith(BACKEND_DIRECTORIES) and p not in (BACKEND_FILES | PROFILE_ADDITIONS) for p in backend_paths):
         return full_checks('unclassified backend source')
 
     application_auth = bool(paths & AUTH_SOURCES or any(p.startswith(AUTH_PREFIXES) for p in paths))
@@ -188,7 +191,7 @@ def application_scope(paths, force_full=False):
     }
     if application_auth:
         return result('full', 'application identity, session or access contract', **checks)
-    shared = any(p in {'src/chat.rs', 'src/protocol.rs'} or p.startswith(('src/domain/', 'crates/'))
+    shared = any(p in {'src/chat.rs', 'src/protocol.rs'} or (p.startswith(('src/domain/', 'crates/')) and p not in PROFILE_ADDITIONS)
                  or (p.startswith('src/web/') and p != 'src/web/imagegen.rs')
                  or p.startswith('assets/') for p in paths)
     if shared or paths & (POLICY | EXECUTION):
@@ -234,6 +237,18 @@ def event_base(event_name, event, manual_base):
     return manual_base if event_name == 'workflow_dispatch' else ''
 
 
+def structural_risk(entries):
+    additions = {path for status, path in entries if status == 'A'}
+    if additions & PROFILE_ADDITIONS and any(status in {'D', 'T'} for status, _ in entries):
+        return True
+    for status, path in entries:
+        if status == 'M' or not path.startswith(BACKEND_PREFIXES) or path.endswith('.md'):
+            continue
+        if status != 'A' or path not in PROFILE_ADDITIONS:
+            return True
+    return False
+
+
 def change_range(event_name, event, ref, manual_base, force_full):
     base = event_base(event_name, event, manual_base)
     if not re.fullmatch(r'[0-9a-f]{40}', base) or base == '0' * 40:
@@ -252,9 +267,7 @@ def change_range(event_name, event, ref, manual_base, force_full):
         if any(status not in {'A', 'D', 'M', 'T'} or not path for status, path in entries):
             return [], True
         paths = [path for _, path in entries]
-        structural_backend_change = any(status != 'M' and path.startswith(BACKEND_PREFIXES) and not path.endswith('.md')
-                                        for status, path in entries)
-        return paths, force_full or ref.startswith('refs/tags/') or structural_backend_change
+        return paths, force_full or ref.startswith('refs/tags/') or structural_risk(entries)
     except (OSError, subprocess.CalledProcessError, UnicodeError):
         return [], True
 
@@ -323,6 +336,12 @@ def main():
                           f"auth: **{selected['auth']}**; operations: **{selected['operations']}**. "
                           f"{selected['reason']}. Browser jobs: **{len(selected['browser_matrix']['include'])}**.\n\n"
                           f"Recovery decision: {selected['recovery_reason']}.\n")
+            summary.write("\n<details><summary>Changed inputs and selection rules</summary>\n\n")
+            for path in sorted(paths)[:100]:
+                rule = 'reviewed profile module' if path in PROFILE_ADDITIONS else scope([path])['reason']
+                safe_path = html.escape(json.dumps(path, ensure_ascii=True))
+                summary.write(f"- <code>{safe_path}</code> — {rule}\n")
+            summary.write("\n</details>\n")
 
 
 if __name__ == '__main__':

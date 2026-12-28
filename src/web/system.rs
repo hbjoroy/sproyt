@@ -15,13 +15,19 @@ pub(crate) struct VersionInfo {
     service: &'static str,
     version: &'static str,
     revision: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image_profiles: Option<serde_json::Value>,
 }
 
-pub(crate) async fn versionz() -> Json<VersionInfo> {
+pub(crate) async fn versionz(State(state): State<AppState>) -> Json<VersionInfo> {
     Json(VersionInfo {
         service: "sproyt",
         version: env!("CARGO_PKG_VERSION"),
         revision: BUILD_REVISION,
+        image_profiles: state
+            .imagegen
+            .as_ref()
+            .map(|service| service.profile_status()),
     })
 }
 

@@ -6,7 +6,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace]
-members = ["crates/sproyt-client-core", "crates/sproyt-protocol"]
+members = ["crates/sproyt-client-core", "crates/sproyt-protocol", "crates/sproyt-image-profiles"]
 exclude = ["vendor/sqlx-sqlite"]
 resolver = "3"
 
@@ -33,6 +33,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sproyt-image-profiles = { path = "crates/sproyt-image-profiles" }
 sproyt-protocol = { path = "crates/sproyt-protocol" }
 sha2 = "0.11"
 sqlx = { version = "0.8", features = ["chrono", "migrate", "postgres", "runtime-tokio-rustls", "sqlite", "uuid"] }

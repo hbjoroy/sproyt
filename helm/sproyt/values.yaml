@@ -8,6 +8,10 @@ capacityAdmission:
   image: registry-1.docker.io/bitnami/postgresql@sha256:65d7506622ce2649914947b698d822d56c208295ba7ee80c1b34e48b251ba0c1
 terminationGracePeriodSeconds: 30
 
+# Enable only once every shared-queue reader supports v1 job snapshots.
+imageProfiles:
+  enabled: false
+
 image:
   repository: oci.bjoroy.me/sproyt/sproyt
   tag: "0.1.0"

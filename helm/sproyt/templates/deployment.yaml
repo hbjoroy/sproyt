@@ -51,6 +51,10 @@ spec:
             - configMapRef:
                 name: {{ include "sproyt.fullname" . }}
           env:
+            {{- if .Values.imageProfiles.enabled }}
+            - name: SPROYT_IMAGE_PROFILES_FILE
+              value: /var/run/sproyt-profiles/profiles.json
+            {{- end }}
             {{- if .Values.secret.blockedAccountsExistingSecret }}
             - name: SPROYT_BLOCKED_ACCOUNT_IDS
               valueFrom:
@@ -184,6 +188,11 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if .Values.imageProfiles.enabled }}
+            - name: image-profiles
+              mountPath: /var/run/sproyt-profiles
+              readOnly: true
+            {{- end }}
             - name: character-portraits
               mountPath: /var/run/sproyt-identities
               readOnly: true
@@ -195,6 +204,12 @@ spec:
             - name: tmp
               mountPath: /tmp
       volumes:
+        {{- if .Values.imageProfiles.enabled }}
+        - name: image-profiles
+          configMap:
+            name: sproyt-image-profiles
+            optional: true
+        {{- end }}
         - name: character-portraits
           secret:
             secretName: sproyt-character-portraits-v1

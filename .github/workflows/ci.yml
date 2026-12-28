@@ -82,7 +82,7 @@ jobs:
         run: |
           echo '::error::Manual publication must use the reviewed main revision.'
           exit 1
-      - name: Check scope selection
+      - name: Check scope selection and profile release regression
         run: |
           python3 tools/test-ci-scope.py
           python3 tools/test-audit-dependencies.py
@@ -152,7 +152,9 @@ jobs:
         if: needs.changes.outputs.backend == 'true'
         env:
           SPROYT_FRONTEND_PREBUILT: "1"
-        run: cargo test --all-targets --all-features --locked
+        run: |
+          cargo test --locked -p sproyt-image-profiles
+          cargo test --all-targets --all-features --locked
 
       - name: Build browser server once for all shards
         if: needs.changes.outputs.browser != 'none'
@@ -361,6 +363,7 @@ jobs:
           cargo test postgres_saved_status_history_contract --locked
           cargo test postgres_notifications_share_the_repository_connection_budget --locked
           cargo test postgres_imagegen_uses_the_shared_connection_budget --locked
+          cargo test imagegen_postgres_queue_contract --locked
           cargo test postgres_channel_agent_access_contract --locked
           cargo test postgres_weather_followup_contract --locked
           cargo test postgres_conversation_followup_contract --locked

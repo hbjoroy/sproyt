@@ -17,6 +17,34 @@ spec.loader.exec_module(ci_scope)
 
 
 class ScopeTests(unittest.TestCase):
+    def test_profile_delivery_range_keeps_browser_and_storage_contracts(self):
+        paths = ['docs/image-generation.md', 'frontend/src/imagegen.ts',
+                 'frontend/src/ui/react/preview-imagegen.tsx', 'frontend/tests/imagegen-draft.test.ts',
+                 'frontend/tests/ui-react-imagegen.spec.ts', 'src/imagegen.rs',
+                 'src/web/imagegen.rs', 'tools/build-media-runtime.sh']
+        profile = 'src/imagegen/profiles.rs'
+        entries = [('M', path) for path in paths] + [('A', profile)]
+        with patch.object(subprocess, 'run') as ancestor, patch.object(subprocess, 'check_output') as diff:
+            ancestor.return_value.returncode = 0
+            for extra in ([], [('D', 'src/imagegen/old.rs')], [('A', 'src/imagegen/new.rs')],
+                          [('T', profile)], [('M', 'src/auth.rs')], [('M', 'unknown.conf')]):
+                diff.return_value = ''.join(f'{status}\0{path}\0' for status, path in entries + extra).encode()
+                changed, full = ci_scope.change_range('workflow_dispatch', {}, '', 'a' * 40, False)
+                selection = ci_scope.scope(changed, full)
+                if extra:
+                    self.assertEqual(selection['browser'], 'full', extra)
+                    continue
+                self.assertEqual(selection['browser'], 'imagegen')
+                self.assertTrue(all(selection[k] == 'true' for k in ('backend', 'postgres', 'codec')))
+                rows = selection['browser_matrix']['include']
+                self.assertEqual(len(rows), 3)
+                self.assertEqual({r['engine']: len(r['files']) for r in rows}, {'chromium': 5, 'webkit': 2})
+        graph = ci_scope.scope(['crates/sproyt-image-profiles/src/lib.rs'])
+        self.assertEqual((graph['browser'], graph['backend'], graph['postgres']), ('none', 'true', 'true'))
+        self.assertEqual(ci_scope.scope(['crates/sproyt-image-profiles/src/unknown.rs'])['browser'], 'full')
+        self.assertTrue(ci_scope.structural_risk([('D', profile)]))
+        self.assertTrue(ci_scope.structural_risk([('T', profile)]))
+
     def test_identity_provider_changes_run_contracts_without_application_rebuild(self):
         for paths in ([path] for path in ci_scope.IDENTITY):
             result = ci_scope.scope(paths)

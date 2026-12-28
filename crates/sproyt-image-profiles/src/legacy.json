@@ -1,0 +1,41 @@
+{
+  "schema": "imagegen-profile/v1",
+  "profiles": [
+    {
+      "id": "default",
+      "graph": "qwen-edit-v1",
+      "model": "qwen-edit-2511-fp8",
+      "encoder": "qwen-2.5-vl-7b-fp8",
+      "vae": "qwen-image",
+      "loras": [
+        {
+          "id": "lightning-4-v1",
+          "strength": 1
+        }
+      ],
+      "steps": 4,
+      "width": 1024,
+      "height": 768
+    },
+    {
+      "id": "uc",
+      "graph": "qwen-edit-v1",
+      "model": "qwen-edit-2511-fp8",
+      "encoder": "qwen-2.5-vl-7b-fp8",
+      "vae": "qwen-image",
+      "loras": [
+        {
+          "id": "edit-plus",
+          "strength": 0.7
+        },
+        {
+          "id": "lightning-4-v1",
+          "strength": 1
+        }
+      ],
+      "steps": 4,
+      "width": 1024,
+      "height": 768
+    }
+  ]
+}

@@ -457,6 +457,10 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
             post(crate::web::media_uploads::complete),
         )
         .route(
+            "/api/v1/imagegen/profiles",
+            get(crate::web::imagegen::profiles),
+        )
+        .route(
             "/api/v1/imagegen",
             get(crate::web::imagegen::list).post(crate::web::imagegen::enqueue),
         )

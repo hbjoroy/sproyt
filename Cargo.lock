@@ -2744,6 +2744,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "sproyt-image-profiles",
  "sproyt-protocol",
  "sqlx",
  "thiserror 2.0.21",
@@ -2764,6 +2765,16 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "sproyt-image-profiles"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
 ]
 
 [[package]]

@@ -11,6 +11,11 @@ type Job = { id: string; channel_id: string; prompt: string; state: string; [key
 async function fixture(page: Page) {
   const bundle = await readFile(new URL("../dist/app.js", import.meta.url), "utf8");
   await page.route(/\/assets\/app\/[^/]+\/app.js$/, route => route.fulfill({ contentType: "text/javascript", body: bundle }));
+  await page.route(/\/api\/v1\/imagegen\/profiles(?:\?.*)?$/, route => route.fulfill({ json: { schema: "imagegen-profile/v1", profiles: [
+      { id: "default", settings: "Qwen", hash: "a".repeat(64) },
+      { id: "uc", settings: "Qwen Image Edit Plus", hash: "b".repeat(64) },
+      { id: "studio", settings: "Studioprofil", hash: "c".repeat(64) }
+    ] } }));
   let polls = 0;
   let holdPoll: Promise<void> = Promise.resolve();
   let job: Job | null = null;
@@ -211,6 +216,9 @@ test("profile help stays private and the selected profile and seed reach the wor
   const input = preview.getByRole("textbox", { name: "Skriv melding" });
   await expect(input).toBeEnabled({ timeout: 15000 });
   const inbox = preview.getByRole("region", { name: "Private biletmeldingar" });
+  await input.fill("/imagegen cfg list");
+  await input.press("Control+Enter");
+  await expect(inbox.getByText(/default, uc, studio/)).toBeVisible();
   await input.fill("/imagegen cfg info uc");
   await input.press("Control+Enter");
   await expect(inbox.getByText(/Qwen Image Edit Plus/)).toBeVisible();
@@ -219,7 +227,7 @@ test("profile help stays private and the selected profile and seed reach the wor
   await input.press("Control+Enter");
   await inbox.getByText("Sjå innsend biletprompt (literal)").click();
   await expect(inbox.getByText("uc · Qwen Image Edit 2511 FP8 · Seed 12345")).toBeVisible();
-  expect(state.submissions[0]).toMatchObject({ mode: "literal", profile: "uc", seed: 12345, prompt: "A blue teapot" });
+  expect(state.submissions[0]).toMatchObject({ mode: "literal", profile: "uc", expected_profile_hash: "b".repeat(64), seed: 12345, prompt: "A blue teapot" });
   expect(state.sent.filter(command => command.type === "send_message")).toHaveLength(0);
 });
 

@@ -11,7 +11,7 @@ test("image profiles support literal, fixed seeds, quoted keywords and private h
   assert.equal(fallbackImageDraft({ profile: "uc", prompt: "Sea", mode: "literal", fixedSeed: true, seed: 0 }), '/imagegen cfg uc seed 0 literal "Sea"');
   assert.equal(fallbackImageDraft({ profile: "uc", prompt: "Sea", mode: "expanded", fixedSeed: false, seed: 42 }), '/imagegen cfg uc "Sea"');
   assert.equal(imagePrompt("/imagegen cfg list"), "");
-  for (const invalid of ["", "uc", "unknown sea", "info unknown", "uc seed -1 sea", "default seed 9007199254740992 sea"]) {
+  for (const invalid of ["", "uc", "../bad sea", "info bad/name", "uc seed -1 sea", "default seed 9007199254740992 sea"]) {
     assert.throws(() => imageRequest("/imagegen cfg " + invalid));
   }
 });
@@ -46,6 +46,11 @@ test("imagegen decline restores original literal draft and thread only after suc
   };
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
   const http = { request: async (path: string, init?: RequestInit) => {
+    if (path.endsWith("/profiles")) return Response.json({ schema: "imagegen-profile/v1", profiles: [
+      { id: "default", settings: "Qwen", hash: "a".repeat(64) },
+      { id: "uc", settings: "Qwen Image Edit Plus", hash: "b".repeat(64) },
+      { id: "studio", settings: "Studioprofil", hash: "c".repeat(64) }
+    ] });
     if (path.endsWith("/review")) {
       await reviewDelay;
       if (failReview) throw new Error("Offline");
@@ -67,12 +72,18 @@ test("imagegen decline restores original literal draft and thread only after suc
   try {
     const workshop = owner();
     await workshop.submit("/imagegen cfg list", "channel-1");
+    assert.match(workshop.getSnapshot().status, /studio/);
+    await workshop.submit("/imagegen cfg info studio", "channel-1");
+    assert.match(workshop.getSnapshot().status, /Studioprofil/);
+    assert.equal(fallbackImageDraft({ profile: "studio", prompt: "Sea", mode: "literal" }), '/imagegen cfg studio literal "Sea"');
+    await assert.rejects(workshop.submit("/imagegen cfg unknown test", "channel-1"), /Ukjend biletprofil/);
     await workshop.submit("/imagegen cfg info uc", "channel-1");
     assert.match(workshop.getSnapshot().status, /Qwen Image Edit Plus/);
     assert.equal(submissions.length, 0);
     const original = '/imagegen cfg uc seed 12345 literal "Keep the sky. Change the sea."';
     await workshop.submit(original, "channel-1", [], "root-1");
     assert.equal(submissions[0]?.profile, "uc");
+    assert.equal(submissions[0]?.expected_profile_hash, "b".repeat(64));
     assert.equal(submissions[0]?.seed, 12345);
     assert.equal(submissions[0]?.prompt, "Keep the sky. Change the sea.");
     assert.equal(workshop.getSnapshot().jobs[0]?.settings, "uc · Qwen · Seed 12345");

@@ -82,8 +82,13 @@ use web::assets::{PWA_MANIFEST, SERVICE_WORKER, WAVE_LOGO_192, WAVE_LOGO_512};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("release-news") {
-        return release_news::run(args).await;
+    match args.next().as_deref() {
+        Some("release-news") => return release_news::run(args).await,
+        Some("check-image-profiles") => {
+            let path = args.next().ok_or("expected image profile file")?;
+            return imagegen::check_profiles(std::path::Path::new(&path)).await;
+        }
+        _ => {}
     }
     server::run().await
 }

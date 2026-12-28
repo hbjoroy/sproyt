@@ -24,6 +24,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY vendor/sqlx-sqlite/ ./vendor/sqlx-sqlite/
 COPY crates/sproyt-client-core/Cargo.toml crates/sproyt-client-core/Cargo.toml
 COPY crates/sproyt-protocol/Cargo.toml crates/sproyt-protocol/Cargo.toml
+COPY crates/sproyt-image-profiles/ ./crates/sproyt-image-profiles/
 ARG TARGETARCH
 RUN case "$TARGETARCH" in \
       amd64) rust_target=x86_64-unknown-linux-musl ;; \
@@ -62,6 +63,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY vendor/sqlx-sqlite/ ./vendor/sqlx-sqlite/
 COPY crates/sproyt-client-core/Cargo.toml crates/sproyt-client-core/Cargo.toml
 COPY crates/sproyt-protocol/Cargo.toml crates/sproyt-protocol/Cargo.toml
+COPY crates/sproyt-image-profiles/ ./crates/sproyt-image-profiles/
 RUN mkdir -p src crates/sproyt-client-core/src crates/sproyt-protocol/src \
     && printf 'fn main() {}\n' > src/main.rs \
     && printf 'pub fn placeholder() {}\n' > crates/sproyt-client-core/src/lib.rs \
