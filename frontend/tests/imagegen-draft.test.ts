@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HttpClient } from "../src/api";
-import { createImageGeneration, fallbackImageDraft } from "../src/imagegen";
+import { createImageGeneration, fallbackImageDraft, imageRequest, imagePrompt } from "../src/imagegen";
+
+test("image profiles support literal, fixed seeds, quoted keywords and private help", () => {
+  assert.deepEqual(imageRequest('/imagegen cfg UC seed 0 literal "Sea"'), { profile: "uc", seed: 0, mode: "literal", prompt: "Sea" });
+  assert.deepEqual(imageRequest('/imagegen cfg default "literal sea"'), { profile: "default", mode: "expanded", prompt: "literal sea" });
+  assert.deepEqual(imageRequest('/imagegen cfg uc Sea'), { profile: "uc", mode: "expanded", prompt: "Sea" });
+  assert.deepEqual(imageRequest('/imagegen "cfg uc Sea"'), { mode: "expanded", prompt: "cfg uc Sea" });
+  assert.equal(fallbackImageDraft({ profile: "uc", prompt: "Sea", mode: "literal", fixedSeed: true, seed: 0 }), '/imagegen cfg uc seed 0 literal "Sea"');
+  assert.equal(fallbackImageDraft({ profile: "uc", prompt: "Sea", mode: "expanded", fixedSeed: false, seed: 42 }), '/imagegen cfg uc "Sea"');
+  assert.equal(imagePrompt("/imagegen cfg list"), "");
+  for (const invalid of ["", "uc", "unknown sea", "info unknown", "uc seed -1 sea", "default seed 9007199254740992 sea"]) {
+    assert.throws(() => imageRequest("/imagegen cfg " + invalid));
+  }
+});
 
 class ElementStub {
   hidden = false;
@@ -20,6 +33,7 @@ test("imagegen decline restores original literal draft and thread only after suc
   const storage = new Map<string, string>();
   const restoreCalls: unknown[][] = [];
   let job: Record<string, unknown> | null = null;
+  const submissions: Record<string, unknown>[] = [];
   let failReview = false;
   let identity = "person-1";
   let allowRestore = true;
@@ -40,7 +54,8 @@ test("imagegen decline restores original literal draft and thread only after suc
     }
     if (init?.method === "POST") {
       const body = JSON.parse(String(init.body));
-      job = { id: "image-1", channel_id: body.channel_id, state: "ready", prompt: body.prompt, mode: body.mode };
+      submissions.push(body);
+      job = { ...body, id: "image-1", state: "ready", fixed_seed: body.seed !== undefined, settings: "Qwen" };
       return Response.json({ job });
     }
     return Response.json({ jobs: job ? [job] : [] });
@@ -50,8 +65,17 @@ test("imagegen decline restores original literal draft and thread only after suc
     channelName: id => id, attach: () => { throw new Error("Decline must never attach"); },
     restorePrompt: (...args) => { restoreCalls.push(args); return allowRestore; } });
   try {
-    const original = '/imagegen literal "Keep the sky. Change the sea."';
-    await owner().submit(original, "channel-1", [], "root-1");
+    const workshop = owner();
+    await workshop.submit("/imagegen cfg list", "channel-1");
+    await workshop.submit("/imagegen cfg info uc", "channel-1");
+    assert.match(workshop.getSnapshot().status, /Qwen Image Edit Plus/);
+    assert.equal(submissions.length, 0);
+    const original = '/imagegen cfg uc seed 12345 literal "Keep the sky. Change the sea."';
+    await workshop.submit(original, "channel-1", [], "root-1");
+    assert.equal(submissions[0]?.profile, "uc");
+    assert.equal(submissions[0]?.seed, 12345);
+    assert.equal(submissions[0]?.prompt, "Keep the sky. Change the sea.");
+    assert.equal(workshop.getSnapshot().jobs[0]?.settings, "uc · Qwen · Seed 12345");
     const reloaded = owner();
     await reloaded.refresh();
     failReview = true;
