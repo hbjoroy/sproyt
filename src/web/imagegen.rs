@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     domain::{ChannelId, MediaId, MediaUpload, UserId},
-    imagegen::{ImageGeneration, Job, PromptMode},
+    imagegen::{GenerationOptions, ImageGeneration, Job, Profile, PromptMode},
     server::AppState,
     web::{
         http::{WsQuery, auth_error_response, authenticate_http, chat_error_response},
@@ -45,6 +45,9 @@ pub(crate) struct Request {
     #[serde(default)]
     mode: PromptMode,
     #[serde(default)]
+    profile: Profile,
+    seed: Option<u64>,
+    #[serde(default)]
     reference_ids: Vec<String>,
 }
 
@@ -71,6 +74,13 @@ pub(crate) async fn enqueue(
         .await
     {
         return chat_error_response(e);
+    }
+    if body.seed.is_some_and(|seed| seed > 9_007_199_254_740_991) {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Seed exceeds the safe integer range.",
+        )
+            .into_response();
     }
     let prompt = body.prompt.trim();
     if prompt.is_empty() || prompt.chars().count() > 2000 {
@@ -218,13 +228,17 @@ pub(crate) async fn enqueue(
         }
     }
     match service
-        .enqueue_with_mode(
+        .enqueue_with_options(
             principal.user.id,
             channel,
             body.request_id,
             prompt.into(),
             references,
-            body.mode,
+            GenerationOptions {
+                mode: body.mode,
+                profile: body.profile,
+                seed: body.seed,
+            },
         )
         .await
     {
@@ -459,6 +473,14 @@ mod tests {
                 .mode,
             crate::imagegen::PromptMode::Expanded
         );
+        let mut profiled = base.clone();
+        profiled["profile"] = serde_json::json!("uc");
+        profiled["seed"] = serde_json::json!(0);
+        let request = serde_json::from_value::<super::Request>(profiled.clone()).unwrap();
+        assert_eq!(request.profile, Profile::Uc);
+        assert_eq!(request.seed, Some(0));
+        profiled["profile"] = serde_json::json!("unknown");
+        assert!(serde_json::from_value::<super::Request>(profiled).is_err());
         let mut literal = base.clone();
         literal["mode"] = serde_json::json!("literal");
         assert_eq!(

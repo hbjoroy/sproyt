@@ -64,6 +64,7 @@ export function PreviewImageGeneration({ owner, channelId, showResume, threadId 
           <summary>Sjå innsend biletprompt ({job.mode})</summary>
           <p>{job.expansion.prompt}</p>
           <p>{[job.expansion.model, job.expansion.style, job.expansion.warning].filter(Boolean).join(" · ")}</p>
+          {job.settings && <p>{job.settings}</p>}
           {job.expansion.sources.map(source => <p key={source}><a href={source} target="_blank" rel="noopener noreferrer">Kjelde: {new URL(source).pathname.slice(6).replaceAll("_", " ")}</a></p>)}
         </details>}
         {job.visualReferences.length > 0 && <details>

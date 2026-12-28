@@ -17,6 +17,15 @@ use crate::{
 
 pub(crate) mod avatar;
 pub(crate) mod identity;
+mod profiles;
+pub(crate) use profiles::Profile;
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct GenerationOptions {
+    pub mode: PromptMode,
+    pub profile: Profile,
+    pub seed: Option<u64>,
+}
 
 const MAX_IMAGE: usize = 8 * 1024 * 1024;
 const RETENTION: i64 = 7 * 24 * 3600;
@@ -65,6 +74,10 @@ pub(crate) struct Job {
     pub prompt: String,
     #[serde(default)]
     pub mode: PromptMode,
+    #[serde(default)]
+    profile: Profile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seed: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_identity: Option<AgentIdentityBinding>,
     #[serde(default)]
@@ -83,10 +96,16 @@ pub(crate) struct Job {
 }
 
 impl Job {
+    fn sampler_seed(&self) -> u64 {
+        self.seed.unwrap_or(self.created_at as u64)
+    }
+
     pub fn view(&self) -> Value {
         json!({"id":self.id,"channel_id":self.channel_id,"state":self.state,
             "prompt":self.prompt,"mode":self.mode,"created_at":self.created_at,"error":self.error,
             "media":self.media,"expansion":self.expansion,
+            "profile":self.profile,"seed":self.sampler_seed(),"fixed_seed":self.seed.is_some(),
+            "settings":self.profile.settings(),
             "reference_count":self.reference_ids.len(),
             "character_id":self.agent_identity.as_ref().map(|id|id.identity_id.as_str()).or_else(||maria_requested(&self.prompt).then_some("maria")),
             "visual_references":self.geographic_references()})
@@ -153,6 +172,8 @@ impl ImageGeneration {
             state: "queued".into(),
             prompt,
             mode: PromptMode::Expanded,
+            profile: Profile::Default,
+            seed: None,
             agent_identity: Some(AgentIdentityBinding {
                 publication_id: publication.into(),
                 identity_id,
@@ -330,6 +351,34 @@ impl ImageGeneration {
         references: Vec<(String, String)>,
         mode: PromptMode,
     ) -> Result<Job, Error> {
+        self.enqueue_with_options(
+            owner,
+            channel,
+            request,
+            prompt,
+            references,
+            GenerationOptions {
+                mode,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    pub async fn enqueue_with_options(
+        &self,
+        owner: UserId,
+        channel: crate::domain::ChannelId,
+        request: Uuid,
+        prompt: String,
+        references: Vec<(String, String)>,
+        options: GenerationOptions,
+    ) -> Result<Job, Error> {
+        let GenerationOptions {
+            mode,
+            profile,
+            seed,
+        } = options;
         if references.len() > 3 {
             return Err("too many reference images".into());
         }
@@ -345,6 +394,8 @@ impl ImageGeneration {
         if let Some(job) = self.get(&id).await? {
             if job.channel_id != channel
                 || job.mode != mode
+                || job.profile != profile
+                || job.seed != seed
                 || job.prompt != prompt
                 || job.reference_ids != reference_ids
             {
@@ -361,6 +412,8 @@ impl ImageGeneration {
             state: "queued".into(),
             prompt,
             mode,
+            profile,
+            seed,
             agent_identity: None,
             expansion,
             reference_ids,
@@ -407,6 +460,8 @@ impl ImageGeneration {
         if let Some(existing) = self.get(&job.id).await? {
             if existing.channel_id != job.channel_id
                 || existing.mode != job.mode
+                || existing.profile != job.profile
+                || existing.seed != job.seed
                 || existing.prompt != job.prompt
                 || existing.reference_ids != job.reference_ids
             {
@@ -705,7 +760,7 @@ impl Gateway {
             uploaded.push(format!("sproyt-private/{filename}"));
         }
         let response: Value = self.http.post(format!("{}/prompt", self.base))
-            .json(&json!({"prompt": workflow(job.expansion.as_ref().map(|e| e.prompt.as_str()).unwrap_or(&job.prompt), job.created_at as u64, job.expansion.as_ref().map(|e| e.scene).unwrap_or_default(), &uploaded), "client_id":job.id,
+            .json(&json!({"prompt": job.profile.workflow(job.expansion.as_ref().map(|e| e.prompt.as_str()).unwrap_or(&job.prompt), job.sampler_seed(), job.expansion.as_ref().map(|e| e.scene).unwrap_or_default(), &uploaded), "client_id":job.id,
                 "extra_data":{"extra_pnginfo":{"reference_photos":job.geographic_references(),"character_id":job.agent_identity.as_ref().map(|id|id.identity_id.as_str()).or_else(||maria_requested(&job.prompt).then_some("maria"))}}}))
             .send().await?.error_for_status()?.json().await?;
         let id = response["prompt_id"].as_str().ok_or("missing prompt id")?;
@@ -781,39 +836,6 @@ fn visual_references(scene: Scene) -> Vec<Value> {
         refs.push(json!({"title":"Strandlinja i Paroikia","url":"https://commons.wikimedia.org/wiki/File:Paros_Parikia_01.jpg","credit":"Olaf Tausch · CC BY 3.0"}));
     }
     refs
-}
-
-pub(crate) fn workflow(prompt: &str, seed: u64, scene: Scene, uploaded: &[String]) -> Value {
-    let mut graph = json!({
-        "1":{"class_type":"UNETLoader","inputs":{"unet_name":"qwen_image_edit_2511_fp8mixed.safetensors","weight_dtype":"default"}},
-        "2":{"class_type":"CLIPLoader","inputs":{"clip_name":"qwen_2.5_vl_7b_fp8_scaled.safetensors","type":"qwen_image","device":"default"}},
-        "3":{"class_type":"VAELoader","inputs":{"vae_name":"qwen_image_vae.safetensors"}},
-        "4":{"class_type":"TextEncodeQwenImageEditPlus","inputs":{"prompt":prompt,"clip":["2",0],"vae":["3",0]}},
-        "5":{"class_type":"ConditioningZeroOut","inputs":{"conditioning":["4",0]}},
-        "6":{"class_type":"EmptySD3LatentImage","inputs":{"width":1024,"height":768,"batch_size":1}},
-        "7":{"class_type":"KSampler","inputs":{"model":["11",0],"positive":["4",0],"negative":["5",0],"latent_image":["6",0],"seed":seed,"steps":4,"cfg":1,"sampler_name":"euler","scheduler":"simple","denoise":1}},
-        "8":{"class_type":"VAEDecode","inputs":{"samples":["7",0],"vae":["3",0]}},
-        "9":{"class_type":"SaveImage","inputs":{"images":["8",0],"filename_prefix":"Sproyt-Qwen-References"}},
-        "10":{"class_type":"LoraLoaderModelOnly","inputs":{"model":["1",0],"lora_name":"Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors","strength_model":1}},
-        "11":{"class_type":"ModelSamplingAuraFlow","inputs":{"model":["10",0],"shift":3.1}}
-    });
-    // Fixed, reviewed input files on Santorini. No client-supplied paths or URLs.
-    let references: &[&str] = match scene {
-        Scene::Paroikia => &["artemis-jean-housen.jpg", "paroikia-olaf-tausch.jpg"],
-        Scene::Coast => &["artemis-jean-housen.jpg"],
-        Scene::Other => &[],
-    };
-    let paths = uploaded
-        .iter()
-        .cloned()
-        .chain(references.iter().map(|f| format!("sproyt-references/{f}")));
-    for (i, file) in paths.take(3).enumerate() {
-        let n = 20 + i * 4;
-        graph[n.to_string()] = json!({"class_type":"LoadImage","inputs":{"image":file}});
-        graph[(n + 1).to_string()] = json!({"class_type":"ImageScaleToTotalPixels","inputs":{"image":[n.to_string(),0],"upscale_method":"lanczos","megapixels":0.5,"resolution_steps":16}});
-        graph["4"]["inputs"][format!("image{}", i + 1)] = json!([(n + 1).to_string(), 0]);
-    }
-    graph
 }
 
 #[cfg(test)]
@@ -913,7 +935,8 @@ mod tests {
             let uploads: Vec<String> = (0..count)
                 .map(|i| format!("sproyt-private/draft-{i}.jpg"))
                 .collect();
-            let graph = workflow("Paint these subjects", 42, Scene::Paroikia, &uploads);
+            let graph =
+                Profile::Default.workflow("Paint these subjects", 42, Scene::Paroikia, &uploads);
             assert_eq!(
                 graph
                     .as_object()
@@ -999,7 +1022,7 @@ mod tests {
     #[test]
     fn scenes_route_only_appropriate_visual_references() {
         for (scene, count) in [(Scene::Other, 0), (Scene::Coast, 1), (Scene::Paroikia, 2)] {
-            let graph = workflow("Two friends", 42, scene, &[]);
+            let graph = Profile::Default.workflow("Two friends", 42, scene, &[]);
             let nodes = graph.as_object().unwrap();
             assert_eq!(
                 nodes
@@ -1083,6 +1106,62 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+    }
+
+    #[test]
+    fn uc_changes_only_the_model_chain() {
+        let uploaded = ["draft.jpg".into()];
+        let default = Profile::Default.workflow("Harbour", 42, Scene::Paroikia, &uploaded);
+        let mut uc = Profile::Uc.workflow("Harbour", 42, Scene::Paroikia, &uploaded);
+        assert!(default.get("12").is_none());
+        assert_eq!(default["10"]["inputs"]["model"], json!(["1", 0]));
+        assert_eq!(uc["10"]["inputs"]["model"], json!(["12", 0]));
+        let extra = uc.as_object_mut().unwrap().remove("12").unwrap();
+        assert_eq!(
+            extra,
+            json!({"class_type":"LoraLoaderModelOnly","inputs":{
+                "model":["1",0],"lora_name":"qwen-image-edit-plus-nsfw-lora.safetensors","strength_model":0.7
+            }})
+        );
+        uc["10"]["inputs"]["model"] = extra["inputs"]["model"].clone();
+        assert_eq!(uc, default);
+    }
+
+    #[tokio::test]
+    async fn profile_and_seed_are_durable_and_part_of_request_identity() {
+        let service = ImageGeneration::test("http://unused").await;
+        let channel = ChannelId::generate();
+        let id = Uuid::now_v7();
+        let submit = |profile, seed| {
+            service.enqueue_with_options(
+                UserId::named("profile-owner"),
+                channel.clone(),
+                id,
+                "Teapot".into(),
+                vec![],
+                GenerationOptions {
+                    profile,
+                    seed,
+                    mode: PromptMode::Expanded,
+                },
+            )
+        };
+        let job = submit(Profile::Uc, Some(0)).await.unwrap();
+        let same = submit(Profile::Uc, Some(0)).await.unwrap();
+        assert_eq!(same.id, job.id);
+        let view = same.view();
+        assert_eq!(view["profile"], "uc");
+        assert_eq!(view["seed"], 0);
+        assert_eq!(view["fixed_seed"], true);
+        assert!(submit(Profile::Default, Some(0)).await.is_err());
+        assert!(submit(Profile::Uc, None).await.is_err());
+        assert!(submit(Profile::Uc, Some(9)).await.is_err());
+        let mut data = serde_json::to_value(&job).unwrap();
+        data.as_object_mut().unwrap().remove("profile");
+        data.as_object_mut().unwrap().remove("seed");
+        let legacy = decode_job(&data.to_string()).unwrap();
+        assert_eq!(legacy.profile, Profile::Default);
+        assert_eq!(legacy.sampler_seed(), job.created_at as u64);
     }
 
     #[tokio::test]
@@ -1207,13 +1286,17 @@ mod tests {
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let service = ImageGeneration::test(&format!("http://{address}")).await;
         let job = service
-            .enqueue_with_mode(
+            .enqueue_with_options(
                 UserId::named("literal-worker"),
                 ChannelId::generate(),
                 Uuid::now_v7(),
                 "A plain blue square".into(),
                 vec![],
-                PromptMode::Literal,
+                GenerationOptions {
+                    mode: PromptMode::Literal,
+                    profile: Profile::Uc,
+                    seed: Some(12345),
+                },
             )
             .await
             .unwrap();
@@ -1223,6 +1306,11 @@ mod tests {
         assert_eq!(saved.expansion.unwrap().prompt, "A plain blue square");
         let submitted = captured.lock().await;
         assert_eq!(submitted["prompt"]["4"]["inputs"]["prompt"], job.prompt);
+        assert_eq!(submitted["prompt"]["7"]["inputs"]["seed"], 12345);
+        assert_eq!(
+            submitted["prompt"]["10"]["inputs"]["model"],
+            json!(["12", 0])
+        );
         assert!(submitted["prompt"]["20"].is_null());
         assert_eq!(
             submitted["extra_data"]["extra_pnginfo"]["reference_photos"],
@@ -1259,7 +1347,7 @@ mod tests {
         assert_eq!(edit.scene, Scene::Other);
         assert!(edit.sources.is_empty());
         assert!(edit.model.is_none());
-        let graph = workflow(
+        let graph = Profile::Default.workflow(
             &edit.prompt,
             1,
             edit.scene,

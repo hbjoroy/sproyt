@@ -27,6 +27,7 @@ async function fixture(page: Page) {
     if (route.request().method() === "POST") {
       const request = route.request().postDataJSON(); submissions.push(request);
       job = { id: "react-job", channel_id: request.channel_id, prompt: request.prompt, mode: request.mode, state: "ready",
+        profile: request.profile, seed: request.seed, fixed_seed: request.seed !== undefined, settings: "Qwen Image Edit 2511 FP8",
         expansion: { prompt: "A careful composition", model: "test-model", style: "painting", warning: "Check details", sources: ["https://en.wikipedia.org/wiki/Paros", "javascript:alert(1)"] },
         visual_references: [{ title: "Paros photo", url: "https://commons.wikimedia.org/wiki/File:Paros.jpg", credit: "Photographer · CC BY" }, { title: "unsafe", url: "javascript:alert(1)", credit: "none" }] };
       return route.fulfill({ json: { job } });
@@ -201,6 +202,25 @@ test("thread image command uses its references and review restores only that thr
   await expect(reply).toHaveValue("Private thread caption");
   await expect(preview.locator(".sp-channel-pane").getByRole("button", { name: "Fjern generated.png" })).toHaveCount(0);
   expect(state.sent.filter(command => command.type === "send_message").map(command => command.payload.body)).toEqual([rootTitle]);
+});
+
+test("profile help stays private and the selected profile and seed reach the workshop", async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto("/?participant=react-image-profile&ui=react");
+  const preview = page.locator("#sproyt-react-preview");
+  const input = preview.getByRole("textbox", { name: "Skriv melding" });
+  await expect(input).toBeEnabled({ timeout: 15000 });
+  const inbox = preview.getByRole("region", { name: "Private biletmeldingar" });
+  await input.fill("/imagegen cfg info uc");
+  await input.press("Control+Enter");
+  await expect(inbox.getByText(/Qwen Image Edit Plus/)).toBeVisible();
+  expect(state.submissions).toHaveLength(0);
+  await input.fill('/imagegen cfg uc seed 12345 literal "A blue teapot"');
+  await input.press("Control+Enter");
+  await inbox.getByText("Sjå innsend biletprompt (literal)").click();
+  await expect(inbox.getByText("uc · Qwen Image Edit 2511 FP8 · Seed 12345")).toBeVisible();
+  expect(state.submissions[0]).toMatchObject({ mode: "literal", profile: "uc", seed: 12345, prompt: "A blue teapot" });
+  expect(state.sent.filter(command => command.type === "send_message")).toHaveLength(0);
 });
 
 test("literal command carries mode and displays submitted prompt details", async ({ page }) => {

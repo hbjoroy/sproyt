@@ -54,6 +54,33 @@ compact `identity.txt` instructions; the remaining images document expression,
 wardrobe, rear/profile and style variations. A new server build and deployment
 are required to activate this integration on an existing installation.
 
+## Model profiles
+
+Choose a profile per request. Both use the same Qwen 2.5 VL encoder, Qwen Image
+Edit 2511, VAE, reference handling and four-step Lightning acceleration.
+
+- `/imagegen "A blue teapot"` keeps the default workflow.
+- `/imagegen cfg uc "A blue teapot"` adds the model-only
+  `qwen-image-edit-plus-nsfw-lora.safetensors` at strength 0.7 before Lightning.
+- `/imagegen cfg list` and `/imagegen cfg info uc` display private help locally.
+- For a controlled comparison, run `/imagegen cfg default seed 12345 literal "A blue teapot"`,
+  review the result, then repeat with `uc` in place of `default`. Keep draft
+  references identical. A seed controls sampling noise. Expanded text may vary.
+
+Use the order `cfg <default|uc> [seed <integer>] [literal] "prompt"`.
+Quote text that starts with a reserved word such as `cfg`. Unknown profile
+names fail before queueing. The server accepts only named profiles and optional
+seeds from 0 to 9007199254740991. Omitting the seed retains the creation-time
+seed. The private prompt details show the profile, settings and effective seed.
+Avatar and agent requests continue to use the default workflow.
+
+Profiles are defined in `src/imagegen/profiles.rs`. Confirm the extra LoRA
+is present in ComfyUI before enabling use of uc. The job JSON stores profile
+and optional seed and both participate in retry matching. Older jobs default to
+the original workflow. Upgrade **all workers sharing the queue**, including
+canary, before using the new commands. Old workers ignore the new fields and
+could run the default workflow instead. Drain profiled jobs before rollback.
+
 ## Configuration
 
 Set `SPROYT_COMFYUI_URL` to the private ComfyUI image server, for example
@@ -62,7 +89,7 @@ this as `config.comfyuiUrl`, with `networkPolicy.comfyuiCidrs` and
 `networkPolicy.comfyuiPort` for narrowly scoped network access. ComfyUI must
 remain a trusted private service: Sprøyt does not expose its API to browsers.
 
-The fixed server graph uses `qwen_image_edit_2511_fp8mixed.safetensors`,
+The default server graph uses `qwen_image_edit_2511_fp8mixed.safetensors`,
 `qwen_2.5_vl_7b_fp8_scaled.safetensors`, `qwen_image_vae.safetensors`, and
 `Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors`. It generates
 1024×768 PNG images with four Euler/simple steps, CFG 1 and AuraFlow shift 3.1.
