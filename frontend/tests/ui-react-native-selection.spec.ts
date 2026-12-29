@@ -39,7 +39,7 @@ test("Native message text selection survives long press; explicit reactions work
   await body.dispatchEvent("pointercancel", { pointerType: "touch" });
   await expect(picker).toHaveCount(0);
   await message.getByRole("button", { name: "Legg til reaksjon" }).click();
-  await picker.getByRole("button", { name: "Tommel opp, ja, bra" }).click();
+  await picker.getByRole("button", { name: "Tommel opp", exact: true }).click();
   await expect(message.getByRole("button", { name: "👍: 1 reaksjonar" })).toBeVisible();
   await message.getByRole("button", { name: "Svar i tråd" }).click();
   const thread = preview.locator(".sp-thread-pane");
@@ -54,10 +54,10 @@ test("Native message text selection survives long press; explicit reactions work
   const replyMessage = thread.locator("[data-message-id]").filter({ hasText: replyBody });
   await replyMessage.getByRole("button", { name: "Legg til reaksjon" }).click();
   expect(errors).toEqual([]);
-  await picker.getByRole("button", { name: "Feiring, hurra" }).click();
+  await picker.getByRole("button", { name: "Feiring", exact: true }).click();
   await expect(replyMessage.getByRole("button", { name: "🎉: 1 reaksjonar" })).toBeVisible();
   await replyMessage.getByRole("button", { name: "Legg til reaksjon" }).click();
-  await picker.locator("summary", { hasText: "Eigen emoji" }).click();
+  await picker.getByRole("button", { name: "Fleire emoji" }).click();
   await page.keyboard.press("Escape");
   await expect(thread).toBeVisible();
   await expect(picker).toBeHidden();

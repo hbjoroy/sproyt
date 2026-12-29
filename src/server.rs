@@ -27,8 +27,8 @@ use crate::{
     operations::{OperationalState, healthz, metrics, record_metrics},
     process::{HeartGateway, ProcessService, SharedProcessGateway},
     web::account::{
-        add_favorite_circle, add_saved_emoji, check_push_subscription,
-        disable_channel_notifications, enable_channel_notifications, favorite_circles,
+        add_favorite_circle, add_saved_emoji, check_push_subscription, count_emoji_use,
+        disable_channel_notifications, emoji_use, enable_channel_notifications, favorite_circles,
         notification_settings, record_client_event, remove_favorite_circle, remove_saved_emoji,
         remove_saved_status, save_notification_preferences, saved_emojis, saved_statuses,
         subscribe_push, unsubscribe_push,
@@ -341,6 +341,7 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
                 .post(add_saved_emoji)
                 .delete(remove_saved_emoji),
         )
+        .route("/api/v1/me/emoji-use", get(emoji_use).post(count_emoji_use))
         .route(
             "/api/v1/me/mark-all-read",
             post(crate::web::account::mark_all_read),

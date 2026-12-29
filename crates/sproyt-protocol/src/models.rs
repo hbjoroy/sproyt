@@ -424,6 +424,14 @@ pub struct SavedStatus {
     pub last_used_at: DateTime<Utc>,
 }
 
+/// One emoji in an account's own ranking. `points` were counted at `used_at` and halve every two weeks.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct EmojiUse {
+    pub emoji: String,
+    pub points: i64,
+    pub used_at: DateTime<Utc>,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PersonalNote {
     pub markdown: String,
@@ -440,6 +448,9 @@ pub struct PortableUserExport {
     pub signup_ordinal: Option<u64>,
     #[serde(default)]
     pub saved_emojis: Vec<String>,
+    /// Most used first.
+    #[serde(default)]
+    pub emoji_use: Vec<EmojiUse>,
     #[serde(default)]
     pub saved_statuses: Vec<SavedStatus>,
     /// Private account preference; membership deletion removes the favorite.

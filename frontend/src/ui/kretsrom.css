@@ -23,7 +23,7 @@
 .kr-directory .sp-product-nav-group > div[id] { margin: 0 0 6px 17px; border-inline-start: 1px solid color-mix(in srgb, var(--kr-leaf) 38%, transparent); padding-inline-start: 5px; }
 .kr-directory .sp-product-nav-heading .sp-product-nav-chevron { order: 1; margin-inline-start: auto; }
 .kr-directory .sp-kretsrom-circle-mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--sp-radius-mark); background: var(--kr-leaf); color: var(--sp-canvas); font: 600 14px Georgia, serif; }
-.kr-directory .sp-conversation[aria-current=page] { background: var(--sp-canvas); box-shadow: inset 3px 0 var(--kr-leaf); }
+#sproyt-react-preview .kr-directory .sp-conversation[aria-current=page] { background: var(--sp-canvas); color: var(--sp-ink); box-shadow: inset 3px 0 var(--kr-leaf); }
 #sproyt-react-preview .kr-room .sp-timeline { padding: 10px var(--sp-gutter); }
 .kr-shell [data-avatar-tone="0"] { --kr-avatar: light-dark(#dce7ce,#374831); }
 .kr-shell [data-avatar-tone="1"] { --kr-avatar: light-dark(#d7e6ea,#32474a); }
@@ -102,22 +102,6 @@
 
 .kr-footer .kr-reactions, .kr-footer .sp-message-reaction-row { display: contents; }
 .kr-footer .kr-actions { align-items: center; }
-.kr-reaction-picker.sp-reaction-picker {
-  left: var(--kr-picker-x) !important; top: var(--kr-picker-y) !important; box-sizing: border-box;
-  width: var(--kr-picker-width, min(420px, calc(100vw - 24px))); border: 1px solid var(--sp-line); border-radius: var(--sp-radius-panel);
-  background: var(--sp-canvas); box-shadow: 0 8px 28px #14251d24;
-}
-.kr-reaction-picker .sp-reaction-head .sp-kicker { font: 600 14px/1.4 "Segoe UI",sans-serif; letter-spacing: normal; text-transform: none; }
-.kr-reaction-picker .sp-reaction-head button, .kr-reaction-picker .sp-saved-emoji-head .sp-button {
-  width: auto; padding-inline: 8px; border: 0; background: transparent; font-size: 13px;
-}
-.kr-reaction-picker .sp-emoji-grid { display: flex; flex-wrap: wrap; }
-.kr-reaction-picker .sp-emoji { width: 44px; height: 44px; border-radius: var(--sp-radius-control); }
-.kr-reaction-picker .sp-saved-emojis { padding: 0; margin: 0; border: 0; }
-.kr-reaction-picker .sp-saved-emoji-head > strong, .kr-reaction-picker .sp-saved-emoji-grid,
-.kr-reaction-picker[data-expanded=false] .sp-custom-reaction, .kr-reaction-picker .sp-help:empty { display: none; }
-.kr-reaction-picker .sp-reaction-more { margin: 0; border: 0; width: auto; padding-inline: 8px; }
-
 /* The outlined count sits inside a larger, independent tap target. */
 .kr-footer .sp-reaction-count {
   display: inline-flex; align-items: center; padding: 1px 6px; border: 1px solid var(--sp-line);
@@ -158,15 +142,9 @@
     flex-basis: 100%; margin-block: 2px; padding-inline: 4px; border-block: 1px solid var(--sp-line);
   }
   #sproyt-react-preview [data-mobile-actions=open] .sp-message-primary-actions > button { min-height: 44px; min-width: 44px; }
-  [data-mobile-actions=open] .kr-mobile-more-label { display: inline; }
+  [data-mobile-actions=open] .kr-mobile-more-label { display: inline; font: 12px/1.4 "Segoe UI", sans-serif; }
   [data-mobile-actions=open] .kr-mobile-more-label + span { display: none; }
   [data-mobile-actions] .sp-media-open { -webkit-touch-callout: none; }
-}
-
-.kr-inline-picker-host:empty { display: none; }
-.kr-inline-picker-host .sp-reaction-picker {
-  position: static; inset: auto !important; width: calc(100% - 40px);
-  margin: 4px 0 4px auto; max-height: 48dvh; overflow: auto; box-shadow: none;
 }
 
 .kr-shell .kr-unread-dot { display: inline-block; flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--kr-leaf); }

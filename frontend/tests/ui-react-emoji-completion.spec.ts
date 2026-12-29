@@ -19,7 +19,7 @@ async function activeOption(input: Locator, page: Page) {
 
 test("colon lookup replaces the caret token without sending or saving personal emoji", async ({ page }) => {
   const sends: string[] = []; const saved: string[] = [];
-  page.on("request", request => { if (/\/api\/v1\/me\/emojis(?:\?|$)/.test(request.url())) saved.push(request.url()); });
+  page.on("request", request => { if (request.method() !== "GET" && /\/api\/v1\/me\/emojis(?:\?|$)/.test(request.url())) saved.push(request.url()); });
   page.on("websocket", socket => socket.on("framesent", ({ payload }) => {
     const frame = JSON.parse(String(payload));
     if (frame.type === "send_message" || frame.type === "send_thread_reply") sends.push(frame.payload.body);
@@ -38,7 +38,11 @@ test("colon lookup replaces the caret token without sending or saving personal e
   await expect(input).toHaveValue("😀 før ☕ etter");
   await input.press("x");
   await expect(input).toHaveValue("😀 før ☕x etter");
+  // A lone colon offers what this person used last and most, then the fixed ones.
   await input.fill(":");
+  await expect(await activeOption(input, page)).toContainText(":coffee:");
+  await input.press("ArrowDown");
+  await expect(await activeOption(input, page)).toContainText(":thumbsup:");
   await input.press("ArrowDown");
   await expect(await activeOption(input, page)).toContainText(":heart:");
   await input.press("Enter");
@@ -57,8 +61,9 @@ test("colon lookup replaces the caret token without sending or saving personal e
   await expect(thread.getByRole("listbox", { name: "Emojiforslag" })).toHaveCount(0);
   await expect(reply).toHaveValue(":smile");
   await reply.fill(":smile:");
-  await thread.getByRole("option").click();
-  await expect(reply).toHaveValue("😊");
+  await expect(await activeOption(reply, page)).toContainText(":smile:");
+  await thread.getByRole("option").first().click();
+  await expect(reply).toHaveValue("😄");
   await expect(reply).toBeFocused();
   expect(sends.length).toBe(1); expect(saved).toEqual([]);
 });

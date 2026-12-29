@@ -61,7 +61,7 @@ test("emoji replaces the current selection and restores the caret in channel and
   await preview.getByRole("button", { name: "Skriveverktøy", exact: true }).click();
   await input.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(4, 10));
   await preview.getByRole("button", { name: "Set inn emoji", exact: true }).click();
-  await preview.getByRole("dialog", { name: "Set inn emoji" }).getByRole("button", { name: "Tommel opp, ja, bra" }).click();
+  await preview.getByRole("dialog", { name: "Set inn emoji" }).getByRole("button", { name: "Tommel opp", exact: true }).first().click();
   await expect(input).toHaveValue("før 👍 etter");
   await expect(input).toBeFocused();
   await input.press("x");
@@ -75,7 +75,7 @@ test("emoji replaces the current selection and restores the caret in channel and
   await thread.getByRole("button", { name: "Skriveverktøy", exact: true }).click();
   await reply.press("Home");
   await thread.getByRole("button", { name: "Set inn emoji", exact: true }).click();
-  await preview.getByRole("dialog", { name: "Set inn emoji" }).getByRole("button", { name: "Tommel opp, ja, bra" }).click();
+  await preview.getByRole("dialog", { name: "Set inn emoji" }).getByRole("button", { name: "Tommel opp", exact: true }).first().click();
   await expect(reply).toHaveValue("👍trådtekst");
   await expect(reply).toBeFocused();
   await expect(input).toHaveValue("");

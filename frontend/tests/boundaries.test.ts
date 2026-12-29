@@ -13,6 +13,7 @@ import "./conversation-snapshot.test";
 import "./visible-read.test";
 import "./thread-summary-state.test";
 import "./saved-emojis.test";
+import "./personal-emoji.test";
 import "./imagegen-draft.test";
 import "./saved-statuses.test";
 import "./chat-agent-weather.test";

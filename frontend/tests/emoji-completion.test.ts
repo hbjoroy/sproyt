@@ -10,8 +10,10 @@ test("emoji lookup uses system Unicode names and Norwegian descriptions only", (
   assert.equal(findEmoji("cake")[0]?.emoji, "🍰");
   assert.equal(findEmoji("sun")[0]?.emoji, "🌞");
   assert.equal(findEmoji("not-a-system-emoji").length, 0);
-  assert.equal(findEmoji("").length, 8);
-  assert.equal(new Set(findEmoji("").map(choice => choice.emoji)).size, 8);
+  assert.equal(findEmoji("rocket")[0]?.name, "rocket");
+  // A lone colon offers the person's own.
+  const mine = { mostUsed: () => ["🧀", "👍"], weight: () => 0 };
+  assert.deepEqual(findEmoji("", mine).map(choice => [choice.emoji, choice.name]), [["🧀", "cheese"], ["👍", "thumbsup"]]);
 });
 
 test("emoji tokens replace only a collapsed token at the caret in UTF-16 drafts", () => {

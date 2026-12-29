@@ -79,7 +79,13 @@ macro_rules! write_account_export {
         $writer.token(b",\"saved_emojis\":[").await?;
         let query = sql("select emoji from personal_emojis where user_id=?uuid order by slot", $pg);
         export_rows!($writer, $tx, sqlx::query_scalar::<_, String>(&query).bind(&actor_id), Ok::<_, RepositoryError>);
-        $writer.token(b"],\"saved_statuses\":[").await?;
+        $writer.token(b"],\"emoji_use\":").await?;
+        let query = sql("select emoji,points,used_at from personal_emoji_use where user_id=?uuid", $pg);
+        let mut emoji_use = sqlx::query(&query).bind(&actor_id).fetch_all(&mut *$tx).await.map_err(sql_error)?
+            .into_iter().map(emoji_use_from_row).collect::<Result<Vec<_>, RepositoryError>>()?;
+        crate::domain::rank_emoji_use(&mut emoji_use, Utc::now());
+        $writer.value(b"", &emoji_use).await?;
+        $writer.token(b",\"saved_statuses\":[").await?;
         let status_order = if $pg { r#"text collate "C",emoji collate "C""# } else { "text,emoji" };
         let query = sql(&format!("select text,emoji,save_count,last_used_at from personal_statuses where user_id=?uuid order by save_count desc,last_used_at desc,{status_order}"), $pg);
         export_rows!($writer, $tx, sqlx::query(&query).bind(&actor_id), saved_status_from_row);

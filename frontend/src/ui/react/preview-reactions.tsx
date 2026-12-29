@@ -1,9 +1,8 @@
-import { rememberReaction } from "../../reaction-choices";
 import { Button, Dialog, Status } from "@sproyt/ui/react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { openEmojiPicker } from "./emoji-picker";
-import type { SavedEmojiApi } from "../../saved-emojis";
+import type { PersonalEmoji } from "../../personal-emoji";
 import type { ChatMessage } from "../../types";
 
 export interface PreviewReaction {
@@ -14,7 +13,7 @@ export interface PreviewReaction {
 }
 
 export interface PreviewReactionHost {
-  readonly savedEmojis: SavedEmojiApi;
+  readonly emoji: PersonalEmoji;
   readonly reactions: (messageId: string) => readonly PreviewReaction[];
   readonly reactionError: (messageId: string) => string | undefined;
   readonly toggleReaction: (messageId: string, emoji: string) => void;
@@ -96,9 +95,7 @@ export function PreviewReactionActions({ message, open, primaryAction, overflowA
 }
 
 /** Reaction counts, participant details and failures remain host-owned. */
-export function PreviewMessageReactions({ message, host, owner }: {
-  message: ChatMessage; host: PreviewReactionHost; owner?: string | null;
-}) {
+export function PreviewMessageReactions({ message, host }: { message: ChatMessage; host: PreviewReactionHost }) {
   if (message.deleted_at) return null;
   const reactions = host.reactions(message.id).filter(reaction => reaction.count > 0);
   const error = host.reactionError(message.id);
@@ -106,51 +103,44 @@ export function PreviewMessageReactions({ message, host, owner }: {
   return <div className="sp-message-reaction-row">
     {reactions.map(reaction => <ReactionBadge key={reaction.emoji} reaction={reaction}
       onPointerDown={keepPointerTarget} onToggle={() => {
-        if (owner && !reaction.reactedByMe) rememberReaction(owner, reaction.emoji);
+        if (!reaction.reactedByMe) host.emoji.remember(reaction.emoji);
         host.toggleReaction(message.id, reaction.emoji);
       }} />)}
     {error && <Status tone="error">{error}</Status>}
   </div>;
 }
 
-export function createPreviewReactionPicker(host: PreviewReactionHost, currentOwner: () => string | null) {
-  let close: (() => void) | undefined;
-  let activeDialog: Element | null | undefined;
+export function createPreviewReactionPicker(host: PreviewReactionHost) {
+  let open: { readonly message: string; readonly close: () => void } | undefined;
+  const mine = (message: ChatMessage, emoji: string) => host.reactions(message.id).some(item => item.emoji === emoji && item.reactedByMe);
   return {
-    close() { if (activeDialog?.isConnected) close?.(); close = undefined; activeDialog = undefined; },
-    open(message: ChatMessage, anchor: HTMLElement) {
-      if (message.deleted_at) return;
-      if (activeDialog?.isConnected) close?.();
-      // The package remembers the focused element. Give touch/context-menu
-      // invocations the same visible focus-return target as keyboard activation.
+    close() { open?.close(); },
+    open(message: ChatMessage, anchor: HTMLElement, done?: () => void) {
+      const again = open?.message === message.id;
+      open?.close();
+      if (message.deleted_at || again) return () => {};
+      // Give touch and long-press the same visible focus-return target as the keyboard.
       const control = anchor.matches("button") ? anchor : anchor.querySelector("button");
       if (control instanceof HTMLElement) control.focus({ preventScroll: true });
-      const owner = anchor.closest(".kr-shell") ? currentOwner() : null;
-      const row = anchor.closest("[data-mobile-actions]");
-      const inlineContainer = row?.querySelector(".kr-mobile-menu-trigger")?.getClientRects().length
-        ? row.querySelector<HTMLElement>(".kr-inline-picker-host") ?? undefined : undefined;
-      close = openEmojiPicker(anchor, host.savedEmojis, {
+      // On a phone the row floats over the message, and the message's own actions stay in reach.
+      const actions = anchor.closest<HTMLElement>("[data-mobile-actions]");
+      const phone = actions?.querySelector(".kr-mobile-menu-trigger")?.getClientRects().length;
+      // Beside a long message the row would open far from the press.
+      const row = anchor.closest<HTMLElement>("[data-message-id]");
+      const beside = phone ? actions : row && row.getBoundingClientRect().height < 180 ? row : null;
+      open = { message: message.id, close: openEmojiPicker(anchor, host.emoji, {
         title: "Reager på meldinga", closeLabel: "Lukk reaksjonsveljaren",
-        owner, inlineContainer,
+        ...(beside && { beside }), ...(phone && actions && { keep: actions }),
+        selected: emoji => mine(message, emoji),
         onSelect: emoji => {
-          if (owner && !host.reactions(message.id).some(item => item.emoji === emoji && item.reactedByMe)) rememberReaction(owner, emoji);
+          if (!mine(message, emoji)) host.emoji.remember(emoji);
           host.toggleReaction(message.id, emoji);
-        }
-      });
-      // The starter picker has a single selected value; Sprøyt permits several.
-      // Refresh every rendered choice, including after expanding/searching.
-      const dialog = anchor.closest(".sp-theme")?.querySelector(".sp-reaction-picker");
-      activeDialog = dialog;
-      if (!dialog) return;
-      const sync = () => {
-        const selected = new Set(host.reactions(message.id).filter(item => item.reactedByMe).map(item => item.emoji));
-        if (dialog.getAttribute("data-pinning") === "true") return;
-        dialog.querySelectorAll(".sp-emoji").forEach(button => button.setAttribute("aria-pressed", String(selected.has(button.textContent ?? ""))));
-      };
-      sync();
-      const observer = new MutationObserver(sync);
-      observer.observe(dialog, { childList: true, subtree: true });
-      dialog.addEventListener("close", () => observer.disconnect(), { once: true });
+          done?.();
+        },
+        onClose: () => { open = undefined; }
+      }) };
+      const opened = open;
+      return () => { if (open === opened) open.close(); };
     }
   };
 }

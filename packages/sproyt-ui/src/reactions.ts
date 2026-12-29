@@ -2,34 +2,263 @@ export const reactionEmoji = [
  ['👍','Tommel opp, ja, bra'],['❤️','Hjarte, glad i, love'],['😂','Latter, morsomt'],['🎉','Feiring, hurra'],['😮','Overraska, wow'],['🙏','Takk, please'],
  ['😊','Smil, glad'],['😍','Forelska'],['🤔','Tenker, spørsmål'],['😢','Trist'],['😎','Kul'],['🔥','Eld, fire'],['👏','Applaus'],['💯','Hundre, perfekt'],['✅','Ferdig, yes'],['👀','Ser, eyes'],['☕','Kaffi, coffee'],['🍰','Kake'],['🌊','Sjø, bølgje'],['🚶','Tur, gå'],['🌞','Sol'],['💪','Sterk'],['🤗','Klem'],['👋','Hei, ha det']
 ] as const;
-export interface ReactionPickerOptions {inlineContainer?:HTMLElement;selected?:string;onSelect:(emoji:string)=>void;title?:string;searchLabel?:string;moreLabel?:string;lessLabel?:string;closeLabel?:string;emptyLabel?:string;getItems?:()=>ReadonlyArray<readonly [string,string]>;keepOpen?:()=>boolean;items?:ReadonlyArray<readonly [string,string]>}
-/** A shared native-dialog widget for React, Vue and other DOM applications. */
-export function openReactionPicker(anchor:HTMLElement,options:ReactionPickerOptions){
- const theme=anchor.closest('.sp-theme');if(!theme)return Object.assign(()=>{}, {refresh:()=>{}});
- const previous=document.activeElement as HTMLElement|null;
- const dialog=document.createElement('dialog');dialog.className='sp-reaction-picker';dialog.setAttribute('aria-label',options.title||'Reager på meldinga');
- const head=document.createElement('header');head.className='sp-reaction-head';
- const title=document.createElement('span');title.className='sp-kicker';title.textContent=options.title||'Reager på meldinga';
- const close=document.createElement('button');close.type='button';close.className='sp-button';close.textContent='×';close.setAttribute('aria-label',options.closeLabel||'Lukk');
- head.append(title,close);
- const grid=document.createElement('div');grid.className='sp-emoji-grid';grid.setAttribute('role','group');grid.setAttribute('aria-label',options.title||'Vel reaksjon');
- const search=document.createElement('input');search.type='search';search.className='sp-input';search.placeholder=options.searchLabel||'Finn emoji …';search.setAttribute('aria-label',options.searchLabel||'Finn emoji');search.hidden=true;
- const more=document.createElement('button');more.type='button';more.className='sp-reaction-more';more.textContent=options.moreLabel||'Fleire emoji';more.setAttribute('aria-expanded','false');
- const empty=document.createElement('p');empty.className='sp-help';empty.textContent=options.emptyLabel||'Ingen treff. Prøv eit anna ord.';empty.hidden=true;
- let expanded=false;
- const position=()=>{if(options.inlineContainer)return;const r=anchor.getBoundingClientRect();const box=dialog.getBoundingClientRect();const viewport=window.visualViewport;const w=viewport?.width||innerWidth,h=viewport?.height||innerHeight;const x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0;dialog.style.left=`${Math.max(x+12,Math.min(r.left,x+w-box.width-12))}px`;dialog.style.top=`${Math.max(y+12,Math.min(r.top-box.height-8>=y+12?r.top-box.height-8:r.bottom+8,y+h-box.height-12))}px`;};
- const finish=()=>{dialog.close();dialog.remove();window.removeEventListener('resize',position);window.visualViewport?.removeEventListener('resize',position);if(previous?.isConnected&&previous!==document.body)previous.focus();else anchor.querySelector<HTMLButtonElement>('button')?.focus();};
- const draw=()=>{grid.replaceChildren();const q=search.value.toLocaleLowerCase();const items=options.getItems?.() ?? options.items ?? reactionEmoji;const choices=(expanded?items:items.slice(0,6)).filter(([emoji,label])=>!q||(emoji+' '+label).toLocaleLowerCase().includes(q));for(const [emoji,label] of choices){const button=document.createElement('button');button.type='button';button.className='sp-emoji';button.textContent=emoji;button.setAttribute('aria-label',label);button.title=label;button.setAttribute('aria-pressed',String(options.selected===emoji));button.onclick=()=>{options.onSelect(emoji);if(!options.keepOpen?.())finish();};grid.append(button);}empty.hidden=choices.length>0;position();};
- more.onclick=()=>{expanded=!expanded;if(!expanded)search.value='';search.hidden=!expanded;more.textContent=expanded?(options.lessLabel||'Færre emoji'):options.moreLabel||'Fleire emoji';more.setAttribute('aria-expanded',String(expanded));draw();if(expanded)search.focus();};
- search.oninput=draw;close.onclick=finish;dialog.addEventListener('cancel',e=>{e.preventDefault();finish();});dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)finish();}});
- grid.addEventListener('keydown',e=>{const buttons=Array.from(grid.querySelectorAll('button'));const index=buttons.indexOf(document.activeElement as HTMLButtonElement);const shifts:Record<string,number>={ArrowRight:1,ArrowLeft:-1,ArrowDown:6,ArrowUp:-6};if(e.key in shifts&&buttons.length){e.preventDefault();buttons[(index+shifts[e.key]+buttons.length)%buttons.length].focus();}});
- dialog.append(head,search,grid,empty,more);(options.inlineContainer ?? theme).append(dialog);draw();if(options.inlineContainer)dialog.show();else dialog.showModal();position();grid.querySelector('button')?.focus();window.addEventListener('resize',position);window.visualViewport?.addEventListener('resize',position);return Object.assign(finish, {refresh() {
-   if (!dialog.isConnected) return;
-   const focused = grid.contains(document.activeElement) ? document.activeElement?.textContent : null;
-   draw();
-   if (focused) (Array.from(grid.querySelectorAll("button")).find(button => button.textContent === focused) ?? grid.querySelector("button"))?.focus();
- }});
+export type EmojiItem = readonly [emoji: string, label: string];
+export interface EmojiGroup { readonly label: string; readonly icon: string; readonly items: ReadonlyArray<EmojiItem> }
 
+export interface ReactionPickerOptions {
+  onSelect: (emoji: string) => void;
+  onClose?: () => void;
+  /** The current choice, or a test for hosts that allow several. */
+  selected?: string | ((emoji: string) => boolean);
+  /** `row` shows a few choices beside the message; `sheet` opens the whole set at once. */
+  view?: 'row' | 'sheet';
+  /** First in the row. Keep these the same for everyone, so a place can be learned. */
+  steady?: ReadonlyArray<EmojiItem>;
+  /** The person's own, after a divider. */
+  own?: ReadonlyArray<EmojiItem>;
+  /** The sheet, one tab per group. `items` is a shortcut for a single group. */
+  groups?: ReadonlyArray<EmojiGroup>;
+  items?: ReadonlyArray<EmojiItem>;
+  /** Replaces the plain text match over every group. */
+  find?: (query: string) => ReadonlyArray<EmojiItem>;
+  /** The row floats above this element instead of above the anchor. */
+  beside?: HTMLElement;
+  /** Presses inside this element leave the row open. The anchor always does. */
+  keep?: HTMLElement;
+  /** Lets people choose what stays in the row. A rejected change shows its message. */
+  pins?: { label: string; doneLabel: string; hint: string; has: (emoji: string) => boolean; toggle: (emoji: string) => Promise<unknown> | void };
+  title?: string; moreLabel?: string; searchLabel?: string; searchPlaceholder?: string; closeLabel?: string; emptyLabel?: string; resultsLabel?: string;
+}
+
+const columns = 8;
+const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = '') => {
+  const node = document.createElement(tag); node.className = className; if (text) node.textContent = text; return node;
+};
+const control = (className: string, text: string, label: string) => {
+  const node = element('button', className, text); node.type = 'button'; node.setAttribute('aria-label', label); node.title = label; return node;
+};
+
+/**
+ * A shared picker for React, Vue and other DOM applications. It opens as one row that covers
+ * nothing else, and the last button opens the whole set. Nothing in it moves while it is open:
+ * the sheet has one height, and results and errors have their own places. Returns a close function.
+ */
+export function openReactionPicker(anchor: HTMLElement, options: ReactionPickerOptions): () => void {
+  const theme = anchor.closest<HTMLElement>('.sp-theme');
+  if (!theme) return () => {};
+  const host = anchor.closest<HTMLElement>('dialog[open]') ?? theme;
+  const title = options.title ?? 'Reager på meldinga';
+  const groups = options.groups ?? [{ label: title, icon: '😀', items: options.items ?? reactionEmoji }];
+  const steady = options.steady ?? groups[0]!.items.slice(0, 6);
+  const previous = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  const pressed = (emoji: string) => typeof options.selected === 'function' ? options.selected(emoji) : options.selected === emoji;
+  let current: HTMLDialogElement | undefined;
+  let release = () => {};
+  let closed = false;
+  // A ring around the first choice helps on a keyboard, but looks like a choice after a press.
+  const cause = window.event;
+  const quiet = !(cause instanceof KeyboardEvent || (cause instanceof MouseEvent && cause.detail === 0))
+    && (cause instanceof MouseEvent || matchMedia('(pointer: coarse)').matches);
+  const start = (dialog: HTMLElement, first?: HTMLElement | null) => (quiet ? dialog : first ?? dialog).focus({ preventScroll: true });
+
+  const close = (restore = true) => {
+    if (closed) return;
+    closed = true; release(); current?.close(); current?.remove();
+    if (restore) (previous?.isConnected ? previous : anchor.matches('button') ? anchor : anchor.querySelector('button'))?.focus({ preventScroll: true });
+    options.onClose?.();
+  };
+  const choose = (emoji: string) => { close(); options.onSelect(emoji); };
+  const choice = ([emoji, label]: EmojiItem) => {
+    const button = control('sp-emoji', emoji, label); button.setAttribute('aria-pressed', String(pressed(emoji))); return button;
+  };
+  const mount = (view: 'row' | 'sheet') => {
+    release(); current?.close(); current?.remove();
+    const dialog = element('dialog', 'sp-reaction-picker'); dialog.dataset.view = view; dialog.setAttribute('aria-label', title); dialog.tabIndex = -1;
+    current = dialog; host.append(dialog); return dialog;
+  };
+  const visible = () => {
+    const view = window.visualViewport;
+    const left = view?.offsetLeft ?? 0, top = view?.offsetTop ?? 0, width = view?.width ?? innerWidth, height = view?.height ?? innerHeight;
+    return { left, top, right: left + width, bottom: top + height, width, height };
+  };
+  // Correct by the measured offset, because a contained ancestor can own fixed positioning.
+  const move = (dialog: HTMLElement, x: number, y: number) => {
+    dialog.style.left = `${x}px`; dialog.style.top = `${y}px`;
+    const box = dialog.getBoundingClientRect();
+    if (box.left !== x) dialog.style.left = `${2 * x - box.left}px`;
+    if (box.top !== y) dialog.style.top = `${2 * y - box.top}px`;
+  };
+  const between = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
+
+  const openRow = () => {
+    const dialog = mount('row');
+    const row = element('div', 'sp-emoji-row'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', title);
+    row.append(...steady.map(choice));
+    if (options.own?.length) { const line = element('span', 'sp-emoji-divider'); line.setAttribute('aria-hidden', 'true'); row.append(line, ...options.own.map(choice)); }
+    const more = control('sp-emoji-more', '+', options.moreLabel ?? 'Fleire emoji'); more.setAttribute('aria-haspopup', 'dialog');
+    row.append(more); dialog.append(row);
+    const place = () => {
+      const area = visible(), target = (options.beside ?? anchor).getBoundingClientRect(), box = dialog.getBoundingClientRect();
+      move(dialog, between(anchor.getBoundingClientRect().left, area.left + 8, area.right - box.width - 8), between(target.top - box.height - 6, area.top + 8, area.bottom - box.height - 8));
+    };
+    row.onclick = event => {
+      const button = (event.target as Element).closest('button');
+      if (button === more) openSheet(); else if (button) choose(button.textContent!);
+    };
+    const keys = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
+      if (!dialog.contains(event.target as Node)) return;
+      const step = event.key === 'ArrowRight' || (event.key === 'Tab' && !event.shiftKey) ? 1 : event.key === 'ArrowLeft' || event.key === 'Tab' ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      const buttons = Array.from(row.querySelectorAll('button'));
+      const next = buttons.indexOf(event.target as HTMLButtonElement) + step;
+      buttons[next < 0 ? buttons.length - 1 : next % buttons.length]!.focus();
+    };
+    const outside = (event: Event) => {
+      const target = event.target as Node;
+      if (!dialog.contains(target) && !anchor.contains(target) && !options.keep?.contains(target)) close(false);
+    };
+    document.addEventListener('keydown', keys, true); document.addEventListener('pointerdown', outside, true); document.addEventListener('wheel', outside, { capture: true, passive: true });
+    window.addEventListener('resize', place); window.visualViewport?.addEventListener('resize', place);
+    release = () => {
+      document.removeEventListener('keydown', keys, true); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('wheel', outside, true);
+      window.removeEventListener('resize', place); window.visualViewport?.removeEventListener('resize', place);
+    };
+    // Opening can add actions under the message, and the conversation settles one frame later. Show the row then.
+    dialog.style.opacity = '0';
+    dialog.show(); place(); start(dialog, row.querySelector('button'));
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (dialog.isConnected) place(); dialog.style.opacity = ''; }));
+  };
+
+  const openSheet = () => {
+    const dialog = mount('sheet');
+    const head = element('header', 'sp-emoji-head');
+    const search = element('input', 'sp-input'); search.type = 'search'; search.autocomplete = 'off'; search.enterKeyHint = 'done';
+    search.placeholder = options.searchPlaceholder ?? options.searchLabel ?? 'Finn emoji'; search.setAttribute('aria-label', options.searchLabel ?? 'Finn emoji');
+    const shut = control('sp-button', '×', options.closeLabel ?? 'Lukk'); shut.onclick = () => close();
+    head.append(search, shut);
+    const tabs = element('div', 'sp-emoji-tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Kategoriar');
+    const list = element('div', 'sp-emoji-list'), results = element('div', 'sp-emoji-list'); results.hidden = true;
+    const foot = element('footer', 'sp-emoji-foot'), note = element('span', 'sp-emoji-note'); note.setAttribute('role', 'status'); foot.append(note);
+    const lines = new Map<HTMLElement, HTMLButtonElement[][]>([[list, []], [results, []]]);
+    const section = (label: string, items: ReadonlyArray<EmojiItem>, into: HTMLElement) => {
+      const part = element('section', 'sp-emoji-section'), grid = element('div', 'sp-emoji-grid');
+      part.setAttribute('aria-label', label); part.style.setProperty('--sp-emoji-lines', String(Math.ceil(items.length / columns)));
+      const buttons = items.map(choice); buttons.forEach(button => { button.tabIndex = -1; });
+      for (let index = 0; index < buttons.length; index += columns) lines.get(into)!.push(buttons.slice(index, index + columns));
+      grid.append(...buttons); part.append(element('h3', 'sp-emoji-title', label), grid); into.append(part); return part;
+    };
+    const sections = groups.filter(group => group.items.length).map(group => {
+      const part = section(group.label, group.items, list), tab = control('sp-emoji-tab', group.icon, group.label);
+      tab.onclick = () => { if (search.value) { search.value = ''; draw(); } list.scrollTop = part.offsetTop; mark(); };
+      tabs.append(tab); return { part, tab };
+    });
+    const mark = () => {
+      const end = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+      const passed = sections.filter(({ part }) => part.offsetTop <= list.scrollTop + 8);
+      const active = end && list.scrollTop > 0 ? sections.at(-1) : passed.at(-1) ?? sections[0];
+      for (const item of sections) item.tab.setAttribute('aria-current', String(item === active && results.hidden));
+    };
+    const plain = (query: string) => groups.flatMap(group => group.items).filter(([emoji, label], index, all) =>
+      `${emoji} ${label}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()) && all.findIndex(item => item[0] === emoji) === index);
+    const reach = () => { const first = lines.get(results.hidden ? list : results)![0]?.[0]; if (first) first.tabIndex = 0; };
+    const draw = () => {
+      const query = search.value.trim();
+      results.replaceChildren(); lines.set(results, []); results.hidden = !query; list.hidden = Boolean(query);
+      if (query) {
+        const found = (options.find ?? plain)(query);
+        if (found.length) section(options.resultsLabel ?? 'Treff', found, results);
+        else results.append(element('p', 'sp-help', options.emptyLabel ?? 'Ingen treff. Prøv eit anna ord.'));
+        results.scrollTop = 0;
+        // Enter takes the first match, so name it.
+        if (!pinning) note.textContent = found[0]?.[1] ?? '';
+      } else if (!pinning) note.textContent = '';
+      reach(); mark(); if (pinning) showPins();
+    };
+    search.oninput = draw;
+
+    let pinning = false, waiting = false;
+    const showPins = () => dialog.querySelectorAll<HTMLButtonElement>('.sp-emoji').forEach(button =>
+      button.setAttribute('aria-pressed', String(pinning ? options.pins!.has(button.textContent!) : pressed(button.textContent!))));
+    const name = (target: EventTarget | null) => {
+      const button = (target as Element | null)?.closest?.('.sp-emoji');
+      if (button && !pinning) note.textContent = button.getAttribute('aria-label');
+    };
+    if (options.pins) {
+      const pins = options.pins, toggle = element('button', 'sp-button', pins.label); toggle.type = 'button'; toggle.dataset.variant = 'quiet'; toggle.setAttribute('aria-pressed', 'false');
+      toggle.onclick = () => {
+        pinning = !pinning; dialog.dataset.pinning = String(pinning); toggle.textContent = pinning ? pins.doneLabel : pins.label;
+        toggle.setAttribute('aria-pressed', String(pinning)); note.textContent = pinning ? pins.hint : ''; showPins();
+      };
+      foot.append(toggle);
+    }
+    const pin = async (emoji: string) => {
+      if (waiting) return;
+      waiting = true; note.textContent = options.pins!.hint;
+      try { await options.pins!.toggle(emoji); } catch (error) { note.textContent = error instanceof Error ? error.message : String(error); }
+      waiting = false; showPins();
+    };
+    dialog.onclick = event => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('.sp-emoji');
+      if (button) { if (pinning) void pin(button.textContent!); else choose(button.textContent!); return; }
+      if (event.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
+    };
+    dialog.onpointerover = event => { if (event.pointerType === 'mouse') name(event.target); };
+    dialog.oncancel = event => { event.preventDefault(); close(); };
+    dialog.addEventListener('focusin', event => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('.sp-emoji');
+      if (!button) return;
+      dialog.querySelectorAll<HTMLButtonElement>('.sp-emoji[tabindex="0"]').forEach(item => { item.tabIndex = -1; });
+      button.tabIndex = 0; name(button);
+    });
+    dialog.onkeydown = event => {
+      const rows = lines.get(results.hidden ? list : results)!;
+      if (event.target === search) {
+        if (event.key === 'Enter' && search.value.trim()) { event.preventDefault(); rows[0]?.[0]?.click(); }
+        if (event.key === 'ArrowDown') { event.preventDefault(); rows[0]?.[0]?.focus(); }
+        return;
+      }
+      if (event.target === dialog && event.key.startsWith('Arrow')) { event.preventDefault(); rows[0]?.[0]?.focus(); return; }
+      const row = rows.findIndex(line => line.includes(event.target as HTMLButtonElement));
+      if (row < 0 || !event.key.startsWith('Arrow')) return;
+      event.preventDefault();
+      const column = rows[row]!.indexOf(event.target as HTMLButtonElement);
+      if (event.key === 'ArrowUp' && row === 0) { search.focus(); return; }
+      const next = event.key === 'ArrowRight' ? rows[row]![column + 1] ?? rows[row + 1]?.[0]
+        : event.key === 'ArrowLeft' ? rows[row]![column - 1] ?? rows[row - 1]?.at(-1)
+        : (line => line?.[Math.min(column, line.length - 1)])(rows[row + (event.key === 'ArrowDown' ? 1 : -1)]);
+      next?.focus();
+    };
+    list.onscroll = mark;
+
+    const narrow = matchMedia('(max-width: 600px)');
+    const place = () => {
+      const area = visible();
+      if (narrow.matches) {
+        // The sheet rests on whatever covers the bottom of the page, such as a keyboard.
+        dialog.dataset.dock = 'bottom'; dialog.style.height = `${Math.round(Math.min(innerHeight * .66, area.height - 12))}px`;
+        move(dialog, area.left, area.bottom - dialog.getBoundingClientRect().height); return;
+      }
+      delete dialog.dataset.dock; dialog.style.height = `${Math.min(440, area.height - 24)}px`;
+      const target = (options.beside ?? anchor).getBoundingClientRect(), box = dialog.getBoundingClientRect();
+      const above = target.top - box.height - 8, below = target.bottom + 8;
+      move(dialog, between(anchor.getBoundingClientRect().left, area.left + 12, area.right - box.width - 12),
+        above >= area.top + 12 ? above : below + box.height <= area.bottom - 12 ? below : between(above, area.top + 12, area.bottom - box.height - 12));
+    };
+    window.addEventListener('resize', place); window.visualViewport?.addEventListener('resize', place); window.visualViewport?.addEventListener('scroll', place);
+    release = () => {
+      window.removeEventListener('resize', place); window.visualViewport?.removeEventListener('resize', place); window.visualViewport?.removeEventListener('scroll', place);
+    };
+    dialog.append(head, tabs, list, results, foot); dialog.showModal(); place(); draw();
+    // A phone would raise its keyboard over the sheet, so typing waits until someone asks for it.
+    if (matchMedia('(pointer: coarse)').matches) start(dialog, lines.get(list)![0]?.[0]); else search.focus();
+  };
+
+  if (options.view === 'sheet') openSheet(); else openRow();
+  return () => close();
 }
 /** Long press cancels on movement, so ordinary touch scrolling still works. */
 export function bindReactionGesture(element:HTMLElement,open:(anchor:HTMLElement)=>void){

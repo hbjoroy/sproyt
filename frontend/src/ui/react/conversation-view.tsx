@@ -90,7 +90,8 @@ export interface TimelineProps {
   /** A compact link below a root message, when a thread exists. */
   readonly renderThreadSummary?: (message: ChatMessage) => ReactNode;
   readonly messageStatus?: (message: ChatMessage) => string | undefined;
-  readonly onReactionRequest?: (message: ChatMessage, anchor: HTMLElement) => void;
+  /** Returns a close function. `done` is called when a reaction has been chosen. */
+  readonly onReactionRequest?: (message: ChatMessage, anchor: HTMLElement, done?: () => void) => (() => void) | void;
 }
 
 export function messagesForTimeline(props: Pick<TimelineProps, "messages" | "channelId" | "parentMessageId" | "retainedDeletedRootIds">): ChatMessage[] {
@@ -202,7 +203,6 @@ export function ConversationMessage(props: MessagePresentation & { readonly mess
       timer = window.setTimeout(() => {
         held = true;
         setActionsOpen(true);
-        reactionRequest.current?.(currentMessage.current, trigger);
       }, 500);
     };
     const move = (event: PointerEvent) => {
@@ -241,6 +241,14 @@ export function ConversationMessage(props: MessagePresentation & { readonly mess
       row.removeEventListener("contextmenu", context);
     };
   }, [showMobileMenu, props.continuation]);
+  // On a phone, one press shows both the reactions and the other actions.
+  useEffect(() => {
+    const trigger = menuTrigger.current;
+    if (!actionsOpen || !trigger?.getClientRects().length) return;
+    // The last message sits right above the writing field, which would cover its new actions.
+    wrapper.current?.scrollIntoView({ block: "nearest" });
+    return reactionRequest.current?.(currentMessage.current, trigger, () => setActionsOpen(false));
+  }, [actionsOpen]);
   useEffect(() => {
     if (!actionsOpen) return;
     const outside = (event: PointerEvent) => {
@@ -408,7 +416,6 @@ export function ConversationMessage(props: MessagePresentation & { readonly mess
         {message.deleted_at ? <p>Meldinga er sletta.</p> : props.renderContent(message)}
         {!props.threadParent && props.renderThreadSummary?.(message)}
     </Row>
-    {showMobileMenu && <div className="kr-inline-picker-host" />}
     <span id={timestampTooltipId} className="sp-message-time-tooltip" role="tooltip">{fullTimestamp}</span>
     {earlyAdopter && <span id={earlyAdopterTooltipId} className="sp-early-adopter-tooltip" role="tooltip">Blant dei første 50 på Sprøyt</span>}
   </div></>;

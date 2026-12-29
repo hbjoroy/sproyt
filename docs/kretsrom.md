@@ -16,7 +16,8 @@ Designsystem 0.2.1 har ei eiga stilfil for referansen. [Bygg og prøv prototypen
 | --- | --- |
 | Innarbeidd | Tydeleg kretsnamn ved sida av kanalnamnet, samanhengande kanalgruppe, samanleggbare kretsar og «Skjulte kanalar». Bølgjesnarveg og synleg retur til kretsane på mobil. Rolegare meldingsrad, dato og ulestmarkør på same rad når dei fell saman. |
 | Innarbeidd | Ein skjult bileteverkstad med ei aktiv eller ferdig bestilling kan opnast frå skrivefeltet i opphavssamtalen. Verkstaden opnar som sidepanel på stor skjerm og ark nedst på mobil. Eksisterande privat gjennomgang og godkjenning styrer vedlegget. |
-| Innarbeidd | Under meldinga deler reaksjonar, Reager og svar same rad. Fleire opnar søk, eigne emojiar og Fest reaksjonar. Festa val følgjer kontoen. Vane og siste bruk blir hugsa per konto på denne eininga, med éi røyst per bruksdag dei siste 90 dagane. |
+| Innarbeidd | Under meldinga deler reaksjonar, Reager og svar same rad. Reager opnar ei fast rad: 👍 ❤️ 🔥 😂, tre eigne og ＋. ＋ opnar heile emojisettet med norsk søk, kategoriar og Fest reaksjonar. På telefon opnar ⋯ både handlingane og rada, så ein reaksjon tek to trykk. Skrivefeltet brukar same veljar. |
+| Innarbeidd | Dei tre eigne er dei festa først, og så dei du brukar mest. Bruken følgjer kontoen (`/api/v1/me/emoji-use`) og tel halvparten etter 14 dagar. Ein emoji som blir ståande, held plassen sin. Ein ny må leie med eit halvt bruk før han tek over ein plass. |
 | Prøvd i prototype | Grupperte meldingar frå same ven, trådsitat ved kladden, og mediefliser. |
 | Ope | Korleis finne biletebestillingar frå andre kretsar. Korleis vise direktemeldingar, omtalar og ferdige bilete samstundes.  |
 | Importert | Alle andre flater og interaksjonar kjem frå den redaksjonelle utgåva. Det omfattar mellom anna Arbeid, arrangement, agentoppsett, medlemskap, innboks, innstillingar, reaksjonsveljar og handtering av opplastingar. |

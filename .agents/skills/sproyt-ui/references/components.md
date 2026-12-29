@@ -98,12 +98,31 @@ The host owns parent/reply IDs, separate drafts per conversation and thread, rep
 
 Composer starts at one line and grows to 3½ lines, then scrolls internally. It shrinks after clearing and reflows when its container width changes. Put optional writing commands in `tools`: focus or typing reveals them, and an explicit + button also toggles them. Leaving an empty composer hides them. Keep selected attachments, errors, and reply context in `leading`, where they remain visible independently of tool disclosure. Send stays visible. Tool contents and labels belong to the host.
 
-## Emoji reaction popup
-Both framework entry points export `openReactionPicker(anchor, options)` and `reactionEmoji`. The anchor is a message or reaction button HTMLElement inside Theme. Options require `onSelect(emoji)` and accept `selected`, `items` (emoji/accessible-label tuples), and localized `title`, `searchLabel`, `moreLabel`, `lessLabel`, `closeLabel`, `emptyLabel`. The returned function closes and disposes the popup. The starter catalog has 24 emoji; provide a larger localized catalog when needed.
+## Emoji picker
+Both framework entry points export `openReactionPicker(anchor, options)` and `reactionEmoji`. The anchor is a message or button HTMLElement inside Theme. The returned function closes and disposes the picker. The picker has two views, and neither changes size or order while it is open:
+
+- **Row** (default): the `steady` emoji, a divider, the person's `own`, and + for everything else. It is not modal. It opens above `beside` (default: the anchor), so the message stays readable. A press outside closes it, except inside the anchor or `keep`. Scrolling with the wheel also closes it.
+- **Sheet** (+, or `view: 'sheet'`): search, category tabs, one scrolling list and the name of the emoji in focus. It is modal. At 600px or narrower it rests on the bottom of the visible screen, also when a keyboard covers the page. A touch device does not raise its keyboard until someone presses the search field.
+
+`onSelect(emoji)` is required. Everything else is optional:
+
+| Option | Use |
+| --- | --- |
+| `selected` | One emoji, or a function that tells if an emoji is chosen. Sets `aria-pressed`. |
+| `steady`, `own` | `EmojiItem` tuples: emoji and accessible label. Defaults to six starters without `own`. Keep `steady` the same for everyone, and keep each place in `own` unless its emoji is replaced. |
+| `groups` | `EmojiGroup` list: `label`, `icon` and `items`. Put the most used first. Without it, `items` or the 24 starters are one group. |
+| `find(query)` | Returns the matches in order. The default compares text with the labels. |
+| `pins` | `has`, async `toggle` and the labels for choosing what stays in the row. A rejected `toggle` shows its message. |
+| `onClose` | Called once for every way of closing. |
+| `title`, `searchLabel`, `searchPlaceholder`, `moreLabel`, `closeLabel`, `emptyLabel`, `resultsLabel` | Localized text. |
+
+Have the emoji data ready before opening. Content that arrives late moves the targets under a finger. The host owns toggling, use counts and persistence. Use one memory for reactions and for writing.
+
+Arrow keys move in the row and the grid, Enter in the search field takes the first match, and Escape closes. Focus returns to the anchor after a choice or Escape. Opening with a keyboard focuses the first emoji. After a press the first emoji has no focus ring, because a ring looks like a choice.
 
 `Message` accepts `onReactionRequest(anchor)` in React and Vue. This requests the picker on context-menu activation or a 500ms touch hold, cancelled by movement over 10px, pointer cancellation, or release. Keep a visible reaction button for keyboard and assistive technology. Native links and fields retain their context menus.
 
-Example: `openReactionPicker(anchor, {selected: message.emoji, onSelect: emoji => toggleReaction(message.id, emoji)})`. The host owns toggling and persistence. The demo allows one local reaction per message, including thread replies. The dialog has no dimming backdrop, stays within viewport edges, supports Escape/outside dismissal, keyboard arrows in the emoji grid, native focus containment, and focus restoration.
+Example: `openReactionPicker(anchor, {selected: message.emoji, onSelect: emoji => toggleReaction(message.id, emoji)})`. The demo allows one local reaction per message, including thread replies.
 
 ## Kretsrom
 

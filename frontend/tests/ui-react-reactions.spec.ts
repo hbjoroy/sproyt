@@ -70,29 +70,28 @@ test("React reactions support keyboard popup, several badges, Unicode and live s
   await add.focus();
   await add.press("Enter");
   const picker = preview.getByRole("dialog", { name: "Reager på meldinga" });
-  const thumb = picker.getByRole("button", { name: "Tommel opp, ja, bra" });
+  const thumb = picker.getByRole("button", { name: "Tommel opp", exact: true });
   await expect(thumb).toBeFocused();
   await thumb.press("ArrowRight");
-  await expect(picker.getByRole("button", { name: "Hjarte, glad i, love" })).toBeFocused();
+  await expect(picker.getByRole("button", { name: "Raudt hjarte", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
   await expect(message.getByRole("button", { name: "👍: 1 reaksjonar" })).toHaveAttribute("aria-pressed", "true");
   await expect(add).toBeFocused();
   await add.click();
-  await picker.getByRole("button", { name: "Hjarte, glad i, love" }).click();
+  await picker.getByRole("button", { name: "Raudt hjarte", exact: true }).click();
   await expect(message.getByRole("button", { name: "❤️: 1 reaksjonar" })).toHaveAttribute("aria-pressed", "true");
   await add.click();
   await expect(thumb).toHaveAttribute("aria-pressed", "true");
-  await expect(picker.getByRole("button", { name: "Hjarte, glad i, love" })).toHaveAttribute("aria-pressed", "true");
+  await expect(picker.getByRole("button", { name: "Raudt hjarte", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
   await expect(add).toBeFocused();
 
   await add.click();
-  await picker.locator("summary", { hasText: "Eigen emoji" }).click();
-  const custom = picker;
-  await custom.getByRole("textbox", { name: "Lim inn Unicode-emoji" }).fill("🦀");
-  await custom.getByRole("button", { name: "Bruk emoji" }).click();
+  await picker.getByRole("button", { name: "Fleire emoji", exact: true }).click();
+  await picker.getByRole("searchbox", { name: "Finn emoji" }).fill("krabbe");
+  await page.keyboard.press("Enter");
   await expect(message.getByRole("button", { name: "🦀: 1 reaksjonar" })).toBeVisible();
 
   const peerContext = await browser.newContext();
@@ -137,16 +136,16 @@ test("React reaction failure leaves server badges intact and can be retried", as
   const { preview, message } = await prepareMessage(page, "playwright-react-reaction-failure");
   const add = message.getByRole("button", { name: "Legg til reaksjon" });
   await add.click();
-  await preview.getByRole("dialog", { name: "Reager på meldinga" }).getByRole("button", { name: "Tommel opp, ja, bra" }).click();
+  await preview.getByRole("dialog", { name: "Reager på meldinga" }).getByRole("button", { name: "Tommel opp", exact: true }).click();
   await expect(message).toContainText("Reaksjonen vart avvist i prøva");
   await expect(message.getByRole("button", { name: "👍: 1 reaksjonar" })).toHaveCount(0);
   await add.click();
-  await preview.getByRole("dialog", { name: "Reager på meldinga" }).getByRole("button", { name: "Tommel opp, ja, bra" }).click();
+  await preview.getByRole("dialog", { name: "Reager på meldinga" }).getByRole("button", { name: "Tommel opp", exact: true }).click();
   await expect(message.getByRole("button", { name: "👍: 1 reaksjonar" })).toHaveAttribute("aria-pressed", "true");
   await expect(message).not.toContainText("Reaksjonen vart avvist i prøva");
 });
 
-test("Kretsrom shows saved choices first and keeps counts beside the message actions", async ({ page }) => {
+test("Kretsrom shows the fixed four and the pinned ones, and keeps counts beside the message actions", async ({ page }) => {
   const bundle = await readFile(new URL("../dist/app.js", import.meta.url));
   await page.route(/\/assets\/app\/[^/]+\/app.js$/, route => route.fulfill({ contentType: "text/javascript", body: bundle }));
   await page.addInitScript(() => localStorage.setItem("sproyt.design.kretsrom.v1", "on"));
@@ -171,43 +170,42 @@ test("Kretsrom shows saved choices first and keeps counts beside the message act
     await message.locator(".sp-media-open").click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
-    await trigger.click();
-    await expect(message.getByRole("button", {name:"Fleire meldingsval"})).toBeVisible();
   }
-  await add.click();
+  // On a phone the same press opens the actions and the row, so a reaction takes two presses.
+  const open = () => (mobileMenu ? trigger : add).click();
+  await open();
   const picker = page.getByRole("dialog", { name: "Reager på meldinga" });
-  if (mobileMenu) await expect(message.locator(".kr-inline-picker-host dialog")).toBeVisible();
-  const choices = picker.locator(":scope > .sp-emoji-grid button");
-  await expect(choices).toHaveCount(6);
-  await expect(choices.first()).toHaveText("🛶");
-  await expect(choices.nth(1)).toHaveText("🍻");
-  await picker.getByRole("button", { name: "Skål" }).click();
+  if (mobileMenu) await expect(message.getByRole("button", {name:"Fleire meldingsval"})).toBeVisible();
+  const choices = picker.locator(".sp-emoji");
+  await expect(choices).toHaveText(["👍", "❤️", "🔥", "😂", "🛶", "🍻", "🎉"]);
+  await choices.nth(5).click();
+  await expect(picker).toHaveCount(0);
   const badge = message.getByRole("button", { name: "🍻: 1 reaksjonar" });
   await expect(badge).toHaveAttribute("aria-pressed", "true");
   const caption = message.locator("figcaption");
   const touch = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
   expect((await caption.boundingBox())!.height).toBeLessThanOrEqual(touch ? 32 : 24);
   expect((await badge.locator(".sp-reaction-count").boundingBox())!.height).toBe(20);
+  if (mobileMenu) { await expect(trigger).toHaveAttribute("aria-expanded", "false"); await open(); }
   const [chip, action, reply] = await Promise.all([badge.boundingBox(), add.boundingBox(), message.getByRole("button", { name: "Svar i tråd", exact: true }).boundingBox()]);
   if (mobileMenu) expect(action!.y).toBeGreaterThanOrEqual(chip!.y + chip!.height);
   else for (const box of [action!, reply!]) expect(Math.abs(chip!.y + chip!.height / 2 - box.y - box.height / 2)).toBeLessThan(5);
-  await add.click();
-  await picker.getByRole("button", { name: "Fleire", exact: true }).click();
+  if (!mobileMenu) await open();
+  await picker.getByRole("button", { name: "Fleire emoji", exact: true }).click();
   await expect(picker.getByRole("button", { name: "Fest reaksjonar" })).toBeVisible();
   await expect(picker.getByRole("searchbox")).toBeVisible();
   await picker.getByRole("button", { name: "Lukk reaksjonsveljaren" }).click();
-  await expect(add).toBeFocused();
+  await expect(mobileMenu ? trigger : add).toBeFocused();
   if (mobileMenu) {
-    await trigger.click();
+    if (await trigger.getAttribute("aria-expanded") === "true") await trigger.click();
     await expect(add).toBeHidden();
     await expect(badge).toBeVisible();
     const photo = message.locator(".sp-media-open");
     await photo.evaluate(el => el.dispatchEvent(new PointerEvent("pointerdown", {bubbles:true, pointerType:"touch", isPrimary:true, pointerId:7})));
-    await expect(message.locator(".kr-inline-picker-host dialog")).toBeVisible();
+    await expect(picker).toBeVisible();
     await photo.evaluate(el => el.dispatchEvent(new PointerEvent("pointerup", {bubbles:true, pointerType:"touch", isPrimary:true, pointerId:7})));
     await photo.dispatchEvent("click");
     await expect(page.getByRole("dialog")).toHaveCount(1);
-    await picker.getByRole("button", {name:"Lukk reaksjonsveljaren"}).click();
     await message.getByRole("button", {name:"Fleire meldingsval"}).click();
     await expect(page.getByRole("dialog", {name:"Meldingsval"})).toBeVisible();
     await page.keyboard.press("Escape");

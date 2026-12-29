@@ -39,9 +39,9 @@ test("source message opens the published issue and retries the owner's exact ass
   expect(sourceReads()).toHaveLength(0);
   await row.getByRole("button", { name: "Legg til reaksjon", exact: true }).click();
   const picker = app.getByRole("dialog", { name: "Reager på meldinga" });
-  await picker.locator("summary", { hasText: "Eigen emoji" }).click();
-  await picker.getByRole("textbox", { name: "Lim inn Unicode-emoji" }).fill("📋");
-  await picker.getByRole("button", { name: "Bruk emoji" }).click();
+  await picker.getByRole("button", { name: "Fleire emoji" }).click();
+  await picker.getByRole("searchbox", { name: "Finn emoji" }).fill("📋");
+  await picker.locator(".sp-emoji:visible").click();
   const shortcut = row.getByRole("link", { name: "Opne sak #42 i GitHub" });
   await expect(shortcut).toHaveAttribute("href", issue.issue_url);
   await expect(shortcut).toHaveAttribute("target", "_blank");

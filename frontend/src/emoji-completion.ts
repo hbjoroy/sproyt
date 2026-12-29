@@ -1,27 +1,11 @@
-import { reactionEmoji } from "@sproyt/ui/react";
+import { catalogEmoji, searchEmoji, type CatalogEmoji } from "./emoji-catalog";
+import type { PersonalEmoji } from "./personal-emoji";
 
-const shortNames: Readonly<Record<string, readonly string[]>> = {
-  "👍": ["thumbsup", "+1"], "❤️": ["heart", "love"], "😂": ["joy", "laughing"],
-  "🎉": ["tada", "party"], "😮": ["open_mouth", "wow"], "🙏": ["pray", "thanks"],
-  "😊": ["blush", "smile"], "😍": ["heart_eyes"], "🤔": ["thinking"], "😢": ["cry"],
-  "😎": ["sunglasses", "cool"], "🔥": ["fire"], "👏": ["clap"], "💯": ["100"],
-  "✅": ["white_check_mark", "check"], "👀": ["eyes"], "☕": ["coffee"], "🍰": ["cake"],
-  "🌊": ["ocean"], "🚶": ["walking"], "🌞": ["sunny", "sun"], "💪": ["muscle"],
-  "🤗": ["hugging", "hug"], "👋": ["wave", "hello"], "🍻": ["beers", "cheers"], "😀": ["grinning"],
-};
+export type EmojiChoice = CatalogEmoji;
 
-export interface EmojiChoice { readonly emoji: string; readonly label: string; readonly name: string }
-const normalise = (text: string) => text.toLocaleLowerCase("nb").normalize("NFD").replace(/\p{M}/gu, "");
-
-// The fixed system catalog only: personal saved/recent choices never enter this lookup.
-const catalog = [...new Map([...reactionEmoji, ["🍻", "Skål"], ["😀", "Stort smil, glad"]] as [string, string][])]
-  .map(([emoji, label]) => ({ emoji, label, name: shortNames[emoji]?.[0] ?? normalise(label.split(",")[0]!).replace(/\s+/gu, "_") }));
-
-export function findEmoji(query: string): readonly EmojiChoice[] {
-  const needle = normalise(query);
-  const rank = (choice: EmojiChoice) => Math.min(...[choice.label, ...(shortNames[choice.emoji] ?? [])]
-    .map(name => normalise(name)).map(name => name === needle ? 0 : name.startsWith(needle) ? 1 : name.includes(needle) ? 2 : 3));
-  return catalog.filter(choice => rank(choice) < 3).sort((left, right) => rank(left) - rank(right)).slice(0, 8);
+/** A lone colon offers what the person uses most; after that the same search as the picker. */
+export function findEmoji(query: string, memory?: Pick<PersonalEmoji, "mostUsed" | "weight">): readonly EmojiChoice[] {
+  return query ? searchEmoji(query, emoji => memory?.weight(emoji) ?? 0).slice(0, 8) : (memory?.mostUsed(8) ?? []).map(catalogEmoji);
 }
 
 export interface EmojiToken { readonly start: number; readonly end: number; readonly query: string }

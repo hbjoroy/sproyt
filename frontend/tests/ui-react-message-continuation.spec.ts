@@ -119,7 +119,8 @@ for (const kretsrom of [false, true]) for (const { width, theme } of [
         await expect(menu).toBeVisible(); await menu.tap(); await expect(menu).toHaveAttribute("aria-expanded", "true");
       }
     }
-    await row(3).getByRole("button", { name: "Legg til reaksjon", exact: true }).click();
+    // On a phone the reaction row is already open together with the actions.
+    if (!await f.app.getByRole("dialog").count()) await row(3).getByRole("button", { name: "Legg til reaksjon", exact: true }).click();
     await expect(f.app.getByRole("dialog")).toBeVisible(); await page.keyboard.press("Escape");
     if (width === 320) await page.addStyleTag({ content: "#sproyt-react-preview .sp-message-content{font-size:24px!important}" });
     expect(await f.timeline.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);

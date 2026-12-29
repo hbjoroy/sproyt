@@ -100,7 +100,7 @@ Ein klient må binde operasjonen til den opphavlege kontoen og øktgenerasjonen 
 | `/api/v1/channels/{id}/notifications` PUT/DELETE | `src/web/account.rs`: same autentiserte bruker; `NotificationService.set_channel_subscription` kontrollerer medlemskap og avviser DM. | Ikkje aktivert. | PAR-026: avgrensa native rute, rolle-/medlemskapstap, feil kanal, gamle svar og kontofence. |
 | `/api/v1/me/push-subscriptions` POST/DELETE | Browser Web Push-abonnement, endpoint- og nøkkelvalidering. | Ikkje aktivert. | PAR-027/P18 må velje faktisk Windows-mekanisme; ikkje bruk browserregistrering som eit falskt native pushprodukt. |
 | `/api/v1/me/push-subscriptions/check` POST | Kontoeigd oppslag etter kjent browserendpoint, avgrensa JSON. | Ikkje aktivert. | Berre relevant etter plattformval; ingen generell endpoint-oppslagstilgang. |
-| `/api/v1/me/favorite-circles*`, `/api/v1/me/statuses`, `/api/v1/me/emojis` | `src/web/account.rs`: kontoeigde val og eksisterande kontofence. | Ikkje aktivert. | PAR-001/PAR-024: eigne testbare snitt, inkludert feil konto og seint svar. |
+| `/api/v1/me/favorite-circles*`, `/api/v1/me/statuses`, `/api/v1/me/emojis`, `/api/v1/me/emoji-use` | `src/web/account.rs`: kontoeigde val og eksisterande kontofence. | Ikkje aktivert. | PAR-001/PAR-024: eigne testbare snitt, inkludert feil konto og seint svar. |
 
 Enkle profil-/statusendringar, lesing, omtalar, oppgåver og medlemskap har allereie versjonerte chatkommandoar. Dei skal bruke eksisterande native WS-/command-opptak og ikkje få parallelle REST-domeneimplementasjonar berre fordi UI-et er native.
 

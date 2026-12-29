@@ -16,7 +16,7 @@ use crate::domain::{
     ChannelSequence, ChannelSlug, ChannelSummary, ChatMessage, ChatRepository, Circle, CircleId,
     CircleInvitation, CircleMembership, CircleRole, CreateChannel, CreateChatInvitation,
     CreateCircle, CreateCircleInvitation, DeleteCircle, DeleteMessage, DiscoverableChannel,
-    DisplayName, EditMessage, EnrollmentInvitation, EnrollmentInvitationState, Handle,
+    DisplayName, EditMessage, EmojiUse, EnrollmentInvitation, EnrollmentInvitationState, Handle,
     InboxMention, InvitationId, InvitationPreview, InvitationResponse, InvitationTarget,
     InvitationTokenCommand, IssuedChatInvitation, IssuedEnrollmentInvitation, IssuedInvitation,
     JoinChannel, LeaveChannel, LoadRecentMessages, MarkRead, MediaId, MediaObject, MediaUpload,
@@ -1062,6 +1062,49 @@ impl ChatRepository for SqliteChatRepository {
                     .map_err(sql_error)?;
             }
             Ok(())
+        })
+    }
+
+    fn emoji_use<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Vec<EmojiUse>> {
+        Box::pin(async move {
+            let mut items = emoji_use_rows(&self.pool, &actor).await?;
+            crate::domain::rank_emoji_use(&mut items, Utc::now());
+            Ok(items)
+        })
+    }
+    fn count_emoji_use<'a>(
+        &'a self,
+        actor: UserId,
+        emoji: String,
+    ) -> RepositoryFuture<'a, Vec<EmojiUse>> {
+        Box::pin(async move {
+            let mut tx = self.pool.begin().await.map_err(sql_error)?;
+            // Acquire SQLite's write lock before any read, avoiding lock upgrades.
+            let result = sqlx::query("update users set id=id where id=?")
+                .bind(actor.to_string())
+                .execute(&mut *tx)
+                .await
+                .map_err(sql_error)?;
+            if result.rows_affected() == 0 {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            let mut items = emoji_use_rows(&mut *tx, &actor).await?;
+            let dropped = crate::domain::count_emoji_use(&mut items, emoji.clone(), Utc::now());
+            if let Some(counted) = items.iter().find(|item| item.emoji == emoji) {
+                sqlx::query("insert into personal_emoji_use(user_id,emoji,points,used_at) values(?,?,?,?) on conflict(user_id,emoji) do update set points=excluded.points,used_at=excluded.used_at")
+                    .bind(actor.to_string()).bind(&counted.emoji).bind(counted.points).bind(counted.used_at)
+                    .execute(&mut *tx).await.map_err(sql_error)?;
+            }
+            for item in dropped {
+                sqlx::query("delete from personal_emoji_use where user_id=? and emoji=?")
+                    .bind(actor.to_string())
+                    .bind(item.emoji)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(sql_error)?;
+            }
+            tx.commit().await.map_err(sql_error)?;
+            Ok(items)
         })
     }
     fn favorite_circles<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Vec<CircleId>> {
@@ -2613,6 +2656,13 @@ impl ChatRepository for SqliteChatRepository {
     ) -> RepositoryFuture<'a, crate::domain::MessageReactionChange> {
         Box::pin(async move {
             let mut tx = self.pool.begin().await.map_err(sql_error)?;
+            // Acquire SQLite's write lock before any read. A lock upgrade fails at once
+            // while another request writes, such as the count of the same reaction.
+            sqlx::query("update users set id=id where id=?")
+                .bind(actor.to_string())
+                .execute(&mut *tx)
+                .await
+                .map_err(sql_error)?;
             let channel: Option<String> = sqlx::query_scalar("select m.channel_id from messages m join channel_memberships cm on cm.channel_id=m.channel_id and cm.user_id=? where m.id=? and m.deleted_at is null")
                 .bind(actor.to_string()).bind(message_id.as_uuid().to_string()).fetch_optional(&mut *tx).await.map_err(sql_error)?;
             let channel_id = ChannelId::new(channel.ok_or(RepositoryError::PermissionDenied)?)
@@ -3905,6 +3955,28 @@ fn user_from_row(row: sqlx::sqlite::SqliteRow) -> Result<User, RepositoryError> 
         external_provider: row.try_get("external_provider").map_err(storage)?,
         external_subject: row.try_get("external_subject").map_err(storage)?,
         created_at: row.try_get("created_at").map_err(storage)?,
+    })
+}
+
+async fn emoji_use_rows(
+    executor: impl sqlx::SqliteExecutor<'_>,
+    actor: &UserId,
+) -> Result<Vec<EmojiUse>, RepositoryError> {
+    sqlx::query("select emoji,points,used_at from personal_emoji_use where user_id=?")
+        .bind(actor.to_string())
+        .fetch_all(executor)
+        .await
+        .map_err(sql_error)?
+        .into_iter()
+        .map(emoji_use_from_row)
+        .collect()
+}
+
+fn emoji_use_from_row(row: sqlx::sqlite::SqliteRow) -> Result<EmojiUse, RepositoryError> {
+    Ok(EmojiUse {
+        emoji: row.try_get("emoji").map_err(storage)?,
+        points: row.try_get("points").map_err(storage)?,
+        used_at: row.try_get("used_at").map_err(storage)?,
     })
 }
 
@@ -5281,6 +5353,67 @@ mod tests {
             .unwrap();
         assert!(reopened.saved_emojis(owner).await.unwrap().is_empty());
         reopened.pool.close().await;
+        remove_temporary_sqlite_file(&path).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn sqlite_reaction_waits_for_another_writer() {
+        let path = std::env::temp_dir().join(format!("sproyt-reaction-{}.sqlite", Uuid::now_v7()));
+        let url = format!("sqlite://{}", path.to_string_lossy().replace('\\', "/"));
+        let repository = SqliteChatRepository::connect(&url).await.unwrap();
+        repository.migrate().await.unwrap();
+        let alice = UserId::named("reaction-alice");
+        repository
+            .upsert_user(User {
+                id: alice.clone(),
+                kind: PrincipalKind::Human,
+                display_name: DisplayName::new("Alice").unwrap(),
+                handle: Some(Handle::new("reaction-alice").unwrap()),
+                external_provider: None,
+                external_subject: None,
+                created_at: Utc::now(),
+            })
+            .await
+            .unwrap();
+        let circle = repository
+            .create_circle(CreateCircle {
+                actor: alice.clone(),
+                slug: ChannelSlug::new("reaction-circle").unwrap(),
+                name: DisplayName::new("Reactions").unwrap(),
+            })
+            .await
+            .unwrap();
+        let channel = repository
+            .create_channel(CreateChannel {
+                actor: alice.clone(),
+                slug: ChannelSlug::new("reactions").unwrap(),
+                name: DisplayName::new("Reactions").unwrap(),
+                kind: ChannelKind::Private,
+                circle_id: Some(circle.id),
+            })
+            .await
+            .unwrap();
+        let message = repository
+            .append_message(SendMessage {
+                actor: alice.clone(),
+                channel_id: channel.id,
+                parent_message_id: None,
+                body: MessageBody::new("react to this").unwrap(),
+            })
+            .await
+            .unwrap();
+        // Another request holds the write lock when the reaction arrives.
+        let writer = repository.pool.begin_with("begin immediate").await.unwrap();
+        let (change, ()) = tokio::join!(
+            repository.toggle_message_reaction(alice, message.id, "👍".to_owned()),
+            async {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                writer.commit().await.unwrap();
+            }
+        );
+        let change = change.expect("the reaction gave up instead of waiting");
+        assert!(change.added && change.count == 1);
+        repository.pool.close().await;
         remove_temporary_sqlite_file(&path).await.unwrap();
     }
 

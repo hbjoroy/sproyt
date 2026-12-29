@@ -21,7 +21,7 @@ use crate::domain::{
     ChannelSequence, ChannelSlug, ChannelSummary, ChatEvent, ChatMessage, ChatRepository, Circle,
     CircleId, CircleInvitation, CircleMembership, CircleRole, CreateChannel, CreateChatInvitation,
     CreateCircle, CreateCircleInvitation, DeleteCircle, DeleteMessage, DiscoverableChannel,
-    DisplayName, EditMessage, EnrollmentInvitation, EnrollmentInvitationState, Handle,
+    DisplayName, EditMessage, EmojiUse, EnrollmentInvitation, EnrollmentInvitationState, Handle,
     InboxMention, InvitationId, InvitationPreview, InvitationResponse, InvitationTarget,
     InvitationTokenCommand, IssuedChatInvitation, IssuedEnrollmentInvitation, IssuedInvitation,
     JoinChannel, LeaveChannel, LoadRecentMessages, MarkRead, MediaId, MediaObject, MediaUpload,
@@ -1301,6 +1301,47 @@ impl ChatRepository for PostgresChatRepository {
             }
             tx.commit().await.map_err(sql_error)?;
             Ok(())
+        })
+    }
+
+    fn emoji_use<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Vec<EmojiUse>> {
+        Box::pin(async move {
+            let mut items = emoji_use_rows(&self.pool, &actor).await?;
+            crate::domain::rank_emoji_use(&mut items, Utc::now());
+            Ok(items)
+        })
+    }
+    fn count_emoji_use<'a>(
+        &'a self,
+        actor: UserId,
+        emoji: String,
+    ) -> RepositoryFuture<'a, Vec<EmojiUse>> {
+        Box::pin(async move {
+            let mut tx = self.pool.begin().await.map_err(sql_error)?;
+            // Two devices reacting at once must both be counted.
+            sqlx::query("select id from users where id=$1 for update")
+                .bind(*actor.as_uuid())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(sql_error)?
+                .ok_or(RepositoryError::PermissionDenied)?;
+            let mut items = emoji_use_rows(&mut *tx, &actor).await?;
+            let dropped = crate::domain::count_emoji_use(&mut items, emoji.clone(), Utc::now());
+            if let Some(counted) = items.iter().find(|item| item.emoji == emoji) {
+                sqlx::query("insert into personal_emoji_use(user_id,emoji,points,used_at) values($1,$2,$3,$4) on conflict(user_id,emoji) do update set points=excluded.points,used_at=excluded.used_at")
+                    .bind(*actor.as_uuid()).bind(&counted.emoji).bind(counted.points).bind(counted.used_at)
+                    .execute(&mut *tx).await.map_err(sql_error)?;
+            }
+            for item in dropped {
+                sqlx::query("delete from personal_emoji_use where user_id=$1 and emoji=$2")
+                    .bind(*actor.as_uuid())
+                    .bind(item.emoji)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(sql_error)?;
+            }
+            tx.commit().await.map_err(sql_error)?;
+            Ok(items)
         })
     }
     fn favorite_circles<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Vec<CircleId>> {
@@ -4229,6 +4270,28 @@ fn user_from_row(row: PgRow) -> Result<User, RepositoryError> {
         external_provider: row.try_get("external_provider").map_err(storage)?,
         external_subject: row.try_get("external_subject").map_err(storage)?,
         created_at: row.try_get("created_at").map_err(storage)?,
+    })
+}
+
+async fn emoji_use_rows(
+    executor: impl sqlx::PgExecutor<'_>,
+    actor: &UserId,
+) -> Result<Vec<EmojiUse>, RepositoryError> {
+    sqlx::query("select emoji,points,used_at from personal_emoji_use where user_id=$1")
+        .bind(*actor.as_uuid())
+        .fetch_all(executor)
+        .await
+        .map_err(sql_error)?
+        .into_iter()
+        .map(emoji_use_from_row)
+        .collect()
+}
+
+fn emoji_use_from_row(row: sqlx::postgres::PgRow) -> Result<EmojiUse, RepositoryError> {
+    Ok(EmojiUse {
+        emoji: row.try_get("emoji").map_err(storage)?,
+        points: row.try_get("points").map_err(storage)?,
+        used_at: row.try_get("used_at").map_err(storage)?,
     })
 }
 

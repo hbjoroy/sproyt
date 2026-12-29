@@ -8,6 +8,9 @@ insert into users(id,kind,display_name) values
 insert into personal_statuses(user_id,text,emoji,save_count,last_used_at) values
     ('01900000-0000-7000-8000-000000004151','Synthetic private erase status','',1,now()),
     ('01900000-0000-7000-8000-000000004153','Synthetic unaffected status','',1,now());
+insert into personal_emoji_use(user_id,emoji,points,used_at) values
+    ('01900000-0000-7000-8000-000000004151','🔥',1000,now()),
+    ('01900000-0000-7000-8000-000000004153','👍',1000,now());
 insert into circles(id,slug,name,created_by) values
     ('01900000-0000-7000-8000-000000004155','synthetic-restore','Synthetic shared circle','01900000-0000-7000-8000-000000004153');
 insert into circle_memberships(circle_id,user_id,role) values

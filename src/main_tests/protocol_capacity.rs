@@ -4934,3 +4934,64 @@ async fn personal_emoji_http_contract_scopes_validates_and_exports_choices() {
     );
     server.abort();
 }
+
+#[tokio::test]
+async fn emoji_use_http_contract_ranks_validates_and_stays_private() {
+    let repository = std::sync::Arc::new(
+        SqliteChatRepository::connect("sqlite::memory:")
+            .await
+            .unwrap(),
+    );
+    repository.migrate().await.unwrap();
+    let (address, server, _) =
+        start_test_server_with_state(repository, Duration::from_secs(60)).await;
+    let client = reqwest::Client::new();
+    let owner = format!("http://{address}/api/v1/me/emoji-use?participant=emoji-use-owner");
+    let other = format!("http://{address}/api/v1/me/emoji-use?participant=emoji-use-other");
+    let mut latest = serde_json::Value::Null;
+    for emoji in ["🎉", " 🔥 ", "🔥"] {
+        let response = client
+            .post(&owner)
+            .json(&serde_json::json!({ "emoji": emoji }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        latest = response.json().await.unwrap();
+    }
+    assert_eq!(latest[0]["emoji"], "🔥");
+    assert_eq!(latest[1]["emoji"], "🎉");
+    assert!(latest[0]["points"].is_i64());
+    assert!(latest[0]["used_at"].is_string());
+    for body in [
+        serde_json::json!({ "emoji": "hello" }),
+        serde_json::json!({ "emoji": "😀😀" }),
+    ] {
+        let refused = client.post(&owner).json(&body).send().await.unwrap();
+        assert_eq!(refused.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+    // No body-supplied identity can redirect a mutation to another account.
+    let redirected = client
+        .post(&other)
+        .json(&serde_json::json!({ "emoji": "😀", "user_id": "emoji-use-owner" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        redirected.status(),
+        reqwest::StatusCode::UNPROCESSABLE_ENTITY
+    );
+    for (address, expected) in [(&owner, latest), (&other, serde_json::json!([]))] {
+        let list: serde_json::Value = client
+            .get(address)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(list, expected);
+    }
+    server.abort();
+}

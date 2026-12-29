@@ -74,3 +74,22 @@ for (const width of [320, 390, 1440]) for (const theme of ["light", "dark"]) {
     await page.screenshot({ path: `${evidence}/draft-${width}-${theme}.png` });
   });
 }
+
+for (const theme of ["light", "dark"]) test(`the open channel is readable in the Kretsrom directory in ${theme}`, async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(mode => {
+    localStorage.setItem("sproyt.design.kretsrom.v1", "on"); localStorage.setItem("sproyt.theme.v1", mode);
+  }, theme);
+  await page.goto(`/?participant=readable-${theme}`);
+  const open = page.locator("#sproyt-react-preview .kr-directory .sp-conversation[aria-current=page] .sp-conversation-name");
+  await expect(open).toBeVisible({ timeout: 15_000 });
+  const contrast = await open.evaluate(name => {
+    const light = (color: string) => {
+      const [r, g, b] = color.match(/[\d.]+/g)!.slice(0, 3).map(part => { const c = Number(part) / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
+      return .2126 * r! + .7152 * g! + .0722 * b!;
+    };
+    const pair = [getComputedStyle(name).color, getComputedStyle(name.closest("button")!).backgroundColor].map(light).sort((a, b) => b - a);
+    return (pair[0]! + .05) / (pair[1]! + .05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+});

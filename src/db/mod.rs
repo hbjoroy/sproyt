@@ -310,6 +310,7 @@ where
     repository.health_check().await.unwrap();
     verify_media_reads_contract(repository, suffix).await;
     verify_saved_emoji_contract(repository, suffix).await;
+    verify_emoji_use_contract(repository, suffix).await;
     verify_saved_status_history_contract(repository, suffix).await;
     verify_circle_favorites_contract(repository, suffix).await;
     verify_circle_moderator_contract(repository, suffix).await;
@@ -2057,6 +2058,106 @@ async fn postgres_circle_favorites_contract() {
     let repository = PostgresChatRepository::connect(&url).await.unwrap();
     repository.migrate().await.unwrap();
     verify_circle_favorites_contract(&repository, &uuid::Uuid::now_v7().simple().to_string()).await;
+}
+
+#[cfg(test)]
+async fn verify_emoji_use_contract<R: ChatRepository + AccountExportRepository>(
+    repository: &R,
+    suffix: &str,
+) {
+    use crate::domain::{DisplayName, EMOJI_USE_MAX, PrincipalKind, RepositoryError, User, UserId};
+    let owner = UserId::named(format!("emoji-use-owner-{suffix}"));
+    let other = UserId::named(format!("emoji-use-other-{suffix}"));
+    for id in [&owner, &other] {
+        repository
+            .upsert_user(User {
+                id: id.clone(),
+                kind: PrincipalKind::Human,
+                display_name: DisplayName::new("Emoji user").unwrap(),
+                handle: None,
+                external_provider: None,
+                external_subject: None,
+                created_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+    }
+    assert!(
+        repository
+            .emoji_use(owner.clone())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let mut latest = Vec::new();
+    for emoji in ["🎉", "🧑🏽‍🚀", "🔥", "🔥", "🧑🏽‍🚀", "🔥"] {
+        latest = repository
+            .count_emoji_use(owner.clone(), emoji.to_owned())
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        latest
+            .iter()
+            .map(|item| item.emoji.as_str())
+            .collect::<Vec<_>>(),
+        ["🔥", "🧑🏽‍🚀", "🎉"]
+    );
+    // The same values come back later, and in the account's own export only.
+    assert_eq!(repository.emoji_use(owner.clone()).await.unwrap(), latest);
+    assert_eq!(
+        repository
+            .export_user_data(owner.clone())
+            .await
+            .unwrap()
+            .emoji_use,
+        latest
+    );
+    assert!(
+        repository
+            .emoji_use(other.clone())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        repository
+            .export_user_data(other)
+            .await
+            .unwrap()
+            .emoji_use
+            .is_empty()
+    );
+    // Two devices at once are both counted.
+    let (left, right) = tokio::join!(
+        repository.count_emoji_use(owner.clone(), "🎉".to_owned()),
+        repository.count_emoji_use(owner.clone(), "🎉".to_owned())
+    );
+    left.unwrap();
+    right.unwrap();
+    let party = repository
+        .emoji_use(owner.clone())
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|item| item.emoji == "🎉")
+        .unwrap();
+    assert!((2990..=3000).contains(&party.points), "{party:?}");
+    for point in 0x1f600..0x1f600 + EMOJI_USE_MAX as u32 {
+        repository
+            .count_emoji_use(owner.clone(), char::from_u32(point).unwrap().to_string())
+            .await
+            .unwrap();
+    }
+    let full = repository.emoji_use(owner).await.unwrap();
+    assert_eq!(full.len(), EMOJI_USE_MAX);
+    assert!(full.iter().any(|item| item.emoji == "🔥"));
+    assert!(matches!(
+        repository
+            .count_emoji_use(UserId::named(format!("nobody-{suffix}")), "🔥".to_owned())
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    ));
 }
 
 #[cfg(test)]

@@ -321,12 +321,6 @@
 .sp-work-item-task-details label { display: grid; gap: .2rem; }
 .sp-work-item-task-details :is(select, textarea) { width: 100%; min-width: 0; }
 .sp-work-item-information p { white-space: pre-wrap; }
-.sp-custom-reaction { margin-top: .5rem; border-top: 1px solid var(--sp-line); font-size: .8125rem; }
-.sp-custom-reaction summary { cursor: pointer; min-height: 44px; padding-block: .7rem .4rem; color: var(--sp-muted); }
-.sp-custom-reaction form { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: end; gap: .4rem; padding-block: .25rem .15rem; }
-.sp-custom-reaction form label { min-width: 0; }
-.sp-custom-reaction form .sp-input { margin: 0; min-height: 44px; font-size: 1.25rem; }
-.sp-custom-reaction form .sp-button { width: 44px; height: 44px; padding: 0; font-size: 1.1rem; }
 .sp-message-action-host { position: relative; }
 .sp-message-primary-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: .1rem; }
 .sp-message-primary-actions .sp-message-symbol { align-items: center; min-height: 28px; }
@@ -515,13 +509,6 @@
 .sp-memory-confirm { border-top: 1px solid var(--sp-line); padding-block: 8px; }
 .sp-agent-memory summary { cursor: pointer; padding-block: 12px; }
 
-/* Personal choices share the compact six-column picker and touch targets. */
-.sp-personal-emoji-picker { box-shadow: none; }
-.sp-saved-emojis { border-bottom: 1px solid var(--sp-line); padding-bottom: 8px; margin-bottom: 8px; }
-.sp-saved-emoji-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .8125rem; }
-.sp-saved-emoji-head .sp-button { width: 44px; height: 44px; padding: 0; }
-.sp-saved-emoji-grid { max-height: 176px; overflow: auto; }
-.sp-saved-emojis .sp-help:empty { display: none; }
 .sp-channel-agent-list { display: grid; gap: 4px; }
 .sp-channel-agent-choice { display: flex; align-items: center; gap: 12px; min-height: 44px; border-bottom: 1px solid var(--sp-line); padding-block: 6px; }
 .sp-channel-agent-choice small { display: block; color: var(--sp-muted); }

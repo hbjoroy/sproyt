@@ -1,6 +1,6 @@
 'use client';
 import {bindReactionGesture} from '../reactions.js';
-export {openReactionPicker,reactionEmoji,type ReactionPickerOptions} from '../reactions.js';
+export {openReactionPicker,reactionEmoji,type EmojiGroup,type EmojiItem,type ReactionPickerOptions} from '../reactions.js';
 import {forwardRef,useEffect,useId,useRef,useState,type ReactNode,type HTMLAttributes,type ButtonHTMLAttributes,type InputHTMLAttributes} from 'react';
 import {resizeComposer,observeComposer} from '../composer-size.js';
 import {rsvpOptions,type ThemeMode,type Accent,type Density,type Design,type Conversation,type Person,type Rsvp} from '../tokens.js';

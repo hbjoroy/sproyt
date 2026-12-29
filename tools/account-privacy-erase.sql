@@ -102,6 +102,7 @@ BEGIN
     DELETE FROM personal_spaces WHERE owner_id=target;
     DELETE FROM personal_statuses WHERE user_id=target;
     DELETE FROM personal_emojis WHERE user_id=target;
+    DELETE FROM personal_emoji_use WHERE user_id=target;
     DELETE FROM media_uploads WHERE owner_id=target AND media_id IS NULL;
     DELETE FROM media_objects o WHERE o.owner_id=target
         AND NOT EXISTS (SELECT FROM message_attachments a WHERE a.media_id=o.id)

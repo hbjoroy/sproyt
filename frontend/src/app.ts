@@ -14,6 +14,7 @@
       import { deviceInstall } from "./device-install";
       import { devicePushStatus } from "./device-push";
       import { SavedEmojiApi } from "./saved-emojis";
+      import { PersonalEmoji } from "./personal-emoji";
       import { CircleFavorites, ProfileCircleFavoritesApi } from "./circle-favorites";
       import { SavedStatusApi } from "./saved-statuses";
       import { CircleChatAgentApi } from "./chat-agents";
@@ -918,7 +919,7 @@
       const threadPreviews = new ThreadPreviewApi(http);
       const agentPlaceLookup = new AgentPlaceLookupApi(http);
       const agentGeoapifyRoll = new AgentGeoapifyRollApi(http);
-      const savedEmojisApi = new SavedEmojiApi(http);
+      const personalEmoji = new PersonalEmoji(http, new SavedEmojiApi(http), () => currentParticipantId);
       const savedStatusesApi = new SavedStatusApi(http);
       const notificationsApi = new NotificationApi(http);
       imageGeneration.subscribe(() => refreshDevelopmentPreview());
@@ -3539,6 +3540,8 @@
           syncRenderedNavigation();
           viewHistory.bindOwner(currentParticipantId);
           favoriteCircles.bindOwner(currentParticipantId);
+          // Ask before the first picker opens, so a new device shows this account's own emojis at once.
+          personalEmoji.refresh();
           if (changedUser) {
             accountGeneration++;
             directIntents.clear();
@@ -6782,7 +6785,7 @@
               emoji, count: reaction.count, reactedByMe: reaction.reactedByMe,
               names: reaction.userIds.map(userId => userId === currentParticipantId ? "Du" : activeProfile(userId)?.display_name || "Ein ven")
             })),
-            savedEmojis: savedEmojisApi,
+            emoji: personalEmoji,
             reactionError: (messageId) => developmentReactionErrors.get(messageId),
             toggleReaction: (messageId, emoji) => {
               developmentReactionErrors.delete(messageId);

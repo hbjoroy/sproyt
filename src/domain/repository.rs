@@ -10,11 +10,11 @@ use super::{
     AddChannelMember, Channel, ChannelId, ChannelSequence, ChannelSummary, ChatEvent, ChatMessage,
     Circle, CircleId, CircleMembership, CircleRole, CreateChannel, CreateCircle,
     CreateCircleInvitation, DeleteCircle, DeleteMessage, DiscoverableChannel, DisplayName,
-    EditMessage, EnrollmentInvitation, InboxMention, IssuedEnrollmentInvitation, IssuedInvitation,
-    JoinChannel, LeaveChannel, LoadRecentMessages, MarkRead, MediaId, MediaObject, MediaUpload,
-    MediaVariant, Membership, MessageId, PersonalNote, PrepareEnrollmentInvitation, RenameCircle,
-    SavedStatus, SendMessage, SetCircleMemberRole, ThreadSummary, UpdateChannelDescription, User,
-    UserId, UserProfile, UserTask,
+    EditMessage, EmojiUse, EnrollmentInvitation, InboxMention, IssuedEnrollmentInvitation,
+    IssuedInvitation, JoinChannel, LeaveChannel, LoadRecentMessages, MarkRead, MediaId,
+    MediaObject, MediaUpload, MediaVariant, Membership, MessageId, PersonalNote,
+    PrepareEnrollmentInvitation, RenameCircle, SavedStatus, SendMessage, SetCircleMemberRole,
+    ThreadSummary, UpdateChannelDescription, User, UserId, UserProfile, UserTask,
 };
 #[cfg(test)]
 use super::{
@@ -284,6 +284,14 @@ pub trait ChatRepository: ProfileRepository {
         emoji: String,
         saved: bool,
     ) -> RepositoryFuture<'a, ()>;
+    /// Most used first. Private to the account.
+    fn emoji_use<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Vec<EmojiUse>>;
+    /// Count one use and return the new order.
+    fn count_emoji_use<'a>(
+        &'a self,
+        actor: UserId,
+        emoji: String,
+    ) -> RepositoryFuture<'a, Vec<EmojiUse>>;
     fn open_personal_space(&self, owner: UserId) -> RepositoryFuture<'_, Channel>;
     fn personal_note(&self, owner: UserId) -> RepositoryFuture<'_, PersonalNote>;
     fn save_personal_note(
@@ -767,6 +775,7 @@ impl AccountExportRepository for InMemoryChatRepository {
                 user,
                 signup_ordinal: state.signup_ordinals.get(&actor).copied(),
                 saved_emojis: state.saved_emojis.get(&actor).cloned().unwrap_or_default(),
+                emoji_use: state.emoji_use.get(&actor).cloned().unwrap_or_default(),
                 favorite_circles,
                 personal_note: state
                     .personal_spaces
@@ -1453,6 +1462,34 @@ impl ChatRepository for InMemoryChatRepository {
                 choices.retain(|item| item != &emoji);
             }
             Ok(())
+        })
+    }
+
+    fn emoji_use<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Vec<EmojiUse>> {
+        Box::pin(async move {
+            let mut items = self
+                .lock_state()?
+                .emoji_use
+                .get(&actor)
+                .cloned()
+                .unwrap_or_default();
+            super::rank_emoji_use(&mut items, chrono::Utc::now());
+            Ok(items)
+        })
+    }
+    fn count_emoji_use<'a>(
+        &'a self,
+        actor: UserId,
+        emoji: String,
+    ) -> RepositoryFuture<'a, Vec<EmojiUse>> {
+        Box::pin(async move {
+            let mut state = self.lock_state()?;
+            if !state.users.contains_key(&actor) {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            let items = state.emoji_use.entry(actor).or_default();
+            super::count_emoji_use(items, emoji, chrono::Utc::now());
+            Ok(items.clone())
         })
     }
     fn favorite_circles<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Vec<CircleId>> {
@@ -3213,6 +3250,7 @@ struct RepositoryState {
     signup_ordinals: HashMap<UserId, u64>,
     next_signup_ordinal: u64,
     saved_emojis: HashMap<UserId, Vec<String>>,
+    emoji_use: HashMap<UserId, Vec<EmojiUse>>,
     saved_statuses: HashMap<UserId, Vec<SavedStatus>>,
     user_statuses: HashMap<UserId, (String, String, Option<chrono::DateTime<chrono::Utc>>)>,
     media: HashMap<MediaId, (MediaObject, Vec<u8>)>,

@@ -629,7 +629,7 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
   }
   let memberFocus: { owner: string; channelId: string; historyEntryId: string } | null = null;
   let threadFocus: { owner: string | null; messageId: string; element: HTMLElement } | null = null;
-  const reactionPicker = createPreviewReactionPicker(host, () => host.community.selfId());
+  const reactionPicker = createPreviewReactionPicker(host);
   const placeDiscovery = new AgentPlaceDiscovery(host.agentPlaceLookup, () => update());
   const channelReferenceDiscovery = new ChannelReferenceDiscovery(host.channelReferences, () => update());
   const restorePosition = (key: string) => host.appUpdate.resumePosition(host.processPilotIdentity(), key);
@@ -1022,7 +1022,7 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       hasPersonCard: message => host.settings.profileFor?.(message.sender_id)?.kind === "human",
       renderAuthorStatus: message => <MessageProfileStatus compact={kretsrom} host={host.settings} userId={message.sender_id} own={host.isOwnMessage(message)} />,
       messageStatus: host.messageStatus,
-      renderReactions: message => <PreviewMessageReactions message={message} host={host} owner={kretsrom ? owner : null} />,
+      renderReactions: message => <PreviewMessageReactions message={message} host={host} />,
       onReactionRequest: reactionPicker.open,
       renderActions: (message, context) => {
         if (message.deleted_at) return !context?.threadParent && snapshot.timeline.retainedDeletedRootIds.includes(message.id)

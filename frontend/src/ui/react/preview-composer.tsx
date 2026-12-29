@@ -4,7 +4,8 @@ import type { ComposerSnapshot } from "../../application/composer-controller";
 import type { ChannelTyping } from "../../channel-typing";
 import type { ComposerTarget } from "./host-adapter";
 import { openEmojiPicker } from "./emoji-picker";
-import { pastedEmoji, type SavedEmojiApi } from "../../saved-emojis";
+import { pastedEmoji } from "../../saved-emojis";
+import type { PersonalEmoji } from "../../personal-emoji";
 import { useDraftReviews } from "./draft-review";
 import { DraftComposer } from "./draft-composer";
 import { PreviewAttachments } from "./preview-media";
@@ -28,7 +29,7 @@ export type PreviewComposerState = ComposerSnapshot;
 
 export interface PreviewComposerHost {
   readonly channelTyping: ChannelTyping;
-  readonly savedEmojis: SavedEmojiApi;
+  readonly emoji: PersonalEmoji;
   readonly composer: (target: ComposerTarget) => PreviewComposerState;
   readonly changeDraft: (target: ComposerTarget, value: string) => void;
   readonly send: (target: ComposerTarget) => void;
@@ -58,7 +59,6 @@ export function PreviewComposer({ host, target }: {
   const closeEmoji = useRef<(() => void) | undefined>(undefined);
   const selection = useRef({ start: 0, end: 0 });
   const pendingSelection = useRef<number | null>(null);
-  const [emojiSaveError, setEmojiSaveError] = useState("");
   const [caret, setCaret] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [selected, setSelected] = useState(0);
@@ -125,7 +125,7 @@ export function PreviewComposer({ host, target }: {
     ? state.value.slice(0, caret).match(/(?:^|\s)@([\p{L}\p{N}_.-]*)$/u) : null;
   const query = match?.[1]?.toLocaleLowerCase();
   const emojiMatch = !dismissed && !composing.current ? emojiToken(state.value, caret) : null;
-  const emojiMatches = state.disabled || state.busy || !emojiMatch ? [] : findEmoji(emojiMatch.query);
+  const emojiMatches = state.disabled || state.busy || !emojiMatch ? [] : findEmoji(emojiMatch.query, host.emoji);
   const eventMatch = eventReferences?.suggest && !dismissed && !composing.current && caret !== null
     ? state.value.slice(0, caret).match(/(?:^|\s)#arr:([a-z0-9-]*)$/iu) : null;
   const eventQuery = eventMatch?.[1]?.toLowerCase();
@@ -182,7 +182,9 @@ export function PreviewComposer({ host, target }: {
     }
   };
   const selectEmoji = (choice: EmojiChoice) => {
-    if (emojiMatch) replaceSelection(choice.emoji, emojiMatch.start, emojiMatch.end);
+    if (!emojiMatch) return;
+    host.emoji.remember(choice.emoji);
+    replaceSelection(choice.emoji, emojiMatch.start, emojiMatch.end);
   };
   useEffect(() => () => closeEmoji.current?.(), []);
   useLayoutEffect(() => {
@@ -257,10 +259,7 @@ export function PreviewComposer({ host, target }: {
     }} onPasteCapture={event => {
       const files = [...event.clipboardData.files].filter(file => /^(image|video)\//.test(file.type));
       const emoji = pastedEmoji(event.clipboardData.getData("text/plain"));
-      if (!files.length && emoji && !state.disabled && !state.busy) {
-        setEmojiSaveError("");
-        void host.savedEmojis.save(emoji).catch(error => setEmojiSaveError(`Emoji er sett inn, men kunne ikkje lagrast: ${error instanceof Error ? error.message : String(error)}. Bruk Eigen emoji i veljaren for å prøve igjen.`));
-      }
+      if (!files.length && emoji && !state.disabled && !state.busy) host.emoji.remember(emoji);
       if (files.length) {
         event.preventDefault();
         if (!state.disabled && !state.busy) host.upload(target, files);
@@ -306,7 +305,6 @@ export function PreviewComposer({ host, target }: {
           <Button variant="quiet" disabled={state.disabled || state.busy} onClick={() => { setEventSearch(""); setEventPickerOpen(true); }}>Byt arrangement</Button>
           <Button variant="quiet" aria-label="Fjern arrangement frå meldinga" disabled={state.disabled || state.busy} onClick={() => chooseEventContext(null)}>Fjern</Button>
         </div>}
-        {emojiSaveError && <Status tone="error">{emojiSaveError}</Status>}
         {eventQuery && eventSuggestionError && <Status tone="error">Arrangementsforslaga kunne ikkje lastast. Du kan framleis skrive koden eller opne Arrangement-fana.</Status>}
         {emojiMatches.length > 0 && <div id={listId} className="sp-emoji-suggestions" role="listbox" aria-label="Emojiforslag">
           {emojiMatches.map((choice, index) => <Button key={choice.emoji} id={`${listId}-${index}`} role="option"
@@ -333,9 +331,9 @@ export function PreviewComposer({ host, target }: {
           const field = input();
           if (field) updateSelection(field);
           closeEmoji.current?.();
-          closeEmoji.current = openEmojiPicker(event.currentTarget, host.savedEmojis, {
-            title: "Set inn emoji",
-            onSelect: emoji => replaceSelection(emoji)
+          closeEmoji.current = openEmojiPicker(event.currentTarget, host.emoji, {
+            title: "Set inn emoji", closeLabel: "Lukk emojiveljaren", view: "sheet",
+            onSelect: emoji => { host.emoji.remember(emoji); replaceSelection(emoji); }
           });
         }}><span aria-hidden="true">☺</span></Button>
         <Button className="sp-composer-symbol" variant="quiet" aria-label="Omtal ein person" title="Omtal ein person" disabled={state.disabled || state.busy} onClick={() => {

@@ -262,6 +262,50 @@ async fn change_saved_emoji(
     }
 }
 
+pub(crate) async fn emoji_use(
+    State(state): State<AppState>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    emoji_use_response(state, query, headers, None).await
+}
+
+pub(crate) async fn count_emoji_use(
+    State(state): State<AppState>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+    Json(input): Json<SavedEmojiInput>,
+) -> axum::response::Response {
+    emoji_use_response(state, query, headers, Some(input.emoji)).await
+}
+
+async fn emoji_use_response(
+    state: AppState,
+    query: WsQuery,
+    headers: HeaderMap,
+    used: Option<String>,
+) -> axum::response::Response {
+    let principal = match authenticate_http(&state, query, &headers).await {
+        Ok(principal) => principal,
+        Err(error) => return auth_error_response(error),
+    };
+    if let Err(error) = state.chat.ensure_user(principal.user.clone()).await {
+        return chat_error_response(error);
+    }
+    let result = match used {
+        Some(emoji) => state.chat.count_emoji_use(principal.user.id, emoji).await,
+        None => state.chat.emoji_use(principal.user.id).await,
+    };
+    match result {
+        Ok(items) => (
+            [(axum::http::header::CACHE_CONTROL, "no-store")],
+            Json(items),
+        )
+            .into_response(),
+        Err(error) => chat_error_response(error),
+    }
+}
+
 pub(crate) async fn enable_channel_notifications(
     State(state): State<AppState>,
     Path(channel): Path<String>,
