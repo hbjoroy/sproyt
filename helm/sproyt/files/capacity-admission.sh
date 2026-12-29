@@ -39,7 +39,7 @@ while [ "$sample" -lt 3 ]; do
       if [ "$sample" -lt 3 ]; then sleep 5; fi ;;
     *'|0')
       echo "Capacity held: sample $((sample + 1)), adjusted headroom $available, phase $PHASE, increment $extra, reserve 2." >&2
-      if [ "$PHASE" != web ] || [ "$extra" != 13 ] || [ "$waits" -ge 85 ]; then exit 1; fi
+      if [ "$PHASE" != web ] || [ "$extra" != 11 ] || [ "$waits" -ge 85 ]; then exit 1; fi
       sample=0
       waits=$((waits + 1))
       sleep 10 ;;

@@ -8,7 +8,7 @@
 {{- if or (not .Values.heart.enabled) (ne (int .Values.heart.dbMaxConnections) 2) (ne (int .Values.heart.replicaCount) (ternary 2 1 $isProd)) (ne .Values.mediaWorker.enabled $isProd) }}
 {{- fail "recalculate the shared budget before changing Heart or media topology" }}
 {{- end }}
-{{- if or (ne (int .Values.replicaCount) (ternary 2 1 $isProd)) (ne (int .Values.config.dbMaxConnections) (ternary 4 2 $isProd)) }}
+{{- if or (ne (int .Values.replicaCount) (ternary 2 1 $isProd)) (ne (int .Values.config.dbMaxConnections) (ternary 3 2 $isProd)) }}
 {{- fail "recalculate the shared capacity budget before changing web replicas or pool sizes" }}
 {{- end }}
 apiVersion: v1
@@ -116,7 +116,9 @@ spec:
             - { name: WEB_REVISION, value: {{ include "sproyt.webSpec" $ | sha256sum | trunc 40 | quote }} }
             - { name: WEB_IMAGE, value: {{ include "sproyt.image" $ | quote }} }
             - { name: WEB_REPLICAS, value: {{ $.Values.replicaCount | quote }} }
-            - { name: WEB_OVERLAP, value: {{ ternary "13" "4" $isProd | quote }} }
+            # The 15-seat floor covers both old 4+1 pods, canary and media.
+            # Add two new 3+1 pods and a concurrent 2+1 canary replacement.
+            - { name: WEB_OVERLAP, value: {{ ternary "11" "4" $isProd | quote }} }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
