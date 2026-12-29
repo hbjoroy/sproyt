@@ -40,7 +40,8 @@ rotation.
 
 `config.dbMaxConnections` bounds the one PostgreSQL SQLx pool shared by chat,
 processes, agents, integrations, notifications, and optional image generation.
-The default is 4 per application pod; the accepted range is 1–32. The realtime
+The standalone default is 4 per application pod (range 1-32). With capacity
+admission enabled, set this explicitly to 3 in production and 2 in canary. The realtime
 PostgreSQL listener keeps one dedicated connection outside that pool, so budget
 `dbMaxConnections + 1` per pod (plus the separate migration Job during release).
 Idle pooled connections close after 60 seconds and pool acquisition times out

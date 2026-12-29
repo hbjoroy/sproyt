@@ -1,6 +1,6 @@
-# Shared capacity decision, 21 November 2026
+# Shared capacity decision, 29 December 2026
 
-Operations owns the shared budget and can defer a Sprøyt change. Chat core owns query and actor latency. Retain the shared pool, bounded actor and embedded workers. The [isolated traffic results](database-capacity-assessment-2026-11-10.md) cover hot and quiet channels, background topic work and reconnects. All six 160/s runs passed. At 320/s all six missed the targets. The production population remains the operating basis; revisit sustained queue wait, timeouts or materially different traffic before changing architecture.
+Operations owns the shared budget and can defer a Sprøyt change. Chat core owns query and actor latency. Retain the shared pool, bounded actor and embedded workers. The December test with two replicas and three or four pool slots per replica passed 57,600 sends and 3,200 reconnects at 80 and 160 sends/s. With three slots the median p99 for sends stayed within 1 ms of four, but individual runs had slower outliers. Monitor reconnects and concurrent history reads after rollout. The [isolated traffic results](database-capacity-assessment-2026-11-10.md) cover hot and quiet channels, background topic work and reconnects. All six 160/s runs passed. At 320/s all six missed the targets. The production population remains the operating basis; revisit sustained queue wait, timeouts or materially different traffic before changing architecture.
 
 ## PostgreSQL allocations
 
@@ -8,7 +8,8 @@ The instance has 140 slots, including three superuser-only slots and five reserv
 
 | Consumer and accountable function | Ordinary planning allocation | Implementation and overlap |
 | --- | ---: | --- |
-| API and embedded work, chat core | 13 | Two production pools of 4, one canary pool of 2, and one dedicated listener per pod. A production replacement can temporarily retain both old pods, costing up to 10 extra. Canary costs 3. |
+| API and embedded work, chat core | 11 | Two production pools of 3, one canary pool of 2, and one dedicated listener per pod. |
+| Transition reserve | 2 | Keep the API/media floor at 15 so both older production pods with pools of 4 still fit during rollout and rollback. |
 | Media, media operations | 2 | One Recreate worker, no listener. |
 | Heart, process operations | 6 | Three pools of 2. Recreate in both environments. Two maintenance slots fit the enforced role limit 8. [Isolated rollout and bootstrap proof](heart-rollout-budget.md). |
 | Authentik, identity operations | 14 | The gate preserves unused headroom to 14. The actual role is unlimited. Requests beyond 14 are included at actual use. |
@@ -17,7 +18,7 @@ The instance has 140 slots, including three superuser-only slots and five reserv
 | Ordinary intervention reserve | 2 | Deducted at every admission. The three PostgreSQL superuser seats stay separate. |
 | Normal uncommitted after the above | 45 | Covers production and canary replacement when the live gate confirms sufficient headroom. |
 
-The normal client allocation totals 85. The measured Nov 19 peak was 97 existing clients, with zero ordinary login headroom. A peak outside the plan leads to a hold on new work. It does not revoke established user sessions. Fifteen of the sixteen non-superuser login roles had no hard role limit. An ordinary slot is consumed by any established client, including a logged-in superuser.
+The normal client allocation totals 83 plus two transition slots. The measured Nov 19 peak was 97 existing clients, with zero ordinary login headroom. A peak outside the plan leads to a hold on new work. It does not revoke established user sessions. Fifteen of the sixteen non-superuser login roles had no hard role limit. An ordinary slot is consumed by any established client, including a logged-in superuser.
 
 At 05:05 / 05:08 UTC on Nov 20 the operator counted 76 / 74 clients. The respective groups were API/media 14 / 13, Heart 6 / 6, identity 12 / 12, Grafana 4 / 4 and other 40 / 39. In a separate read-only ownership sample Isdalen used 15, Minoa 11, Merchant 3, its Heart 3, the superuser 3, and smaller roles 1–2 each. These are point counts, not contractual maxima. The previous [normal canary and production promotion](https://github.com/hbjoroy/rocket-applications/pull/352) retained both production API replicas throughout.
 
@@ -31,7 +32,7 @@ The gate uses the minimum of the configured ordinary slots and 132, subtracts ex
 | --- | ---: | --- |
 | Backup, migration, bootstrap or healthy unchanged web | 2 | One database client per release and up to two releases. Backup dumps are serial, restore is local. The unchanged checkpoint path verifies local checksums. Heart init and main bootstrap containers run serially. Migration replacement waits for its predecessor to finish. |
 | Changed or unfinished canary web | 4 | Three web seats plus a maintenance seat in the other environment. |
-| Changed or unfinished production web | 13 | Two terminating production API pods and one canary replacement. A canary change alone cannot start two production replacements. |
+| Changed or unfinished production web | 11 | Add two incoming production pods (8) and a canary replacement (3) to the floor of 15. The previous chart retains its own 13-slot overlap on rollback. A canary change alone cannot start two production replacements. |
 
 The web decision uses the desired Deployment spec fingerprint, Ready/updated/available counts and image from a name-scoped Kubernetes read. A missing Deployment or unrecognised projection costs full overlap. A failed API/DB read, timeout or insufficient sample fails the hook. Recheck the last held phase, established clients and concurrent work before retry. Manual drift repair or emergency rollback also requires the operator’s live preflight; use an unchanged migration image when rolling back web. The readings govern admission at that instant. Other applications can grow after approval. A sustained breach goes to database and identity operations to reduce idle demand or reschedule changes. Do not raise the pool or disconnect another tenant to satisfy a gate.
 
