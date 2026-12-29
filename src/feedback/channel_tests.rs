@@ -98,6 +98,19 @@ async fn feedback_contract(f: Fixture) {
         &[f.channel],
     )
     .await;
+    // Both users are members. The route must name the same human who has
+    // processor permissions and the product-handler role for this application.
+    let route = "update feedback_routes set reviewer_id=?uuid where channel_id=?uuid";
+    execute(store, route, &[f.owner, f.channel]).await;
+    f.service.admit_feedback().await.unwrap();
+    assert_eq!(count(store, jobs, f.channel).await, 0);
+    execute(store, route, &[f.reviewer, f.channel]).await;
+    let role = "update application_process_roles set user_id=?uuid
+        where application_id=?uuid and process_role='product-handler'";
+    execute(store, role, &[f.owner, f.application]).await;
+    f.service.admit_feedback().await.unwrap();
+    assert_eq!(count(store, jobs, f.channel).await, 0);
+    execute(store, role, &[f.reviewer, f.application]).await;
     f.service.admit_feedback().await.unwrap();
     f.service.admit_feedback().await.unwrap();
     assert_eq!(
@@ -335,6 +348,23 @@ async fn sqlite_felles_feedback_admission_and_delivery() {
 #[tokio::test]
 async fn postgres_felles_feedback_admission_and_delivery() {
     if let Some(fixture) = Fixture::postgres(false).await {
+        let Store::Pg(pool) = &fixture.service.store else {
+            unreachable!()
+        };
+        // EXPLAIN without ANALYZE plans the actual polling statement without
+        // inserting jobs. The ungrouped joins needed 72–96 MiB per connection.
+        let plan: serde_json::Value = sqlx::query_scalar(&format!(
+            "explain (memory, summary, format json) {}",
+            admission_query()
+        ))
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        let kib = plan[0]["Planning"]["Memory Allocated"].as_u64().unwrap();
+        assert!(
+            kib <= 24 * 1024,
+            "feedback admission planner used {kib} KiB"
+        );
         feedback_contract(fixture).await;
     }
 }

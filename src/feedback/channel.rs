@@ -8,23 +8,30 @@ pub(super) mod tests;
 
 // Reuse this relation at admission and immediately before external publication.
 // Felles channels have no circle_id. A circle agent needs an explicit grant here.
+// Keep the route/agent and application/reviewer joins grouped. At PostgreSQL's
+// default join_collapse_limit (8), this bounds the planner search while keeping
+// every base table visible to the receipt's FOR SHARE locks.
 pub(super) const SOURCE_AUTHORITY: &str = "
-    feedback_routes r
-    join channels c on c.id=r.channel_id and r.enabled and c.circle_id is null
-        and c.kind='public' and not c.hidden
-    join channel_chat_agent_settings grant_setting on grant_setting.channel_id=c.id
-        and grant_setting.agent_id=r.agent_id and grant_setting.enabled
-    join circle_chat_agents a on a.agent_id=r.agent_id and a.enabled
-    join users bot on bot.id=a.agent_id and bot.kind='agent'
-    join agent_profiles profile on profile.agent_id=bot.id and profile.provider='sproyt-circle-chat'
-        and profile.revoked_at is null and (profile.expires_at is null or profile.expires_at>current_timestamp)
-    join work_applications app on app.id=r.application_id and app.enabled
-    join work_github_bindings b on b.application_id=app.id and b.enabled
-    join application_processors processor on processor.application_id=app.id and processor.user_id=r.reviewer_id
-        and processor.can_review and processor.can_export
-    join application_process_roles pr on pr.application_id=app.id and pr.user_id=r.reviewer_id
-        and pr.process_role='product-handler'
-    join users reviewer on reviewer.id=r.reviewer_id and reviewer.kind='human'
+    (
+        feedback_routes r
+        join channels c on c.id=r.channel_id and r.enabled and c.circle_id is null
+            and c.kind='public' and not c.hidden
+        join channel_chat_agent_settings grant_setting on grant_setting.channel_id=c.id
+            and grant_setting.agent_id=r.agent_id and grant_setting.enabled
+        join circle_chat_agents a on a.agent_id=r.agent_id and a.enabled
+        join users bot on bot.id=a.agent_id and bot.kind='agent'
+        join agent_profiles profile on profile.agent_id=bot.id and profile.provider='sproyt-circle-chat'
+            and profile.revoked_at is null and (profile.expires_at is null or profile.expires_at>current_timestamp)
+    )
+    join (
+        work_applications app
+        join work_github_bindings b on b.application_id=app.id and b.enabled
+        join application_processors processor on processor.application_id=app.id
+            and processor.can_review and processor.can_export
+        join application_process_roles pr on pr.application_id=app.id and pr.user_id=processor.user_id
+            and pr.process_role='product-handler'
+        join users reviewer on reviewer.id=processor.user_id and reviewer.kind='human'
+    ) on app.id=r.application_id and app.enabled and reviewer.id=r.reviewer_id
     join channel_memberships cm on cm.channel_id=c.id and cm.user_id=r.reviewer_id and cm.role<>'observer'
     join messages m on m.channel_id=c.id and m.parent_message_id is null and m.deleted_at is null
     join users author on author.id=m.sender_id and author.kind='human'
@@ -43,6 +50,15 @@ const ADMIT: &str = "insert into feedback_jobs(source_message_id,channel_id,sour
 
 const ACTIVATE_SOURCE: &str =
     "m.id=?uuid and c.id=?uuid and r.reviewer_id=?uuid and m.sequence<=r.after_sequence";
+
+fn admission_query() -> String {
+    format!(
+        "{ADMIT} from {SOURCE_AUTHORITY}
+        where m.sequence>r.after_sequence and m.sequence>coalesce((select max(prior.source_sequence) from feedback_jobs prior
+            where prior.channel_id=c.id),r.after_sequence)
+        order by m.sequence limit 32 on conflict(source_message_id) do nothing"
+    )
+}
 
 impl WorkItems {
     pub(crate) async fn feedback_activation(
@@ -91,10 +107,7 @@ impl WorkItems {
     }
 
     pub(super) async fn admit_feedback(&self) -> Result<()> {
-        let query = format!("{ADMIT} from {SOURCE_AUTHORITY}
-            where m.sequence>r.after_sequence and m.sequence>coalesce((select max(prior.source_sequence) from feedback_jobs prior
-                where prior.channel_id=c.id),r.after_sequence)
-            order by m.sequence limit 32 on conflict(source_message_id) do nothing");
+        let query = admission_query();
         match &self.store {
             Store::Pg(pool) => sqlx::query(&query)
                 .execute(pool)
