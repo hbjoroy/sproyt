@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { eventImage } from "./support/event-image";
+import { useEditorialEdition } from "./support/edition";
 
 const owner = "events-viewer";
 const channel = "00000000-0000-7000-8000-000000009911";
@@ -82,15 +83,27 @@ async function setup(page: Page, deep = false, offPage = false, initialEnabled =
   } };
 }
 
-for (const [width, theme] of [[320, "light"], [320, "dark"], [390, "light"], [390, "dark"], [1440, "light"], [1440, "dark"]] as const) {
-  test(`event tabs preserve drafts, rich references and independent filters at ${width} ${theme}`, async ({ page }) => {
+for (const edition of ["Kretsrom", "editorial"] as const) for (const [width, theme] of [[320, "light"], [320, "dark"], [390, "light"], [390, "dark"], [1440, "light"], [1440, "dark"]] as const) {
+  test(`${edition} event tabs preserve drafts, rich references and independent filters at ${width} ${theme}`, async ({ page }) => {
+    if (edition === "editorial") await useEditorialEdition(page);
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript(mode => localStorage.setItem("sproyt.theme.v1", mode), theme);
     const { app } = await setup(page);
     const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
     const tabs = app.getByRole("tablist", { name: "Innhald i kanalen" });
-    for (const tab of await tabs.getByRole("tab").all()) expect((await tab.boundingBox())!.height).toBe(coarse ? 44 : 36);
-    expect((await app.locator(".sp-channel-navigation").boundingBox())!.height).toBe(coarse ? 45 : 37);
+    if (edition === "Kretsrom") {
+      // The tabs share the room header, and the line below them is its lower edge.
+      const header = (await app.locator(".kr-room-header").boundingBox())!;
+      expect(header.height).toBeLessThanOrEqual(width <= 600 ? 104 : 54);
+      for (const tab of await tabs.getByRole("tab").all()) {
+        const box = (await tab.boundingBox())!;
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(Math.abs(box.y + box.height - header.y - header.height)).toBeLessThanOrEqual(1);
+      }
+    } else {
+      for (const tab of await tabs.getByRole("tab").all()) expect((await tab.boundingBox())!.height).toBe(coarse ? 44 : 36);
+      expect((await app.locator(".sp-channel-navigation").boundingBox())!.height).toBe(coarse ? 45 : 37);
+    }
     if (process.env.SPROYT_EVENT_SCREENSHOTS) await app.screenshot({ path: `${process.env.SPROYT_EVENT_SCREENSHOTS}/events-nav-${width}-${theme}.png` });
     const composer = app.getByRole("textbox", { name: "Skriv melding", exact: true });
     await composer.fill("Utkast #arr:ko");
@@ -229,13 +242,15 @@ test("background refresh preserves explicitly loaded event pages and reading pos
   await app.getByRole("button", { name: "Oppdater arrangement", exact: true }).click();
   await expect.poll(() => collectionReads.length).toBe(4);
 });
-for (const [width, height, theme] of [[320, 360, "light"], [667, 375, "dark"]] as const) test(`quiet event navigation remains usable on a short ${width}x${height} viewport`, async ({ page }) => {
+for (const edition of ["Kretsrom", "editorial"] as const) for (const [width, height, theme] of [[320, 360, "light"], [667, 375, "dark"]] as const) test(`quiet ${edition} event navigation remains usable on a short ${width}x${height} viewport`, async ({ page }) => {
+  if (edition === "editorial") await useEditorialEdition(page);
   await page.setViewportSize({ width, height });
   await page.addInitScript(mode => localStorage.setItem("sproyt.theme.v1", mode), theme);
   const { app } = await setup(page);
   const tabs = app.getByRole("tablist", { name: "Innhald i kanalen" });
   const coarse = await page.evaluate(() => matchMedia("(pointer:coarse)").matches);
-  expect((await app.locator(".sp-channel-navigation").boundingBox())!.height).toBe(coarse ? 45 : 37);
+  if (edition === "editorial") expect((await app.locator(".sp-channel-navigation").boundingBox())!.height).toBe(coarse ? 45 : 37);
+  else expect((await app.locator(".kr-room-header").boundingBox())!.height).toBeLessThanOrEqual(width <= 600 ? 104 : 54);
   const send = app.getByRole("button", { name: "Send ↑", exact: true });
   await expect(send).toBeInViewport({ ratio: 1 });
   expect(await app.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

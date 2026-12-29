@@ -34,13 +34,13 @@ export interface ConversationHostBindings {
   readonly onCloseThread: () => void;
   /** Scope/inbox/create/discover commands remain available outside channel rows. */
   readonly navigationActions: ReactNode;
-  readonly hiddenChannelsLabel?: string;
   readonly personalShortcut?: ReactNode;
   readonly navigationFooter?: ReactNode;
   /** Includes circle membership and each channel's notification controls. */
   readonly renderGroupActions?: (group: ConversationSnapshotGroup) => ReactNode;
   readonly renderConversationAction?: (conversation: ConversationSnapshotGroup["conversations"][number]) => ReactNode;
   readonly contextActions?: ReactNode;
+  readonly roomMenu?: (open: boolean, close: () => void) => ReactNode;
   readonly personalSpace?: ConversationViewProps["personalSpace"];
   readonly emptyContent?: ReactNode;
   readonly onFindChannels?: () => void;
@@ -93,12 +93,12 @@ export function createConversationViewProps(snapshot: ConversationSnapshot, host
   return {
     kretsrom: host.kretsrom, runtime: host.runtime, theme: host.theme, view: host.view, pageKey: host.pageKey, header: host.header,
     title: snapshot.title, context, emptyContent: host.emptyContent,
-    personCards: host.personCards, contextActions: host.contextActions, onBack: host.onBack, personalSpace: host.personalSpace, isPersonal: channel?.is_personal,
+    personCards: host.personCards, contextActions: host.contextActions, roomMenu: host.roomMenu, onBack: host.onBack, personalSpace: host.personalSpace, isPersonal: channel?.is_personal,
     navigation: {
       markAllRead: host.markAllRead,
       hasUnread: snapshot.channels.some(channel => channel.has_unread_thread_replies ||
         (host.kretsrom ? channel.latest_incoming_root_sequence ?? channel.latest_sequence : channel.latest_sequence) > channel.last_read_sequence),
-      favorites: host.favorites, hiddenChannelsLabel: host.hiddenChannelsLabel,
+      favorites: host.favorites,
       directoryReady: snapshot.directory.ready, directoryError: snapshot.directory.error,
       onFindChannels: host.onFindChannels, onInvitation: host.onInvitation, onGuide: host.onGuide,
       ownerId: host.ownerId,
@@ -108,9 +108,10 @@ export function createConversationViewProps(snapshot: ConversationSnapshot, host
         id: group.id, name: group.name,
         // Notification subscriptions are not a mute policy. Do not map disabled
         // notifications to the library's `muted` appearance.
-        conversations: group.conversations.map(item => ({ id: item.id, name: item.name, unread: host.kretsrom
-          ? Number(Boolean(item.channel.has_unread_thread_replies) || (item.channel.latest_incoming_root_sequence ?? item.channel.latest_sequence) > item.channel.last_read_sequence)
-          : item.unread,
+        conversations: group.conversations.map(item => ({ id: item.id, name: item.name, unread: !host.kretsrom ? item.unread
+          // Only messages from others light the dot; the number is what assistive technology reads out.
+          : item.channel.has_unread_thread_replies || (item.channel.latest_incoming_root_sequence ?? item.channel.latest_sequence) > item.channel.last_read_sequence
+            ? Math.max(1, item.unread) : 0,
           excerpt: item.channel.latest_excerpt && messageExcerpt(item.channel.latest_excerpt), directActivity: item.channel.direct_activity, hidden: item.channel.hidden,
           directGroup: !!item.channel.is_direct && !item.channel.direct_user_id,
           action: host.renderConversationAction?.(item) })),

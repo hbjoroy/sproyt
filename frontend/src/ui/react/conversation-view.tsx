@@ -34,7 +34,6 @@ export interface ConversationNavigationProps {
   readonly recentChannelIds?: readonly string[];
   readonly groups: readonly ConversationGroup[];
   readonly selectedId: string | null;
-  readonly hiddenChannelsLabel?: string;
   readonly directoryReady?: boolean;
   readonly directoryError?: string;
   readonly onFindChannels?: () => void;
@@ -109,7 +108,7 @@ function kretsromDayLabel(sentAt: string) {
   yesterday.setDate(today.getDate() - 1);
   const relative = date.toDateString() === today.toDateString() ? "I dag"
     : date.toDateString() === yesterday.toDateString() ? "I går" : "";
-  const label = date.toLocaleDateString("nn-NO", {
+  const label = date.toLocaleDateString(["nn-NO", "nb-NO"], {
     weekday: "long", day: "numeric", month: "short",
     ...(date.getFullYear() !== today.getFullYear() && { year: "numeric" })
   });
@@ -431,6 +430,8 @@ export interface ConversationViewProps {
   readonly title: string;
   readonly context?: string;
   readonly contextActions?: ReactNode;
+  /** Kretsrom gathers the actions under the name; the menu keeps its dialogs mounted while closed. */
+  readonly roomMenu?: (open: boolean, close: () => void) => ReactNode;
   readonly personCards?: PersonCardScope;
   readonly personalSpace?: PersonalSpaceLayout;
   readonly isPersonal?: boolean;
@@ -475,8 +476,8 @@ export function ConversationView(props: ConversationViewProps) {
   return <Theme mode={props.theme} accent="citron" design={props.kretsrom ? "kretsrom" : "editorial"} style={{ height: "100%", minHeight: 0 }}>
     <PersonCards scope={props.personCards}><WorkspacePageProvider pageKey={props.pageKey}>
     {props.kretsrom ? <KretsromLayout view={view} masthead={masthead} directory={directory}
-      roomId={props.timeline.channelId} title={props.title} context={props.context} actions={props.contextActions}
-      showRoom={!props.emptyContent && !props.pageKey} backLabel={props.navigation.directoryScope === "direct" ? "Samtalar" : "Kretsar"}
+      roomId={props.timeline.channelId} title={props.title} context={props.context} menu={props.roomMenu}
+      showRoom={!props.emptyContent && !props.pageKey} backLabel={props.navigation.directoryScope === "direct" ? "Tilbake til direktemeldingane" : "Tilbake til kretsane"}
       onBack={props.onBack}>{room}<PanelResizers discussion={discussion} threadOpen={Boolean(props.thread) && !props.pageKey} /></KretsromLayout>
       : <AppShell view={view} navigationLabel="Samtalar" navigation={directory} header={masthead}>
         {room}<PanelResizers discussion={discussion} threadOpen={Boolean(props.thread) && !props.pageKey} />

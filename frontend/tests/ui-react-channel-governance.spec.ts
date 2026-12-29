@@ -75,7 +75,7 @@ test("moderator can hide globally and step down; no authority remains after fres
   await expect(server.surface.getByRole("button", { name: "Ta fram kanalen", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Gøymde kanalar (1)", exact: true })).toHaveCount(0);
   const circle = page.locator(`[data-conversation-group="circle:${circleId}"]`);
-  await expect(circle.getByRole("button", { name: "Andre kanalar (1)", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await expect(circle.getByRole("button", { name: "Skjulte kanalar (1)", exact: true })).toHaveAttribute("aria-expanded", "true");
   await expect(circle.getByRole("button", { name: "# Privat kanalflate", exact: true })).toBeVisible();
   await server.surface.getByRole("tab", { name: "Medlemmer", exact: true }).click();
   await (await openPersonMenu(server.surface, "Kari")).getByRole("button", { name: "Gjer til moderator", exact: true }).click();
@@ -113,7 +113,7 @@ for (const role of ["owner", "moderator"]) test(`${role} can retry a failed rest
   await restore.click();
   await expect(server.surface.getByRole("button", { name: "Gøym kanalen for alle", exact: true })).toBeVisible();
   expect(server.governanceWrites).toEqual([{ hidden: true }, { hidden: false }]);
-  await expect(page.getByRole("button", { name: "Andre kanalar (1)", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Skjulte kanalar (1)", exact: true })).toHaveCount(0);
 });
 
 test("ordinary members cannot restore a channel", async ({ page }) => {

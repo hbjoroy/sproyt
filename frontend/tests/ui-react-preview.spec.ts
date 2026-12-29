@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { shouldMountReactInterface } from "../src/ui/react/development-selector";
+import { conversationSearch, openMessageMenu, replyInThread } from "./support/conversation";
+import { useEditorialEdition } from "./support/edition";
 
 test("React is the default interface with a local-only legacy escape hatch", () => {
   for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
@@ -50,6 +52,7 @@ test("default client mounts the design-system interface", async ({ page }) => {
 });
 
 test("legacy element rules do not leak into the design-system shell", async ({ page }) => {
+  await useEditorialEdition(page);
   await page.goto("/?participant=playwright-preview-style-boundary", { waitUntil: "domcontentloaded" });
   const preview = page.locator("#sproyt-react-preview");
   await expect(preview.getByRole("textbox", { name: "Skriv melding" })).toBeEnabled({ timeout: 15_000 });
@@ -89,8 +92,8 @@ test("React conversation search ignores the hidden legacy input", async ({ page 
 
   await page.goto("/?participant=playwright-preview-search-seam", { waitUntil: "domcontentloaded" });
   const preview = page.locator("#sproyt-react-preview");
-  const search = preview.getByRole("searchbox", { name: "Finn samtale" });
-  await expect(search).toBeVisible({ timeout: 15_000 });
+  await expect(preview.getByRole("textbox", { name: "Skriv melding" })).toBeEnabled({ timeout: 15_000 });
+  const search = await conversationSearch(preview);
   const legacySearch = page.locator("#sproyt-app #conversation-search");
   await legacySearch.evaluate((element: HTMLInputElement) => { element.value = "forgifta legacyquery"; });
 
@@ -108,7 +111,7 @@ test("local React preview follows the existing runtime and returns without recon
   await expect(preview).toBeVisible();
   await expect(page.locator("#status")).toHaveText(/Tilkopla/, { timeout: 15_000 });
   await expect(preview).toContainText("Førehandsvising for utvikling");
-  await expect(preview.getByRole("button", { name: /# general/i })).toBeVisible();
+  await expect(preview.getByRole("button", { name: /^# general/i })).toBeVisible();
   expect(sockets).toBe(1);
   expect(await page.locator("#sproyt-app").evaluate((element: HTMLElement) => element.inert)).toBe(true);
   await expect(preview.getByRole("textbox", { name: "Skriv melding" })).toBeEnabled();
@@ -123,10 +126,10 @@ test("local React preview follows the existing runtime and returns without recon
   await sender.close();
 
   await preview.getByRole("textbox", { name: "Skriv melding" }).fill("utkast bevart gjennom førehandsvisinga");
-  await preview.getByRole("searchbox", { name: "Finn samtale" }).fill("finnst-ikkje");
+  await (await conversationSearch(preview)).fill("finnst-ikkje");
   await expect(preview.getByRole("tabpanel", { name: /^Kretsar/ })).toContainText("Ingen kretsar eller kanalar passar søket.");
-  await preview.getByRole("searchbox", { name: "Finn samtale" }).fill("");
-  await expect(preview.getByRole("button", { name: /# general/i })).toBeVisible();
+  await (await conversationSearch(preview)).fill("");
+  await expect(preview.getByRole("button", { name: /^# general/i })).toBeVisible();
   await preview.getByRole("button", { name: "Innstillingar", exact: true }).click();
   await preview.getByRole("button", { name: "Hjelp og om Sprøyt", exact: true }).click();
   await preview.getByRole("button", { name: "Til fullt grensesnitt" }).first().click();
@@ -222,7 +225,7 @@ test("preview edits and deletes an own message without leaving the shared runtim
   await input.press("Enter");
   const card = preview.locator("[data-message-id]").filter({ hasText: original });
   const messageId = await card.getAttribute("data-message-id");
-  await card.getByRole("button", { name: "Fleire meldingsval" }).click();
+  await openMessageMenu(card);
   await card.getByRole("button", { name: "Rediger", exact: true }).click();
   const editor = preview.getByRole("dialog", { name: "Rediger melding" });
   await editor.getByRole("textbox", { name: "Melding" }).fill(edited);
@@ -289,7 +292,8 @@ test("preview threads keep root and reply drafts separate, load replies, and res
   await expect(rootMessage).toBeVisible();
   const rootId = await rootMessage.getAttribute("data-message-id");
   await composer.fill("separat kanalutkast");
-  const trigger = rootMessage.getByRole("button", { name: "Svar i tråd" });
+  // Kretsrom counts the replies on the same button once there are any.
+  const trigger = rootMessage.locator("[data-thread-trigger]").first();
   await trigger.click();
   const thread = preview.locator(".sp-thread-pane");
   const reply = thread.getByRole("textbox", { name: "Svar i tråden" });
@@ -362,7 +366,7 @@ test("preview retries a failed thread load and a rejected reply without losing i
   const root = `prøverot ${Date.now()}`;
   await composer.fill(root);
   await composer.press("Enter");
-  await preview.locator("[data-message-id]").filter({ hasText: root }).getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(preview.locator("[data-message-id]").filter({ hasText: root }));
   const thread = preview.locator(".sp-thread-pane");
   const reply = thread.getByRole("textbox", { name: "Svar i tråden" });
   await expect(thread).toContainText("Trådlasting avvist i prøva");
@@ -395,7 +399,7 @@ for (const draft of ["/imagegen", "vedlegg i tråden"]) {
     await composer.press("Enter");
     await expect(preview.getByText(root, { exact: true })).toBeVisible();
     await composer.fill("kanalutkast ved handoff");
-    await preview.locator("[data-message-id]").filter({ hasText: root }).getByRole("button", { name: "Svar i tråd" }).click();
+    await replyInThread(preview.locator("[data-message-id]").filter({ hasText: root }));
     const thread = preview.locator(".sp-thread-pane");
     const reply = thread.getByRole("textbox", { name: "Svar i tråden" });
     await reply.fill(draft);
@@ -406,9 +410,10 @@ for (const draft of ["/imagegen", "vedlegg i tråden"]) {
     else await reply.press("Enter");
     await expect(preview).toBeVisible();
     await expect(reply).toHaveValue(draft);
-    await expect(composer).toHaveValue("kanalutkast ved handoff");
+    // Beside an open workshop there may only be room for the thread; the draft waits behind it.
+    await expect(preview.getByRole("textbox", { name: "Skriv melding", includeHidden: true })).toHaveValue("kanalutkast ved handoff");
     if (draft === "/imagegen") await expect(thread).toContainText("1–2000 teikn");
-    else await expect(thread.getByRole("region", { name: "Private biletmeldingar" })).toBeVisible();
+    else await expect(preview.getByRole("region", { name: "Private biletmeldingar" })).toBeVisible();
     expect(replies).toBe(0);
   });
 }

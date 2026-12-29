@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { showMessageActions } from "./support/conversation";
 
 const channel = "00000000-0000-7000-8000-000000002081";
 const source = "00000000-0000-7000-8000-000000002082";
@@ -79,6 +80,7 @@ test("source supplements retry exactly, recover from conflict and require explic
   expect(server.sourceReads()).toBe(0);
   const overflow = preview.locator(`[data-message-id="${source}"]`).getByRole("button", { name: "Fleire meldingsval", exact: true });
   const firstLookup = page.waitForResponse(response => response.url().includes("/work-items/source/") && response.status() === 503);
+  await showMessageActions(preview.locator(`[data-message-id="${source}"]`));
   await overflow.click();
   await (await firstLookup).finished();
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));

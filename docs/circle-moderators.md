@@ -1,6 +1,6 @@
 # Kretsmoderatorar
 
-Kretseigaren kan gje eller fjerne moderatorrolla frå eit eksisterande menneskeleg medlem via kretsmenyen «Medlemmer og roller». Eigarar og agentkontoar kan ikkje endrast gjennom denne handlinga. Rolleendringa blir lagra og auditert med aktør, krets, medlem og ny rolle. Kretsinvalidering oppdaterer rolla hos tilkopla klientar; ny tilkopling les den lagra rolla.
+Kretseigaren kan gje eller fjerne moderatorrolla frå eit eksisterande menneskeleg medlem via «Medlemmer» i kretsmenyen eller på kretssida. Eigarar og agentkontoar kan ikkje endrast gjennom denne handlinga. Rolleendringa blir lagra og auditert med aktør, krets, medlem og ny rolle. Kretsinvalidering oppdaterer rolla hos tilkopla klientar; ny tilkopling les den lagra rolla.
 
 Ein kretsmoderator kan konfigurere kretsens samtaleagentar og slette andre sine meldingar i opne kretskanalar (Public og Local/Prat) der moderator faktisk er kanalmedlem med skriverett. Kretsrolla gir ingen ekstra lesing eller sletting i private kanalar, og blir aldri kopiert til kanalrollene. Kanalens eksisterande eigar-/moderatorrettar og retten til å redigere/slette eigne meldingar gjeld framleis. Andre sine meldingar kan aldri redigerast.
 

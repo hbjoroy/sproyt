@@ -91,7 +91,7 @@ function Agent({ host, snapshot }: { host: AdvancedHost; snapshot: ConversationS
         {agent.grants.map(grant => <p key={`${grant.channelId}:${grant.scope}`}>
           {snapshot.channels.find(item => item.id === grant.channelId)?.name ?? grant.channelId} ·
           {" "}{grant.scope === "read_history" ? "Les historikk" : grant.scope === "send_messages" ? "Send meldingar" : grant.scope} ·
-          {" "}{grant.effectiveUntil ? `Gjeld til ${new Date(grant.effectiveUntil).toLocaleString("nn-NO")}` : "Ingen gyldig nøkkel"}
+          {" "}{grant.effectiveUntil ? `Gjeld til ${new Date(grant.effectiveUntil).toLocaleString(["nn-NO", "nb-NO"])}` : "Ingen gyldig nøkkel"}
         </p>)}
         <Button disabled={busy || (agent.profileExpiresAt !== null && Date.parse(agent.profileExpiresAt) <= Date.now())}
           onClick={() => void op.run(async () => {
@@ -118,7 +118,7 @@ export function PreviewGrafana({ host, channelId }: { host: AdvancedHost; channe
       if (op.mounted.current) setSecret(created);
     })}>Lag Grafana-nøkkel</Button>
     {secret && <>
-      <p>Nøkkelen gjeld til {new Date(secret.credentialExpiresAt).toLocaleString("nn-NO")}.</p>
+      <p>Nøkkelen gjeld til {new Date(secret.credentialExpiresAt).toLocaleString(["nn-NO", "nb-NO"])}.</p>
       <Secret label="Webhook-adresse" value={`${window.location.origin}/api/v1/integrations/grafana/alerts`} />
       <Secret label="Grafana-token" value={secret.credential} />
     </>}{op.feedback}

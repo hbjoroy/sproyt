@@ -1,10 +1,8 @@
 import { FactoryMessageMenuAction } from "./factory-message-action";
 import { existingDirectChannel } from "../../direct-conversation";
 import type { LoadPersonCard } from "../../person-card";
-import { Button, CheckField, Dialog, MenuItem, Status, TextField } from "@sproyt/ui/react";
-import { createPortal } from "react-dom";
-import channelActionsCss from "../channel-actions-popover.css";
-import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import { Button, CheckField, Dialog, Status, TextField } from "@sproyt/ui/react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { ConversationSnapshot } from "../../application/conversation-snapshot";
 import type { ApplicationRuntime } from "../../application/runtime";
 import { installSproytStyles, type SproytThemeMode } from "../design-system";
@@ -25,7 +23,7 @@ import type { CircleEmojiStore } from "../../circle-emojis";
 import { CircleEmojiProvider, circleEmojiTools } from "./circle-emoji";
 import { EmojiWorkshop } from "./emoji-workshop";
 import { MessageProfileStatus, type PreviewSettingsHost } from "./preview-settings";
-import { PreviewCommunity, type CommunityHost } from "./preview-community";
+import type { CommunityHost } from "./preview-community";
 import type { AdvancedHost } from "../../application/advanced-host";
 import { PreviewGrafana } from "./preview-advanced";
 import { createTimelineScrollController } from "./timeline-scroll";
@@ -36,7 +34,8 @@ import { HeaderActions } from "./header-actions";
 import { MarkdownContent, markdownTextFromMessage, type MessageChannelReferences } from "./markdown-content";
 import { ChannelReferenceDiscovery, type ChannelReferenceApi } from "../../channel-references";
 import { processTaskId, type ProcessPilotApi } from "../../process-pilot";
-import { ProcessPilotChannelAction, ProcessTaskMessage } from "./process-pilot";
+import { ProcessTaskMessage } from "./process-pilot";
+import { ConversationMenu, ConversationToolbar } from "./conversation-actions";
 import { NavigationScopeActions } from "./navigation-scope-actions";
 import { NewDirectMessage } from "./new-direct-message";
 import { GettingStarted } from "./getting-started";
@@ -55,7 +54,6 @@ import { ViewHistory, viewHref, type ViewTarget } from "../../view-history";
 import type { ManagementTarget } from "../../application/management-target";
 import { ViewHistoryControls } from "./view-history-controls";
 import type { ShareTarget } from "../../share-target";
-import { AgentLocationSharingDialog } from "./agent-location-sharing";
 import { ConnectionHealth, type ConnectionHealthState } from "./connection-health";
 import { DeviceSetupReminders } from "./device-setup-reminders";
 import type { deviceInstall } from "../../device-install";
@@ -191,29 +189,6 @@ function BellIcon({ muted = false }: { readonly muted?: boolean }) {
   </svg>;
 }
 
-function ChannelMembersIcon() {
-  return <svg className="sp-channel-members-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-    <circle cx="9" cy="8" r="3" /><circle cx="17" cy="10" r="2.25" />
-    <path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M14 20c0-2.5 1.6-4.6 4-5.4" />
-  </svg>;
-}
-
-function ThreadDirectoryTrigger({ snapshot, onOpen, compact = false }: {
-  snapshot: ConversationSnapshot; onOpen: () => void; compact?: boolean;
-}) {
-  if (!snapshot.activeChannel) return null;
-  const unread = snapshot.threadSummaryStatus.ready
-    ? snapshot.threadSummaries.reduce((sum, item) => sum + item.unread_count, 0) : 0;
-  const label = unread ? `Trådar i samtalen, ${unread} uleste svar` : "Trådar i samtalen";
-  const count = unread > 0 && <span className="sp-thread-directory-count" aria-hidden="true">{unread > 99 ? "99+" : unread}</span>;
-  const icon = <svg aria-hidden="true" viewBox="0 0 24 24" style={{ width: "1.2rem", height: "1.2rem", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" }}>
-      <path d="M4 4h13a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 1-2Z" />
-      <path d="M8 9h7M8 12h5" />
-    </svg>;
-  return compact ? <MenuItem icon={icon} aria-label={label} title={label} onClick={onOpen}>Trådar i samtalen{count}</MenuItem>
-    : <Button variant="quiet" className="sp-context-menu-trigger sp-message-symbol" aria-label={label} title={label} onClick={onOpen}>{icon}{count}</Button>;
-}
-
 function ThreadIcon() {
   return <svg className="sp-thread-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
     <path d="M4 5.5h16v11H9l-5 3v-14Z" />
@@ -221,164 +196,6 @@ function ThreadIcon() {
   </svg>;
 }
 
-function ProcessPilotMenuEntry({ api, channelId, onOpen }: { api: ProcessPilotApi; channelId: string; onOpen(): void }) {
-  const [available, setAvailable] = useState(false);
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setAvailable(false); setError(false);
-    void api.configuration(channelId, controller.signal).then(configuration => {
-      if (!controller.signal.aborted) setAvailable(configuration.can_configure || configuration.can_start);
-    }).catch(() => { if (!controller.signal.aborted) setError(true); });
-    return () => controller.abort();
-  }, [api, channelId, attempt]);
-  return available ? <MenuItem onClick={onOpen}>Prosesspilot</MenuItem>
-    : error ? <MenuItem onClick={() => setAttempt(value => value + 1)}>Prøv å hente prosessval igjen</MenuItem> : null;
-}
-
-function ChannelActions({ snapshot, host, compact = false, inlineOpen, onInlineClose, onDetails }: { readonly inlineOpen?: boolean; readonly onInlineClose?: () => void; readonly snapshot: ConversationSnapshot; readonly host: DevelopmentPreviewHost; readonly compact?: boolean;
-  readonly onDetails: (channelId: string, focusMemberAction: boolean, section?: "about" | "members" | "agents" | "notifications") => void }) {
-  const [open, setOpen] = useState(false);
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [locationOpen, setLocationOpen] = useState(false);
-  const [processOpen, setProcessOpen] = useState(false);
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  const [leaving, setLeaving] = useState(false);
-  const [leaveError, setLeaveError] = useState("");
-  const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const id = useId();
-  useEffect(() => {
-    if (inlineOpen === false) {
-      const more = panel.current?.querySelector("details");
-      if (more) more.open = false;
-    }
-  }, [inlineOpen]);
-  const channel = snapshot.activeChannel;
-  const owner = host.community.selfId();
-  const scopeKey = (current: ConversationSnapshot, account: string | null) => {
-    const selected = current.activeChannel;
-    return JSON.stringify([account, selected?.id, selected?.role, selected?.kind, selected?.circle_id,
-      current.circles.find(circle => circle.id === selected?.circle_id)?.role]);
-  };
-  const access = useRef({ key: "", epoch: 0, live: true });
-  const observe = (key: string) => { if (access.current.key !== key) { access.current.key = key; access.current.epoch++; } };
-  observe(scopeKey(snapshot, owner));
-  useEffect(() => { access.current.live = true; return () => { access.current.live = false; access.current.epoch++; }; }, []);
-  const hideMenu = () => { if (panel.current?.matches(":popover-open")) panel.current.hidePopover(); };
-  useEffect(() => {
-    hideMenu();
-    setInviteOpen(false); setLocationOpen(false); setProcessOpen(false); setConfirmLeave(false); setLeaving(false); setLeaveError("");
-  }, [owner, channel?.id, channel?.role]);
-  useEffect(() => {
-    if (!open) return;
-    const dismiss = (event: Event) => {
-      if (event.type === "scroll" && panel.current?.contains(event.target as Node)) return;
-      hideMenu();
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !panel.current?.matches(":popover-open")) return;
-      event.preventDefault(); event.stopPropagation();
-      panel.current.hidePopover(); trigger.current?.focus({ preventScroll: true });
-    };
-    document.addEventListener("scroll", dismiss, true);
-    document.addEventListener("keydown", escape, true);
-    window.addEventListener("resize", dismiss);
-    return () => {
-      document.removeEventListener("scroll", dismiss, true);
-      document.removeEventListener("keydown", escape, true);
-      window.removeEventListener("resize", dismiss);
-    };
-  }, [open]);
-  const dismiss = () => { if (inlineOpen !== undefined) onInlineClose?.(); else { hideMenu(); trigger.current?.focus({ preventScroll: true }); } };
-  const toggle = () => {
-    const button = trigger.current, menu = panel.current;
-    if (!button || !menu) return;
-    button.focus({ preventScroll: true });
-    if (menu.matches(":popover-open")) { menu.hidePopover(); return; }
-    const anchor = button.getBoundingClientRect();
-    const width = Math.min(300, window.innerWidth - 16);
-    menu.style.width = `${width}px`;
-    menu.style.left = `${Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8))}px`;
-    menu.showPopover();
-    menu.style.top = `${Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - menu.getBoundingClientRect().height - 8))}px`;
-    menu.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
-  };
-  const conversation = channel ? snapshot.groups.flatMap(group => group.conversations).find(item => item.id === channel.id) : undefined;
-  if (!channel || channel.is_direct) return null;
-  const mayManageAgents = !!owner && !!channel.circle_id && (["owner", "moderator"].includes(channel.role)
-    || (channel.kind !== "private" && channel.role === "member" && snapshot.circles.some(circle =>
-      circle.id === channel.circle_id && ["owner", "moderator"].includes(circle.role))));
-  const openDetails = (section: "about" | "members" | "agents" | "notifications" = "about", focusMemberAction = false) => {
-    dismiss(); onDetails(channel.id, focusMemberAction, section);
-  };
-  // WebKit suppresses native dialogs below hidden ancestors. Keep dialogs in
-  // the visible theme root when their compact disclosure closes or changes size.
-  const dialogHost = inlineOpen !== undefined ? panel.current?.closest(".sp-theme") : null;
-  const dialogs = <>
-    {processOpen && <Dialog open title={`Prosesspilot: ${channel.name}`} closeLabel="Lukk prosesspilot" onClose={() => setProcessOpen(false)}>
-      <ProcessPilotChannelAction key={`${host.processPilotIdentity()}:${channel.id}`} api={host.processPilot} channelId={channel.id} />
-    </Dialog>}
-    {confirmLeave && <Dialog open title="Forlat kanalen" closeLabel="Lukk stadfestinga" onClose={() => setConfirmLeave(false)}>
-      <p>Vil du forlate {channel.name}? Meldingane dine blir ståande.</p>
-      <div className="sp-row"><Button onClick={() => setConfirmLeave(false)}>Avbryt</Button>
-        <Button variant="danger" busy={leaving} onClick={() => {
-          if (leaving || host.community.selfId() !== owner || host.snapshot().activeChannel?.id !== channel.id) return;
-          const ticket = { key: access.current.key, epoch: access.current.epoch };
-          const admitted = () => {
-            observe(scopeKey(host.snapshot(), host.community.selfId()));
-            return access.current.live && access.current.key === ticket.key && access.current.epoch === ticket.epoch;
-          };
-          if (!admitted()) return;
-          setLeaving(true); setLeaveError("");
-          void host.community.leaveChannel(channel.id).then(() => { if (admitted()) setConfirmLeave(false); }).catch(error => {
-            if (admitted()) setLeaveError(error instanceof Error ? error.message : "Kunne ikkje forlate kanalen.");
-          }).finally(() => { if (admitted()) setLeaving(false); });
-        }}>Ja, forlat kanalen</Button></div>
-      {leaveError && <Status tone="error">{leaveError}</Status>}
-    </Dialog>}
-    {locationOpen && <AgentLocationSharingDialog api={host.agentLocations} channelId={channel.id} channelName={channel.name}
-      onClose={() => setLocationOpen(false)} />}
-    {inviteOpen && channel.circle_id && <PreviewCommunity destination={{ kind: "invite", circleId: channel.circle_id }} snapshot={snapshot} host={host.community}
-      onNavigate={() => {}} onClose={() => setInviteOpen(false)} />}
-  </>;
-  return <>
-    <style>{channelActionsCss}</style>
-    {!compact && <Button className="sp-context-menu-trigger sp-message-symbol" variant="quiet"
-      aria-label={`Medlemmer i ${channel.name}`} title={`Medlemmer i ${channel.name}`} onClick={() => openDetails("members")}><ChannelMembersIcon /></Button>
-    }{inlineOpen === undefined && <Button ref={trigger} className={compact ? "sp-mobile-channel-menu-entry" : "sp-context-menu-trigger sp-message-symbol"} variant="quiet"
-      aria-label="Kanalval" title="Kanalval" aria-expanded={open} aria-controls={id} onClick={toggle}><span aria-hidden="true">⋮</span>{compact && <span>Kanalval</span>}</Button>}
-    <div ref={panel} id={id} popover={inlineOpen === undefined ? "auto" : undefined} className={inlineOpen === undefined ? "sp-menu sp-channel-actions-popover" : "sp-channel-actions-inline"} role="group" aria-label={`Kanalval: ${channel.name}`}
-      onToggle={event => {
-        const visible = event.newState === "open";
-        setOpen(visible);
-        if (!visible) { const more = panel.current?.querySelector("details"); if (more) more.open = false; }
-      }}>
-      <MenuItem icon={<ChannelMembersIcon />} onClick={() => openDetails("about")}>Om kanalen</MenuItem>
-      {mayManageAgents && <MenuItem onClick={() => openDetails("agents")}>Agentar i kanalen</MenuItem>}
-      {["owner", "moderator"].includes(channel.role) && <MenuItem icon={<ChannelMembersIcon />}
-        onClick={() => openDetails("members", true)}>Legg til eller inviter kanalmedlem</MenuItem>}
-      {conversation?.notifications && <MenuItem icon={<BellIcon muted={!conversation.notifications.enabled} />}
-        onClick={() => openDetails("notifications")}>Kanalvarsling</MenuItem>}
-      <details className="sp-channel-actions-more"><summary>Fleire val</summary>
-      {snapshot.circles.some(circle => circle.id === channel.circle_id && circle.role === "owner") && <MenuItem
-        onClick={() => { dismiss(); setInviteOpen(true); }}>Inviter til kretsen</MenuItem>}
-      {(inlineOpen ?? open) && <ProcessPilotMenuEntry key={`${owner}:${channel.id}:${channel.role}:${snapshot.circles.find(circle => circle.id === channel.circle_id)?.role}`}
-        api={host.processPilot} channelId={channel.id} onOpen={() => { dismiss(); setProcessOpen(true); }} />}
-      {host.managementCapabilities().agent && ["owner", "moderator"].includes(channel.role) && <MenuItem onClick={() => {
-        dismiss(); host.navigateView({ kind: "management", page: { kind: "advanced", feature: "agent", channelId: channel.id } });
-      }}>Tilgang for eksterne agentar</MenuItem>}
-      {host.managementCapabilities().heart && <MenuItem onClick={() => {
-        dismiss(); host.navigateView({ kind: "management", page: { kind: "advanced", feature: "heart", channelId: channel.id } });
-      }}>Prosessoppsett</MenuItem>}
-      <MenuItem onClick={() => { dismiss(); setLocationOpen(true); }}>Del posisjon med agent</MenuItem>
-      <MenuItem tone="danger" onClick={() => { dismiss(); setLeaveError(""); setConfirmLeave(true); }}>Forlat kanalen</MenuItem>
-      </details>
-    </div>
-    {dialogHost ? createPortal(dialogs, dialogHost) : dialogs}
-  </>;
-}
 function PreviewMessageContent({ host, message, place, channelReferences }: { readonly host: DevelopmentPreviewHost; readonly message: ChatMessage;
   readonly channelReferences?: MessageChannelReferences;
   readonly place?: { status: "pending" | "yes" | "no" | "error"; googleAvailable: boolean; geoapifyAvailable: boolean; owner: string; epoch: number; channelId: string; admitted: () => boolean; retry: () => void } }) {
@@ -855,18 +672,8 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
         host.setChannelNotifications(channelId, !current.enabled);
       } };
     };
-    const directMembers = (compact = false) => {
-      if (!snapshot.activeChannel?.is_direct) return null;
-      const about = { "aria-label": `Medlemmer i ${snapshot.title}`, title: "Om samtalen", onClick: () => openDetails(snapshot.activeChannel!.id, false, "members") };
-      return compact ? <MenuItem icon={<ChannelMembersIcon />} {...about}>Om samtalen</MenuItem>
-        : <Button variant="quiet" className="sp-context-menu-trigger sp-message-symbol" {...about}><ChannelMembersIcon /></Button>;
-    };
-    const personalSettings = (compact = false, close?: () => void) => {
-      if (!personal || !snapshot.activeChannel) return null;
-      const openSettings = () => { close?.(); openDetails(snapshot.activeChannel!.id, false); };
-      return compact ? <MenuItem onClick={openSettings}>Chatlogginnstillingar</MenuItem>
-        : <Button variant="quiet" onClick={openSettings}>Chatlogginnstillingar</Button>;
-    };
+    const conversationMenu = (open: boolean, close: () => void) => <ConversationMenu snapshot={snapshot} host={host} open={open} close={close}
+      onDetails={openDetails} onLatest={goToLatest} onThreads={openThreadDirectory} />;
     const showWelcome = !snapshot.activeChannel && !snapshot.channels.length && snapshot.directory.ready && !snapshot.directory.error
       && !new URL(window.location.href).searchParams.has("invite") && historyState.target?.kind !== "conversation";
     const work = owner && source && (personal || !source.is_direct) && <ChannelWork
@@ -915,7 +722,6 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       {host.hasLegacyDraft() && <Status>Eit eldre lokalt utkast manglar kontomerking. <Button onClick={host.recoverLegacyDraft}>Hent eldre utkast</Button></Status>}
       <HeaderActions navigationKey={historyState.entryId} connection={host.connectionHealth()}
         onLogoPress={onLogoPress} logoLabel={previousConversation ? "Gå tilbake til førre samtale" : "Samtalar"}
-        onLatest={goToLatest}
         onSettings={() => host.navigateView({ kind: "management", page: { kind: "overview" } })}
         primary={<><ViewHistoryControls history={host.viewHistory} snapshot={snapshot}
         onCapture={() => host.viewHistory.capture(captureUpdatePosition())} onOpen={host.openRecentView} />
@@ -923,12 +729,7 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
           activeKind={historyState.target?.kind === "inbox" ? historyState.target.inbox : null}
           onNavigate={inbox => host.navigateView({ kind: "inbox", inbox })}
           onBack={() => { if (host.viewHistory.getSnapshot().entryId === historyState.entryId && host.community.selfId() === owner) host.backFromManagement(); }} /></>}
-        compactActions={(open, close) => <>
-          <ThreadDirectoryTrigger compact snapshot={snapshot} onOpen={() => { close(); openThreadDirectory(); }} />
-          {personalSettings(true, close)}
-          {!personal && (snapshot.activeChannel?.is_direct ? directMembers(true) : <ChannelActions compact inlineOpen={open} onInlineClose={close}
-            snapshot={snapshot} host={host} onDetails={openDetails} />)}
-        </>}
+        compactActions={conversationMenu}
         compactConversation={!kretsrom && view === "detail" && snapshot.activeChannel && !pageKey ? {
           context: compactContext, title: snapshot.title, onBack: backToConversations,
           directoryLabel: kretsrom ? (snapshot.activeChannel.is_direct ? "Samtalar" : "Kretsar") : undefined,
@@ -972,15 +773,14 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
           renderIntegration: channelId => <PreviewGrafana key={channelId} host={host.advanced} channelId={channelId} /> }} /></HeaderActions>
       {!(historyState.target?.kind === "management" && historyState.target.page.kind === "help") && <ConnectionHealth key={`health:${owner ?? "signed-out"}`} state={host.connectionHealth()}
         onRetry={host.retryConnection} onLogin={host.reauthenticateNow} onReload={() => { void host.appUpdate.run(captureUpdatePosition); }} />}</>,
-    hiddenChannelsLabel: kretsrom ? "Skjulte kanalar" : undefined,
     navigationActions: <NewDirectMessage snapshot={snapshot} host={host.community}
       onOpen={() => host.navigateView({ kind: "management", page: { kind: "community", destination: { kind: "people" } } })}
       onStarted={() => { view = "detail"; update(); }} />,
     renderGroupActions: group => group.id === "scope:direct" ? null : <NavigationScopeActions
-      key={`${host.community.selfId() ?? ""}:${group.id}`} group={group} snapshot={snapshot} host={host.community}
-      onNavigate={page => host.navigateView({ kind: "management", page })}
-      onSelect={channelId => { reactionPicker.close(); host.navigateView({ kind: "conversation", channelId }); view = "detail"; update(); }} />,
-    contextActions: <><Button variant="quiet" onClick={goToLatest}>Gå til siste</Button><ThreadDirectoryTrigger snapshot={snapshot} onOpen={openThreadDirectory} />{directMembers()}{personalSettings()}{!personal && <ChannelActions snapshot={snapshot} host={host} onDetails={openDetails} />}</>,
+      key={`${host.community.selfId() ?? ""}:${group.id}`} group={group} host={host.community}
+      onNavigate={page => host.navigateView({ kind: "management", page })} />,
+    contextActions: <ConversationToolbar snapshot={snapshot} host={host} onDetails={openDetails} onLatest={goToLatest} onThreads={openThreadDirectory} />,
+    roomMenu: conversationMenu,
     renderConversationAction: conversation => conversation.notifications ? <ChannelNotificationControl
       channelId={conversation.id} channelName={conversation.channel.name}
       enabled={conversation.notifications.enabled} pending={conversation.notifications.pending}

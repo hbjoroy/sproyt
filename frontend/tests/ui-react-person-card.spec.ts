@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { replyInThread } from "./support/conversation";
 
 async function enter(page: Page, participant: string) {
   let account = "";
@@ -28,7 +29,7 @@ test("two people see the same signup number and only their accessible conversati
   }
   const root = await send(`Felles frå ${authorName}`);
   const rootId = await root.getAttribute("data-message-id");
-  await root.getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(root);
   const thread = author.app.locator(".sp-thread-pane");
   const replyText = `Trådsvar frå ${authorName}`;
   await thread.getByRole("textbox", { name: "Svar i tråden" }).fill(replyText);

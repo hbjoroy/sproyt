@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import type { ChatMessage, UserProfile } from "../src/types";
+import { chooseInDirectory } from "./support/conversation";
 
 const channelId = "00000000-0000-7000-8000-000000009101";
 const globalId = "00000000-0000-7000-8000-000000009102";
@@ -80,7 +81,7 @@ async function fixture(page: Page, options: { holdMentions?: boolean } = {}) {
 const timeline = (page: Page) => page.locator("#sproyt-react-preview .sp-channel-pane .sp-timeline[aria-label='Meldingar']");
 const frame = (page: Page) => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 async function ordinaryPage(page: Page, title: string) {
-  const region = page.locator(".sp-main [data-workspace-page]");
+  const region = page.locator("main [data-workspace-page]");
   await expect(region).toHaveCount(1);
   await expect(region.getByRole("heading", { name: title, level: 1, exact: true })).toBeVisible();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
@@ -153,7 +154,7 @@ test("inbox distinguishes held and failed reads and fences old account generatio
 test("delayed page heading focus preserves an invitation field already being edited", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const { app, errors } = await fixture(page);
-  await app.getByRole("navigation", { name: "Samtalar", exact: true }).getByRole("button", { name: "Kom i gang", exact: true }).click();
+  await chooseInDirectory(app, "Kom i gang");
   const guide = await ordinaryPage(page, "Kom i gang");
   await expect(guide.getByRole("heading", { name: "Kom i gang", exact: true, level: 1 })).toBeFocused();
   // Hold the page's pending frames so input can deterministically arrive before
@@ -266,7 +267,7 @@ for (const width of [1280, 390]) {
     const entry = region.locator(".sp-inbox-entry").filter({ hasText: "Melding 20." });
     await entry.getByRole("button", { name: "Opne meldinga", exact: true }).click();
     await expect.poll(() => new URL(page.url()).searchParams.get("message")).toBe(messageId(20));
-    await expect(page.locator(".sp-main [data-workspace-page]")).toHaveCount(0);
+    await expect(page.locator("main [data-workspace-page]")).toHaveCount(0);
     await expect(timeline(page).locator(`[data-message-id="${messageId(20)}"]`)).toBeInViewport();
     await page.goBack();
     await expect(page).toHaveURL(inboxURL);

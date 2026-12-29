@@ -72,7 +72,7 @@ function MemoryPanel({ api, circleId, agent, channels }: { api: AgentMemoryApi; 
         : !view.enabled ? <Status>Minne er av for deg. Lagrede notat kan framleis lesast og slettast.</Status>
         : !view.agentEnabled ? <Status>Minne er sett på pause for denne agenten.</Status>
         : !view.collectionStartedAt ? <Status>Valet er lagra. Innsamling har ikkje starta enno.</Status>
-        : <Status>Minne er tillate frå {new Date(view.collectionStartedAt * 1000).toLocaleString("nn-NO")}.</Status>}
+        : <Status>Minne er tillate frå {new Date(view.collectionStartedAt * 1000).toLocaleString(["nn-NO", "nb-NO"])}.</Status>}
       {view.budgetSaturated && <Status>Minnet er fullt. Gløym notat du ikkje treng for å gi plass til ny læring. Stadfesta notat blir ikkje overskrivne.</Status>}
       {!!view.pendingScopes && <Status>Nye meldingar ventar på oppsummering. Minnebygginga går i bakgrunnen og prioriterer vanlege svar.</Status>}
       {!view.notes.length && <p>Ingen synlege minnenotat om deg enno.</p>}
@@ -85,8 +85,8 @@ function MemoryPanel({ api, circleId, agent, channels }: { api: AgentMemoryApi; 
           <div className="sp-memory-actions"><Button type="submit" disabled={disabled || !validMemoryText(edit.text)}>Lagre retting</Button>
             <Button variant="quiet" disabled={busy} onClick={() => setEdit(undefined)}>Avbryt retting</Button></div>
         </form> : <p className="sp-memory-text">{note.text}</p>}
-        <div className="sp-memory-meta">{note.evidence === "user_confirmed" ? "Stadfesta av deg" : note.origin === "user" ? "Retta av deg" : "Samla frå samtalen"} · <time dateTime={new Date(note.updatedAt * 1000).toISOString()}>{new Date(note.updatedAt * 1000).toLocaleDateString("nn-NO")}</time>
-          {note.expiresAt !== null && <> · Utløper {new Date(note.expiresAt * 1000).toLocaleDateString("nn-NO")}</>}</div>
+        <div className="sp-memory-meta">{note.evidence === "user_confirmed" ? "Stadfesta av deg" : note.origin === "user" ? "Retta av deg" : "Samla frå samtalen"} · <time dateTime={new Date(note.updatedAt * 1000).toISOString()}>{new Date(note.updatedAt * 1000).toLocaleDateString(["nn-NO", "nb-NO"])}</time>
+          {note.expiresAt !== null && <> · Utløper {new Date(note.expiresAt * 1000).toLocaleDateString(["nn-NO", "nb-NO"])}</>}</div>
         <details><summary>Kjelder ({note.sourceMessageIds.length})</summary><ul>{note.sourceMessageIds.map((id, index) => <li key={id}>
           <a href={`/?channel=${encodeURIComponent(note.channelId)}&message=${encodeURIComponent(id)}`}>Kjeldemelding {index + 1}</a></li>)}</ul></details>
         <div className="sp-memory-actions">

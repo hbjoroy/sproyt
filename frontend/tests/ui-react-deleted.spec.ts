@@ -110,7 +110,7 @@ test("tombstone-only history pages advance raw cursors until visible messages ar
   const fixture = await server(page, messages);
   await expect(timeline(page).locator("[data-message-id]")).toHaveCount(20);
   expect(fixture.cursors).toEqual([71, 21]);
-  await expect(timeline(page)).toContainText("Starten på samtalen");
+  await expect(timeline(page).getByRole("button", { name: "Last eldre meldingar" })).toHaveCount(0);
   await expect(timeline(page)).not.toContainText("Meldinga er sletta");
 });
 

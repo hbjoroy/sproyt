@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
+import { conversationSearch, expectFavorite, openDirectory, toggleFavorite } from "./support/conversation";
 
 test.setTimeout(45_000);
 const circleId = (index: number) => `00000000-0000-7000-8000-${String(7100 + index).padStart(12, "0")}`;
@@ -74,18 +75,12 @@ async function fixture(page: Page, start = `channel=${channelId(29)}`, ranked = 
   return { app, commands, emit, switchAccount: (next: string) => { identity = next; emit("hello", { participant_id: identity }); } };
 }
 
-async function navigation(app: Locator) {
-  const result = app.getByRole("navigation", { name: "Samtalar", exact: true });
-  if (!await result.isVisible()) await app.getByRole("button", { name: "Samtalar", exact: true }).click();
-  await expect(result).toBeVisible();
-  return result;
-}
 
 test("the personal shortcut stays at the bottom while the conversation menu scrolls", async ({ page }) => {
   const { app } = await fixture(page);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 600 });
-    const nav = await navigation(app);
+    const nav = await openDirectory(app);
     const more = nav.getByRole("button", { name: /Andre kretsar/ });
     if (await more.getAttribute("aria-expanded") === "false") await more.click();
     const list = nav.locator(".sp-product-navigation");
@@ -106,7 +101,7 @@ test("the personal shortcut stays at the bottom while the conversation menu scro
 test("many circles start compact, retain pins and expansion, and search opens matches temporarily", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   const { app, commands } = await fixture(page);
-  const nav = await navigation(app);
+  const nav = await openDirectory(app);
   await expect(nav.getByRole("tab", { name: /^Kretsar/ })).toHaveAttribute("aria-selected", "true");
   expect(await nav.locator(".sp-product-nav-group:visible").count()).toBeLessThanOrEqual(5);
   const selected = nav.locator(`[data-conversation-group="circle:${circleId(29)}"]`);
@@ -119,30 +114,30 @@ test("many circles start compact, retain pins and expansion, and search opens ma
   await more.click();
   const first = nav.locator(`[data-conversation-group="circle:${circleId(0)}"]`);
   await expect(first.locator(".sp-product-nav-disclosure")).toHaveAttribute("aria-expanded", "false");
-  await first.getByRole("button", { name: "Fest Krets 01 som favoritt", exact: true }).click();
+  await toggleFavorite(first, "Krets 01", true);
   await first.locator(".sp-product-nav-disclosure").click();
   await expect(first.getByRole("button", { name: /^# Kanal 01/ })).toBeVisible();
   expect(commands.filter(command => command.type === "subscribe_channel")).toHaveLength(subscriptions);
   await page.reload();
   await expect(app.getByRole("textbox", { name: "Skriv melding" })).toBeEnabled();
-  await navigation(app);
-  await expect(first.getByRole("button", { name: "Løys Krets 01 frå favorittar", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await openDirectory(app);
+  await expectFavorite(first, "Krets 01", true);
   await expect(first.locator(".sp-product-nav-disclosure")).toHaveAttribute("aria-expanded", "true");
-  await nav.getByRole("searchbox", { name: "Finn samtale" }).fill("Kanal 02");
+  await (await conversationSearch(app)).fill("Kanal 02");
   const second = nav.locator(`[data-conversation-group="circle:${circleId(1)}"]`);
   await expect(second.locator(".sp-product-nav-disclosure")).toHaveAttribute("aria-expanded", "true");
   await expect(second.getByRole("button", { name: "# Kanal 02", exact: true })).toBeVisible();
-  await nav.getByRole("searchbox", { name: "Finn samtale" }).fill("");
+  await (await conversationSearch(app)).fill("");
   await expect(second.locator(".sp-product-nav-disclosure")).toHaveAttribute("aria-expanded", "false");
 });
 
 test("favorites remain isolated when the active account changes", async ({ page }) => {
   const { app, switchAccount } = await fixture(page);
-  const nav = await navigation(app);
+  const nav = await openDirectory(app);
   const selected = nav.locator(`[data-conversation-group="circle:${circleId(29)}"]`);
   const revealSelected = async () => {
     await expect(selected).toBeAttached();
-    const star = selected.getByRole("button", { name: /^(Fest|Løys) Krets 30/, includeHidden: true });
+    const star = selected.locator(".sp-product-nav-disclosure").first();
     if (!await star.isVisible()) {
       const others = nav.getByRole("button", { name: /^Andre kretsar/ });
       await expect(others).toHaveAttribute("aria-expanded", "false");
@@ -150,18 +145,18 @@ test("favorites remain isolated when the active account changes", async ({ page 
     }
     await expect(star).toBeVisible();
   };
-  await selected.getByRole("button", { name: "Fest Krets 30 som favoritt", exact: true }).click();
-  await expect(selected.getByRole("button", { name: "Løys Krets 30 frå favorittar", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await toggleFavorite(selected, "Krets 30", true);
+  await expectFavorite(selected, "Krets 30", true);
   const otherLoaded = page.waitForResponse(response => response.url().includes("/api/v1/me/favorite-circles") && response.request().headers()["x-sproyt-account"] === "navigation-other-owner" && response.ok());
   switchAccount("navigation-other-owner"); await otherLoaded;
-  await navigation(app);
+  await openDirectory(app);
   await revealSelected();
-  await expect(selected.getByRole("button", { name: "Fest Krets 30 som favoritt", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expectFavorite(selected, "Krets 30", false);
   const ownerLoaded = page.waitForResponse(response => response.url().includes("/api/v1/me/favorite-circles") && response.request().headers()["x-sproyt-account"] === "navigation-owner" && response.ok());
   switchAccount("navigation-owner"); await ownerLoaded;
-  await navigation(app);
+  await openDirectory(app);
   await revealSelected();
-  await expect(selected.getByRole("button", { name: "Løys Krets 30 frå favorittar", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expectFavorite(selected, "Krets 30", true);
   const localPins = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("sproyt:conversation-navigation:"))
     .flatMap(key => JSON.parse(localStorage.getItem(key)!).entries ?? []).filter(entry => entry.pinned));
   expect(localPins).toEqual([]); // Expanding "others" is local; profile pins are not.
@@ -170,7 +165,7 @@ test("favorites remain isolated when the active account changes", async ({ page 
 for (const width of [1280, 320]) test(`direct directory has its own URL, new-message action and bounded layout at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 844 });
   const { app } = await fixture(page);
-  const nav = await navigation(app);
+  const nav = await openDirectory(app);
   await expect(nav.getByRole("button", { name: "Ny direktemelding", exact: true })).toBeHidden();
   const directTab = nav.getByRole("tab", { name: /^Direktemeldingar/ });
   await directTab.click();
@@ -180,26 +175,29 @@ for (const width of [1280, 320]) test(`direct directory has its own URL, new-mes
   await expect(nav.getByRole("button", { name: "Bert", exact: true })).toBeVisible();
   const create = nav.getByRole("button", { name: "Ny direktemelding", exact: true });
   await expect(create).toBeVisible();
-  await nav.getByRole("searchbox", { name: "Finn samtale" }).fill("ingen samtalar passar");
+  await (await conversationSearch(app)).fill("ingen samtalar passar");
   await expect(create).toBeVisible();
   await create.click();
   const people = destinationSurface(app, "Ny direktemelding", true);
   await expect(people.getByRole("searchbox", { name: "Finn person" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(create).toBeFocused();
-  await nav.getByRole("searchbox", { name: "Finn samtale" }).fill("");
+  await (await conversationSearch(app)).fill("");
   await directTab.focus();
   await page.keyboard.press("ArrowLeft");
   await expect(nav.getByRole("tab", { name: /^Kretsar/ })).toBeFocused();
   await expect.poll(() => new URL(page.url()).searchParams.get("view")).toBe("circles");
   await nav.getByRole("button", { name: /Andre kretsar/ }).click();
   const longName = nav.locator(`[data-conversation-group="circle:${circleId(5)}"]`);
-  await expect(longName.getByRole("button", { name: /^Fest Krets 06/ })).toBeVisible();
+  const choices = longName.locator(".sp-action-menu-trigger");
+  await expect(choices).toBeAttached();
   expect(await nav.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(await app.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-  const bounds = await longName.locator(".sp-product-nav-pin").boundingBox();
-  expect(bounds?.width).toBeGreaterThanOrEqual(44);
-  expect(bounds?.height).toBeGreaterThanOrEqual(44);
+  const bounds = await choices.boundingBox();
+  // A finger needs the whole target; beside a mouse pointer the list stays dense.
+  const target = await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches) ? 32 : 44;
+  expect(bounds?.width).toBeGreaterThanOrEqual(target);
+  expect(bounds?.height).toBeGreaterThanOrEqual(target);
   expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(width);
   await page.screenshot({ path: testInfo.outputPath(`product-navigation-${width}.png`) });
 });
@@ -254,7 +252,7 @@ for (const width of [320, 740, 1280]) test(`Kretsrom keeps directory tabs and se
 
 test("a direct-channel deep link selects the direct tab and retains both direct conversations", async ({ page }) => {
   const { app } = await fixture(page, `channel=${directId}`);
-  const nav = await navigation(app);
+  const nav = await openDirectory(app);
   await expect(nav.getByRole("tab", { name: /^Direktemeldingar/ })).toHaveAttribute("aria-selected", "true");
   await expect(nav.getByRole("button", { name: "Ada", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("button", { name: "Bert", exact: true })).toBeVisible();
@@ -264,9 +262,9 @@ test("a direct-channel deep link selects the direct tab and retains both direct 
 test("direct conversations rank server activity and defer movement during keyboard interaction", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   const { app, emit } = await fixture(page, `channel=${directId}`, true);
-  const nav = await navigation(app);
+  const nav = await openDirectory(app);
   const rows = nav.locator('[data-conversation-group="scope:direct"] .sp-conversation-name');
-  await expect(rows).toHaveText(["Bert", "Ada"]);
+  await expect(rows).toHaveText([/^Bert/, /^Ada/]);
   await nav.getByRole("button", { name: "Bert", exact: true }).focus();
   emit("chat", { event: { type: "message_accepted", message: {
     id: "00000000-0000-7000-8000-000000009999", channel_id: directId, sender_id: "ada",
@@ -275,10 +273,10 @@ test("direct conversations rank server activity and defer movement during keyboa
   } } });
   await expect(nav.getByRole("button", { name: "Ada 1 uleste", exact: true }).getByLabel("1 uleste")).toBeVisible();
   await page.waitForTimeout(350);
-  await expect(rows).toHaveText(["Bert", "Ada"]);
+  await expect(rows).toHaveText([/^Bert/, /^Ada/]);
   await page.mouse.move(1200, 10);
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
-  await expect(rows).toHaveText(["Ada", "Bert"]);
+  await expect(rows).toHaveText([/^Ada/, /^Bert/]);
   const composer = app.getByRole("textbox", { name: "Skriv melding", exact: true });
   await composer.fill("Uferdig melding");
   emit("chat", { event: { type: "message_accepted", message: {
@@ -288,38 +286,38 @@ test("direct conversations rank server activity and defer movement during keyboa
   } } });
   await expect(nav.getByRole("button", { name: "Bert 1 uleste", exact: true })).toBeVisible();
   await page.waitForTimeout(350);
-  await expect(rows).toHaveText(["Ada", "Bert"]);
+  await expect(rows).toHaveText([/^Ada/, /^Bert/]);
   await composer.fill("");
   await composer.press("ArrowLeft");
-  await expect(rows).toHaveText(["Bert", "Ada"]);
+  await expect(rows).toHaveText([/^Bert/, /^Ada/]);
 });
 
 test("hidden channels remain compact within their own circles and searchable", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { app } = await fixture(page, `channel=${channelId(0)}`, false, true);
-  const nav = await navigation(app);
+  const nav = await openDirectory(app);
   const first = nav.locator(`[data-conversation-group="circle:${circleId(0)}"]`);
   const second = nav.locator(`[data-conversation-group="circle:${circleId(1)}"]`);
   await nav.getByRole("button", { name: /Andre kretsar/ }).click();
   await second.getByRole("button", { name: "Krets 02", exact: true }).click();
-  for (const group of [first, second]) await expect(group.getByRole("button", { name: "Andre kanalar (1)", exact: true })).toHaveAttribute("aria-expanded", "false");
-  expect(await first.getByRole("button", { name: "Andre kanalar (1)", exact: true }).evaluate(element => getComputedStyle(element).fontSize)).toBe("13px");
-  await first.getByRole("button", { name: "Andre kanalar (1)", exact: true }).click();
+  for (const group of [first, second]) await expect(group.getByRole("button", { name: "Skjulte kanalar (1)", exact: true })).toHaveAttribute("aria-expanded", "false");
+  expect(await first.getByRole("button", { name: "Skjulte kanalar (1)", exact: true }).evaluate(element => getComputedStyle(element).fontSize)).toBe("13px");
+  await first.getByRole("button", { name: "Skjulte kanalar (1)", exact: true }).click();
   await expect(first.getByRole("button", { name: "# Arkiv 1", exact: true })).toBeVisible();
   await expect(second.getByRole("button", { name: "# Arkiv 2", exact: true })).not.toBeVisible();
   await expect(nav.getByRole("button", { name: /Gøymde kanalar/ })).toHaveCount(0);
-  await nav.getByRole("searchbox", { name: "Finn samtale" }).fill("Arkiv");
+  await (await conversationSearch(app)).fill("Arkiv");
   await expect(first.getByRole("button", { name: "# Arkiv 1", exact: true })).toBeVisible();
   await expect(second.getByRole("button", { name: "# Arkiv 2", exact: true })).toBeVisible();
-  await nav.getByRole("searchbox", { name: "Finn samtale" }).fill("");
+  await (await conversationSearch(app)).fill("");
   await first.getByRole("button", { name: "# Arkiv 1", exact: true }).click();
-  await expect(first.getByRole("button", { name: "Andre kanalar (1)", exact: true })).toHaveAttribute("aria-expanded", "true");
-  await first.getByRole("button", { name: "Andre kanalar (1)", exact: true }).click();
+  await expect(first.getByRole("button", { name: "Skjulte kanalar (1)", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await first.getByRole("button", { name: "Skjulte kanalar (1)", exact: true }).click();
   await expect(first.getByRole("button", { name: "# Arkiv 1", exact: true })).not.toBeVisible();
   for (const mode of ["light", "dark"] as const) for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: mode });
-    await navigation(app);
+    await openDirectory(app);
     await expect(nav).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
     if (process.env.SPROYT_HIDDEN_SCREENSHOTS) await page.screenshot({ path: `${process.env.SPROYT_HIDDEN_SCREENSHOTS}/${testInfo.project.name}-${mode}-${width}.png` });
@@ -331,8 +329,12 @@ test("Kretsrom retains normal circle and channel order with shared and hidden ch
   const groups = app.locator(".sp-product-nav-group");
   const snapshot = () => groups.evaluateAll(nodes => nodes.map(group => ({
     id: group.getAttribute("data-conversation-group"),
-    channels: Array.from(group.querySelectorAll(".sp-conversation-name"), el =>
-      el.firstChild?.textContent?.replace(/^#\s*/, "")),
+    channels: Array.from(group.querySelectorAll(".sp-conversation-name"), el => {
+      // The excerpt belongs to Kretsrom only, and is no part of the name.
+      const name = el.cloneNode(true) as Element;
+      name.querySelector(".kr-excerpt")?.remove();
+      return name.textContent?.replace(/^#\s*/, "").trim();
+    }),
     folded: Boolean(group.closest(".sp-product-nav-others")),
   })));
   await expect(groups).toHaveCount(31);

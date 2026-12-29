@@ -12,7 +12,7 @@ test("viewport diagnostics are compact, geometry-only, and do not take the compo
   }));
   await page.goto("/?participant=viewport-diagnostic-probe&viewport-debug=1", { waitUntil: "domcontentloaded" });
   await expect(input).toBeEnabled();
-  await input.fill("Private draft not for diagnostics");
+  await input.fill("Private draft");
   const panel = page.locator("#sproyt-viewport-diagnostics");
   await expect(panel).toContainText("Viewport diagnostic v2 (CSS px)");
   await expect(panel).toContainText("dvh=");

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openChannelMenu } from "./support/channel-menu";
 import { createChannelViaUi } from "./support/channel-setup";
 import { destinationSurface } from "./support/destination-surface";
 
@@ -104,9 +105,7 @@ for (const width of [390, 820, 900, 1440]) test(`the Kretsrom room menu opens on
   await page.addInitScript(key => localStorage.setItem(key, "on"), kretsrom);
   const app = await openApp(page, `foundation-room-${width}-${Date.now()}`);
   await expect(app.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
-  await app.locator(".kr-room-options > summary").click();
-  const menu = app.locator(".kr-room-menu"), box = (await menu.boundingBox())!;
-  await expect(menu).toBeVisible();
+  const menu = await openChannelMenu(app), box = (await menu.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(width);
 });

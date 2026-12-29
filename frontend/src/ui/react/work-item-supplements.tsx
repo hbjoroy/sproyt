@@ -6,7 +6,7 @@ import { validSupplementBody } from "../../work-items";
 
 function supplementTime(value: string): string {
   const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("nn-NO", { dateStyle: "short", timeStyle: "short" }).format(date) : "Ukjent tidspunkt";
+  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat(["nn-NO", "nb-NO"], { dateStyle: "short", timeStyle: "short" }).format(date) : "Ukjent tidspunkt";
 }
 
 export function SupplementHistory({ supplements }: { supplements: readonly WorkItemSupplement[] }) {

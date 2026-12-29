@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { replyInThread } from "./support/conversation";
 
 async function prepareMessage(page: Page, participant: string) {
   await page.goto(`/?participant=${participant}&ui=react`, { waitUntil: "domcontentloaded" });
@@ -17,7 +18,7 @@ test("Native message text selection survives long press; explicit reactions work
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   const { preview, message } = await prepareMessage(page, "playwright-react-gestures");
-  const body = message.locator(".sp-message-body");
+  const body = message.locator(".sp-message-body, .kr-body");
   const picker = preview.getByRole("dialog", { name: "Reager på meldinga" });
   // Neither native right-click nor the long press used by iOS text selection
   // may be consumed by a reaction dialog on the message body.
@@ -41,7 +42,7 @@ test("Native message text selection survives long press; explicit reactions work
   await message.getByRole("button", { name: "Legg til reaksjon" }).click();
   await picker.getByRole("button", { name: "Tommel opp", exact: true }).click();
   await expect(message.getByRole("button", { name: "👍: 1 reaksjonar" })).toBeVisible();
-  await message.getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(message);
   const thread = preview.locator(".sp-thread-pane");
   const reply = thread.getByRole("textbox", { name: "Svar i tråden" });
   const replyBody = `reaksjon på svar ${Date.now()}`;

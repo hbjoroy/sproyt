@@ -129,12 +129,14 @@ export function openReactionPicker(anchor: HTMLElement, options: ReactionPickerO
     };
     const outside = (event: Event) => {
       const target = event.target as Node;
-      if (!dialog.contains(target) && !anchor.contains(target) && !options.keep?.contains(target)) close(false);
+      // The message's other actions may be used beside the row, but a dialog they open replaces it.
+      const beside = options.keep?.contains(target) && !(target as Element).closest?.('dialog');
+      if (!dialog.contains(target) && !anchor.contains(target) && !beside) close(false);
     };
-    document.addEventListener('keydown', keys, true); document.addEventListener('pointerdown', outside, true); document.addEventListener('wheel', outside, { capture: true, passive: true });
+    document.addEventListener('keydown', keys, true); document.addEventListener('pointerdown', outside, true); document.addEventListener('focusin', outside, true); document.addEventListener('wheel', outside, { capture: true, passive: true });
     window.addEventListener('resize', place); window.visualViewport?.addEventListener('resize', place);
     release = () => {
-      document.removeEventListener('keydown', keys, true); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('wheel', outside, true);
+      document.removeEventListener('keydown', keys, true); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('focusin', outside, true); document.removeEventListener('wheel', outside, true);
       window.removeEventListener('resize', place); window.visualViewport?.removeEventListener('resize', place);
     };
     // Opening can add actions under the message, and the conversation settles one frame later. Show the row then.

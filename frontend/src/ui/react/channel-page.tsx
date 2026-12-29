@@ -267,7 +267,7 @@ export function ChannelPage({ host, channel, snapshot, onClose, onNavigate, onSe
     </div>
 
     <div {...tabProps("about")}>
-      {hidden && <p className="sp-notice"><Icon name="eye-off" /><span>Kanalen er gøymd for alle og ligg under «Andre kanalar». Medlemmer, meldingar og varsel står som før.</span></p>}
+      {hidden && <p className="sp-notice"><Icon name="eye-off" /><span>Kanalen er gøymd for alle og ligg under «Skjulte kanalar». Medlemmer, meldingar og varsel står som før.</span></p>}
       <Purpose host={host} channel={channel} op={op} />
       <Section title="For deg">
         {notifications ? <CheckField toggle label="Varsel frå denne kanalen" hint="Gjeld alle nye meldingar. Når nokon nemner deg, gjeld vala dine under Varslingsinnstillingar."
@@ -294,7 +294,7 @@ export function ChannelPage({ host, channel, snapshot, onClose, onNavigate, onSe
       </details>}
       {!channel.is_personal && <div className="sp-channel-endings">
         {governs && host.hideChannel && <Row leading={<Icon name={hidden ? "eye" : "eye-off"} />} label={hidden ? "Ta fram kanalen" : "Gøym kanalen for alle"} disabled={op.busy}
-          detail={hidden ? "Kjem tilbake i den vanlege kanallista" : "Ligg då under «Andre kanalar». Ingen mistar tilgangen."} onClick={() => void op.run(async admitted => {
+          detail={hidden ? "Kjem tilbake i den vanlege kanallista" : "Ligg då under «Skjulte kanalar». Ingen mistar tilgangen."} onClick={() => void op.run(async admitted => {
             const value = await host.hideChannel!(channel.id, !governance.value!.hidden);
             if (admitted()) governance.set(value);
           }, hidden ? "Kanalen er synleg att." : "Kanalen er gøymd for alle.")} />}

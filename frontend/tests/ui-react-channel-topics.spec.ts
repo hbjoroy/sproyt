@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openChannelMenu } from "./support/channel-menu";
+import { openChannelMenu, openRoomOptions } from "./support/channel-menu";
 
 const owner = "channel-topics-viewer";
 const channel = "00000000-0000-7000-8000-000000008811";
@@ -149,7 +149,7 @@ test("topic pills page server history and open old context with the composer dra
   await expect(thread.getByRole("button", { name: "Lukk tråden" })).toBeVisible();
   await expect(thread.getByText(replyText)).toBeVisible();
   await thread.getByRole("button", { name: "Lukk tråden" }).click();
-  await app.getByRole("button", { name: /Privat chatlogg, Området mitt/ }).click();
+  await openRoomOptions(app);
   await app.getByRole("button", { name: "Chatlogginnstillingar" }).click();
   const setting = app.getByRole("switch", { name: "Vis automatiske emne" });
   await expect(setting).toBeChecked();
@@ -201,10 +201,10 @@ for (const width of [390, 1440]) test(`channel menu labels share a text edge at 
   expect(await more.evaluate(textEdge)).toBeCloseTo(edge, 0);
   expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   if (width <= 900) {
-    const latest = app.locator(".sp-mobile-conversation-name").getByRole("button", { name: "Gå til siste", exact: true });
+    const latest = menu.getByRole("button", { name: "Gå til siste", exact: true });
     expect(await latest.evaluate(textEdge)).toBeCloseTo(edge, 0);
     expect((await latest.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    const threads = app.locator(".sp-mobile-conversation-name").getByRole("button", { name: "Trådar i samtalen", exact: true });
+    const threads = menu.getByRole("button", { name: "Trådar i samtalen", exact: true });
     expect(await threads.evaluate(textEdge)).toBeCloseTo(edge, 0);
     await app.screenshot({ path: info.outputPath("compact-menu.png") });
   }

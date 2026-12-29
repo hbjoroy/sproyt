@@ -54,7 +54,9 @@
 .sp-thread-replies{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:1rem;scrollbar-gutter:stable}
 .sp-thread-parent{border-bottom:1px solid var(--sp-line);padding-bottom:.4rem;margin-bottom:1rem}
 .sp-thread-pane .sp-composer{margin:0 1rem .65rem}
-.sp-thread-pane .sp-context{padding:.65rem 1rem}
+.sp-thread-pane .sp-context{align-items:center;min-block-size:52px;padding:4px 4px 4px 1rem}
+.sp-thread-pane .sp-heading{font-size:var(--sp-type-head);line-height:1.25}
+.sp-thread-pane .sp-kicker{margin:0}
 .sp-thread-link{display:block;margin-top:.35rem;min-height:32px;border:0;border-left:2px solid var(--sp-rule);padding:.2rem .6rem;background:transparent;color:var(--sp-text);text-align:left;font-size:.8125rem;cursor:pointer;white-space:normal}
 .sp-thread-link:hover{background:var(--sp-wash)}
 .sp-thread-link[aria-expanded=true]{background:var(--sp-wash)}
@@ -189,14 +191,18 @@
 .sp-item-trailing{flex:0 1 auto;min-inline-size:0;font-size:var(--sp-type-label);color:var(--sp-muted);overflow-wrap:anywhere}
 .sp-item-arrow{color:var(--sp-muted)}
 
-.sp-menu{padding:var(--sp-space-1);border:1px solid var(--sp-rule);border-radius:var(--sp-radius-panel);background:var(--sp-surface);color:var(--sp-text);box-shadow:0 8px 24px #14251d22}
-.sp-menu-item{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:center;gap:var(--sp-space-3);inline-size:100%;min-block-size:var(--sp-target);padding:var(--sp-space-2) var(--sp-space-3);border:0;border-radius:var(--sp-radius-control);background:none;color:var(--sp-text);line-height:1.35;text-align:start;cursor:pointer}
+.sp-menu{font-size:var(--sp-type-body);font-weight:400;text-align:start;padding:var(--sp-space-1);border:1px solid var(--sp-rule);border-radius:var(--sp-radius-panel);background:var(--sp-surface);color:var(--sp-text);box-shadow:0 8px 24px #14251d22}
+.sp-menu-item{display:grid;grid-template-columns:20px minmax(0,1fr);grid-auto-columns:auto;grid-auto-flow:column;align-items:center;gap:var(--sp-space-3);inline-size:100%;min-block-size:var(--sp-target);padding:var(--sp-space-2) var(--sp-space-3);border:0;border-radius:var(--sp-radius-control);background:none;color:var(--sp-text);line-height:1.35;text-align:start;cursor:pointer}
 .sp-menu-item:hover:not(:disabled){background:var(--sp-wash)}
 .sp-menu-item:focus-visible{outline-offset:-2px;outline-width:2px}
 .sp-menu-item[data-tone=danger]{color:var(--sp-error)}
 .sp-menu-item:disabled{opacity:.55;cursor:not-allowed}
 .sp-menu-icon{display:grid;place-items:center;inline-size:20px;block-size:20px;line-height:1}
 .sp-menu-icon>svg{inline-size:20px;block-size:20px}
+/* The state of the item, such as On or a count. */
+.sp-menu-detail{color:var(--sp-muted);font-size:var(--sp-type-label);font-variant-numeric:tabular-nums}
+/* A rule between groups; text and icons stay on the same edges. */
+.sp-menu-rule{block-size:1px;margin:var(--sp-space-1) var(--sp-space-3);border:0;background:var(--sp-line)}
 /* Two short, related items may share a line to keep a menu low. */
 .sp-menu-pair{display:flex;min-inline-size:0}.sp-menu-pair>.sp-menu-item{flex:1 1 0;min-inline-size:0}
 

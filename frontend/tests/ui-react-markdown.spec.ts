@@ -91,7 +91,8 @@ test("bar results show a compact linked table with optional detail on mobile", a
   await expect(result.locator("tbody tr")).toHaveCount(2);
   await expect(result.getByRole("link", { name: "Pub B", exact: true })).toHaveAttribute("href", "https://www.google.com/maps?cid=2");
   await expect(result.getByText("Her er den lengre omtalen frå kjelda.")).toBeHidden();
-  expect((await result.boundingBox())!.height).toBeLessThan(230);
+  // Six short rows of text at the reading size, with the details folded away.
+  expect((await result.boundingBox())!.height).toBeLessThan(260);
   expect(await result.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await result.locator("table").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   for (const colorScheme of ["light", "dark"] as const) {

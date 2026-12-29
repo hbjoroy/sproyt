@@ -7,6 +7,15 @@
 .sp-button.sp-action-menu-trigger { flex: none; inline-size: var(--sp-target); min-block-size: var(--sp-target); padding: 0; border-color: transparent; color: var(--sp-muted); }
 .sp-button.sp-action-menu-trigger:is(:hover, [aria-expanded=true]) { color: var(--sp-text); background: var(--sp-wash); }
 
+/* Rare choices stay one press away, on the same edges as the items above them. */
+.sp-conversation-menu { display: grid; font-size: var(--sp-type-body); font-weight: 400; }
+.sp-menu-more > summary { display: flex; align-items: center; min-block-size: var(--sp-target); padding: var(--sp-space-2) var(--sp-space-3) var(--sp-space-2) calc(2 * var(--sp-space-3) + 20px); border-radius: var(--sp-radius-control); line-height: 1.35; cursor: pointer; list-style: none; }
+.sp-menu-more > summary:hover { background: var(--sp-wash); }
+.sp-menu-more > summary:focus-visible { outline-offset: -2px; }
+.sp-menu-more > summary::-webkit-details-marker { display: none; }
+.sp-menu-more > summary::after { content: ""; inline-size: 7px; block-size: 7px; margin-inline-start: auto; margin-inline-end: 3px; border: solid var(--sp-muted); border-width: 0 1.75px 1.75px 0; transform: translateY(-2px) rotate(45deg); }
+.sp-menu-more[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+
 /* People: the name opens the person card, everything else is in the menu. */
 .sp-people .sp-person { gap: var(--sp-space-2); min-block-size: 56px; padding: 0; }
 .sp-people-open { display: flex; flex: 1; align-items: center; gap: var(--sp-space-3); min-inline-size: 0; min-block-size: 56px; padding: var(--sp-space-2) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }

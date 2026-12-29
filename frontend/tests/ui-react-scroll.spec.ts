@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { goToLatest, replyInThread } from "./support/conversation";
 
 async function sendMessages(page: Page, count: number, prefix: string) {
   const input = page.locator("#body");
@@ -51,11 +52,10 @@ test("React timeline loads older history at the top and keeps the visible messag
   const timeline = preview.locator(".sp-channel-pane .sp-timeline[aria-label='Meldingar']");
   // A new reader starts at first unread. Explicitly read to the end, then open
   // a new session so this contract exercises manual paging from the latest page.
-  await expect(preview.getByRole("button", { name: "Gå til siste", exact: true }).filter({ visible: true })).toBeVisible();
   await expect.poll(() => timeline.locator("[data-message-id]").count()).toBeGreaterThan(0);
   const latestSequence = await timeline.locator("[data-message-sequence]").evaluateAll(messages =>
     Math.max(...messages.map(message => Number((message as HTMLElement).dataset.messageSequence))));
-  await preview.getByRole("button", { name: "Gå til siste", exact: true }).filter({ visible: true }).click();
+  await goToLatest(preview);
   await expect.poll(() => readSequence).toBeGreaterThanOrEqual(latestSequence);
   await page.reload({ waitUntil: "domcontentloaded" });
   olderRequests = 0;
@@ -107,7 +107,7 @@ test("React thread preserves reading position through resize and reveals an own 
   await composer.fill(rootText);
   await composer.press("Enter");
   const root = preview.locator(".sp-channel-pane [data-message-id]").filter({ hasText: rootText });
-  await root.getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(root);
   const thread = preview.locator(".sp-thread-pane");
   const replies = thread.locator(".sp-thread-replies");
   const reply = thread.getByRole("textbox", { name: "Svar i tråden" });

@@ -6,11 +6,19 @@
 .kr-shell .sp-sproyt-brand img { width: 32px; height: 32px; }
 .kr-shell .sp-kretsrom-wordmark { display: inline; font: 700 23px/1 Georgia, serif; letter-spacing: -1px; }
 .kr-shell .sp-header-primary { margin-inline-start: auto; }
-.kr-room-options { position: relative; min-width: 0; }
-.kr-room-options > summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; padding-block: 12px; list-style: none; }
-.kr-room-options > summary::-webkit-details-marker { display: none; }
-.kr-room-options > summary::after { content: "⌄"; font-size: 12px; color: var(--sp-muted); }
-.kr-room-menu { position: absolute; z-index: 8; inset-block-start: 100%; min-width: min(280px,85vw); padding: 4px; border: 1px solid var(--sp-line); border-radius: var(--sp-radius-panel); background: var(--sp-canvas); box-shadow: 0 8px 24px #14251d22; }
+/* The name of the room is the way to everything about it. */
+.kr-room-header { padding-block: 0; }
+.kr-room-heading { flex: 0 1 auto; min-width: 0; margin: 0; font: inherit; }
+.kr-room-name { display: flex; align-items: center; gap: 8px; max-width: calc(100% + 8px); min-height: 44px; margin-inline-start: -8px; padding: 0 8px; border: 0; border-radius: var(--sp-radius-control); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.kr-room-name:is(:hover,[aria-expanded=true]) { background: var(--sp-wash); }
+.kr-room-name > .sp-line-icon { inline-size: 16px; block-size: 16px; color: var(--sp-muted); }
+.kr-room-name > strong { flex: none; max-width: 16rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kr-room-name > .kr-room-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kr-room-tabs { display: flex; flex: 1 1 0; justify-content: flex-end; min-width: 0; }
+.kr-room-tabs .sp-channel-navigation { flex: 1 1 0; flex-direction: row-reverse; justify-content: flex-start; padding: 0; border: 0; }
+.kr-room-tabs .sp-channel-tabs > button { min-height: 51px; border-block-end-width: 3px; }
+.kr-room-tabs .sp-channel-tabs > button[aria-selected=true] { border-block-end-color: var(--kr-leaf); font-weight: 600; }
+.kr-room-tabs .sp-events-next { text-align: end; }
 .kr-reading-area { display: flex; flex: 1; min-height: 0; position: relative; }
 .kr-reading-column { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; container: sp-content / inline-size; }
 .kr-reading-column .sp-discussion[hidden] { display: none; }
@@ -25,6 +33,8 @@
 .kr-directory .sp-kretsrom-circle-mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--sp-radius-mark); background: var(--kr-leaf); color: var(--sp-canvas); font: 600 14px Georgia, serif; }
 #sproyt-react-preview .kr-directory .sp-conversation[aria-current=page] { background: var(--sp-canvas); color: var(--sp-ink); box-shadow: inset 3px 0 var(--kr-leaf); }
 #sproyt-react-preview .kr-room .sp-timeline { padding: 10px var(--sp-gutter); }
+#sproyt-react-preview .kr-room .sp-thread-replies > .sp-timeline { padding-inline: 0; }
+.kr-room .sp-thread-parent { margin-bottom: 0; }
 .kr-shell [data-avatar-tone="0"] { --kr-avatar: light-dark(#dce7ce,#374831); }
 .kr-shell [data-avatar-tone="1"] { --kr-avatar: light-dark(#d7e6ea,#32474a); }
 .kr-shell [data-avatar-tone="2"] { --kr-avatar: light-dark(#f0d6bb,#514131); }
@@ -44,10 +54,12 @@
 .kr-room .sp-writing-tools .sp-composer-symbol::after { content: attr(title); font-size: 13px; }
 .kr-room .sp-kretsrom-workshop { min-height: 44px; color: var(--kr-leaf); }
 /* The room name sits on the right only while the conversation is alone on the screen. */
-@container sp-app (max-width:600px) { .kr-room-menu { inset-inline-end: 0; } }
 .kr-room .sp-composer-dock .sp-imagegen { margin: 0; border-width: 1px 0 0; border-color: var(--sp-line); border-radius: var(--sp-radius-panel) var(--sp-radius-panel) 0 0; background: var(--sp-canvas); }
 
+.kr-shell { position: relative; }
 .kr-mast .sp-header-actions { min-height: 44px; }
+/* The masthead is a column here, where the shared width would become a height. */
+.sp-theme .kr-mast > .sp-device-notice { flex: none; margin-inline: calc(-1 * var(--sp-gutter)); padding-inline: calc(var(--sp-gutter) - 8px); border-block: 1px solid var(--sp-line); border-block-end: 0; }
 
 #sproyt-react-preview .kr-compose > .sp-textarea { order: 0; }
 #sproyt-react-preview .sp-draft-composer .kr-compose > .sp-textarea { min-height: 44px; padding-block: 10px; }
@@ -55,30 +67,73 @@
 #sproyt-react-preview .kr-compose > .sp-textarea:focus-visible { outline: none; }
 .kr-compose:has(> .sp-textarea:focus-visible) { outline: 2px solid var(--sp-focus); outline-offset: -1px; }
 #sproyt-react-preview .kr-byline :is(.sp-time,.sp-message-early-adopter,.sp-message-status-edit) { min-height: 24px; min-width: 24px; }
-.kr-room-options .kr-room-menu { max-height: min(70dvh,32rem); overflow: auto; }
 
 /* Directory hierarchy and excerpts follow the archived Hyttegutta scene. */
 .kr-directory .kr-directory-heading {
   display: flex; align-items: center; justify-content: space-between;
-  padding-inline-start: 8px; color: var(--sp-muted); font-size: var(--sp-type-label);
+  padding-inline-start: 8px; margin-inline-end: -8px; color: var(--sp-muted); font-size: var(--sp-type-label);
 }
-.kr-directory-heading button { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; cursor: pointer; }
 /* Keep the scope switcher outside the scrolling conversation list. */
 .kr-directory .sp-product-nav-layout { grid-template-rows: auto minmax(0, 1fr) auto; }
 .kr-directory-controls { min-width: 0; padding-inline: 4px; }
 .kr-directory-switcher { display: grid; grid-template-columns: minmax(0, 1fr) 44px; border-bottom: 1px solid var(--sp-line); }
-.kr-directory-switcher .sp-product-nav-tabs { grid-template-columns: max-content minmax(0, 1fr); border: 0; }
+.kr-directory-switcher .sp-product-nav-tabs { grid-template-columns: minmax(max-content, .8fr) minmax(0, 1.2fr); border: 0; }
 .kr-directory-switcher .sp-product-nav-tabs > button { flex-wrap: nowrap; padding-inline: 2px; }
 .kr-directory-switcher [role=tab] > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kr-directory-search { display: grid; place-items: center; min-height: 44px; border: 0; background: transparent; color: var(--sp-text); cursor: pointer; }
 .kr-directory-search:is(:hover,[aria-expanded=true]) { background: var(--sp-wash); }
 @container sp-app (max-width: 600px) {
-  .kr-shell[data-view=detail] .kr-layout { grid-template-rows: auto minmax(0, 1fr); }
   .kr-shell[data-view=detail] .kr-directory { display: block; }
+  .kr-shell[data-view=detail] .kr-layout { grid-template-rows: minmax(0, 1fr); }
   .kr-shell[data-view=detail] .sp-product-nav-layout { grid-template-rows: auto; }
   .kr-shell[data-view=detail] .kr-directory :is(.sp-product-navigation, .sp-product-nav-shortcut) { display: none; }
+  /* In a conversation the scope switcher shares the row with the logo, inbox and
+     settings, so the messages get the height. Notices follow below that row. */
+  .kr-shell[data-view=detail] .sp-kretsrom-wordmark { display: none; }
+  .kr-shell[data-view=detail] .kr-mast > .sp-header-actions { order: -1; }
+  .kr-shell[data-view=detail] .kr-directory { position: absolute; z-index: 1; inset: 0 calc(var(--sp-gutter) + 88px) auto calc(var(--sp-gutter) + 38px); block-size: 45px; overflow: hidden; background: none; }
+  .kr-shell[data-view=detail] :is(.kr-directory-controls, .kr-directory-switcher) { padding: 0; border: 0; }
+  .kr-shell[data-view=detail] .kr-directory .kr-long { font-size: 0; }
+  .kr-shell[data-view=detail] .kr-directory .sp-product-nav-tabs { grid-template-columns: repeat(2, minmax(0, max-content)); }
+  .kr-shell[data-view=detail] .kr-directory .sp-product-nav-tabs > button { padding-inline: 10px; }
+  .kr-room-header { flex-wrap: wrap; gap: 0; min-height: 48px; padding-inline-start: 4px; }
+  .kr-room-heading { flex: 1; }
+  .kr-room-name { display: grid; grid-template-columns: minmax(0, auto) 16px; justify-content: start; gap: 0 6px; min-height: 48px; margin: 0; align-content: center; line-height: 1.25; }
+  .kr-room-name > strong { grid-column: 1 / -1; max-width: none; font-size: var(--sp-type-help); }
+  .kr-room-name { max-width: 100%; }
+  .kr-room-name > .kr-room-title { padding: 0; border: 0; font-weight: 600; }
+  .kr-room-tabs { flex: 1 0 100%; padding-inline-start: 12px; }
+  .kr-room-tabs:empty { display: none; }
+  .kr-room-tabs .sp-channel-navigation { justify-content: flex-end; }
+  .kr-room-tabs .sp-channel-tabs > button { min-height: 44px; }
 }
-.kr-directory [data-directory-options=false] :is(.sp-product-nav-pin,.sp-product-nav-group-actions,.sp-conversation-actions,.sp-product-nav-guide,.sp-product-nav-footer) { display: none; }
+/* On the narrowest phones the mark sits on the corner, so both names stay whole. */
+@container sp-app (max-width: 360px) {
+  .kr-shell[data-view=detail] .kr-directory .sp-product-nav-tabs > button { position: relative; padding-inline: 5px; }
+  .kr-shell[data-view=detail] .kr-directory .kr-unread-dot { position: absolute; inset: 8px 0 auto auto; width: 6px; height: 6px; }
+}
+/* Beside a list this narrow only the tabs fit; the next event is in its own tab. */
+@container sp-app (max-width: 1000px) { .kr-room-tabs .sp-events-next { display: none; } }
+/* An open thread covers the conversation here, and brings its own heading. */
+@container sp-app (max-width: 900px) {
+  .kr-room:has(.sp-discussion[data-thread-open=true]:not([hidden])) > .kr-room-header { display: none; }
+}
+/* A name never breaks in two; the status gives way first. */
+.kr-byline > strong { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kr-byline .sp-person-card-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+/* The pill itself shows which reactions are yours. */
+#sproyt-react-preview .kr-footer .sp-reaction-badge-wrap > .sp-button[aria-pressed=true] { box-shadow: none; }
+}
+.kr-marking { margin-inline-start: auto; font-size: var(--sp-type-help); }
+/* The dots sit in the middle of their touch target, so the target may reach into the margins. */
+.kr-directory .sp-product-nav-group-actions { margin-inline: -8px; }
+/* With a pointer the menu of a circle takes the place of the marks while the row is in use. */
+@media (hover: hover) and (pointer: fine) {
+  .kr-directory .sp-product-nav-heading { position: relative; }
+  .kr-directory .sp-product-nav-group-actions { position: absolute; inset-inline-end: 16px; margin: 0; background: var(--sp-chrome); }
+  .kr-directory .sp-product-nav-group-actions .sp-scope-action.sp-button { inline-size: 36px; min-inline-size: 36px; min-block-size: 32px; block-size: 32px; }
+  .kr-directory .sp-product-nav-heading:not(:hover, :focus-within, :has(.sp-scope-action[aria-expanded=true])) .sp-product-nav-group-actions { opacity: 0; }
+}
 .kr-directory .sp-product-navigation { gap: 0; padding: 6px 8px 12px; }
 .kr-directory .sp-product-nav-heading .sp-product-nav-disclosure { padding: 4px 6px; gap: 5px; font: 600 15px "Segoe UI",sans-serif; }
 .kr-directory .sp-conversations { gap: 0; }
@@ -88,10 +143,11 @@
   border: 0; border-radius: var(--sp-radius-control); font-size: 15px; font-weight: 600;
 }
 .kr-directory .sp-conversation-name { display: block; min-width: 0; text-align: start; }
+.kr-hash { color: var(--sp-muted); font-weight: 400; }
 .kr-excerpt { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px/1.42 "Segoe UI",sans-serif; color: var(--sp-muted); }
 .kr-shell .kr-layout[data-resizable-panels] { position: relative; grid-template-columns: var(--sp-sidebar-width) minmax(0, 1fr); }
 @container sp-app (600px < width <= 900px) {
-  .kr-shell .kr-layout { grid-template-columns: minmax(180px,24%) minmax(0,1fr); }
+  .kr-shell .kr-layout { grid-template-columns: clamp(232px, 30%, 264px) minmax(0,1fr); }
   .kr-shell[data-view] .kr-room { display: flex; }
   .kr-shell[data-view] .kr-directory { display: block; border-inline-end: 1px solid var(--sp-line); }
   .kr-shell .kr-back { display: none; }
@@ -107,7 +163,7 @@
   display: inline-flex; align-items: center; padding: 1px 6px; border: 1px solid var(--sp-line);
   border-radius: 999px; background: var(--sp-chrome); color: var(--sp-text); font: 12px/16px "Segoe UI",sans-serif;
 }
-.kr-footer [aria-pressed=true] .sp-reaction-count { background: var(--sp-accent); color: var(--sp-on-accent); }
+.kr-footer [aria-pressed=true] .sp-reaction-count { border-color: color-mix(in srgb, var(--sp-on-accent) 50%, var(--sp-accent)); background: var(--sp-accent); color: var(--sp-on-accent); }
 #sproyt-react-preview .kr-footer :is(.sp-message-primary-actions, .sp-reaction-badge-wrap) > .sp-button {
   min-height: 26px; height: auto; padding-block: 0;
 }
@@ -125,6 +181,8 @@
   #sproyt-react-preview .kr-footer :is(.sp-message-primary-actions, .sp-reaction-badge-wrap) > .sp-button {
     min-height: 32px; min-width: 44px;
   }
+  /* The way into a thread is a full tap target without making the message taller. */
+  #sproyt-react-preview .kr-footer .sp-message-primary-actions > .sp-button[data-counted-reply] { min-height: 44px; margin-block: -6px; }
   #sproyt-react-preview .kr-body figcaption :is(.sp-media-original,.sp-media-download) { min-height: 32px; min-width: 44px; }
 }
 
@@ -141,7 +199,7 @@
   #sproyt-react-preview [data-mobile-actions=open] .kr-actions {
     flex-basis: 100%; margin-block: 2px; padding-inline: 4px; border-block: 1px solid var(--sp-line);
   }
-  #sproyt-react-preview [data-mobile-actions=open] .sp-message-primary-actions > button { min-height: 44px; min-width: 44px; }
+  #sproyt-react-preview [data-mobile-actions=open] .kr-footer .sp-message-primary-actions > .sp-button { min-height: 44px; min-width: 44px; margin-block: 0; }
   [data-mobile-actions=open] .kr-mobile-more-label { display: inline; font: 12px/1.4 "Segoe UI", sans-serif; }
   [data-mobile-actions=open] .kr-mobile-more-label + span { display: none; }
   [data-mobile-actions] .sp-media-open { -webkit-touch-callout: none; }

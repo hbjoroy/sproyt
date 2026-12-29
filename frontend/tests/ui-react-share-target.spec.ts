@@ -3,6 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
+import { conversationSearch } from "./support/conversation";
 
 test.use({ serviceWorkers: "allow" });
 const channel = "00000000-0000-7000-8000-000000001861";
@@ -115,7 +116,7 @@ test.describe("recovery in the open app", () => {
     await expect(composer).toBeEnabled();
     await composer.fill("Mitt vanlege utkast");
     await page.getByRole("button", { name: "Samtalar", exact: true }).click();
-    await page.getByRole("searchbox", { name: "Finn samtale", exact: true }).fill("ingen-samtalar-med-dette-namnet");
+    await (await conversationSearch(page.locator("#sproyt-react-preview"))).fill("ingen-samtalar-med-dette-namnet");
     await page.evaluate(async () => {
       const form = new FormData(); form.set("text", "Delt frå ei anna app");
       await globalThis.SproytShareInbox.capture(form);
@@ -131,7 +132,7 @@ test.describe("recovery in the open app", () => {
     acknowledgements[0]!();
     await expect(dialog).toContainText("Delinga er send.");
     await dialog.getByRole("button", { name: "Til samtalane", exact: true }).click();
-    await page.getByRole("searchbox", { name: "Finn samtale", exact: true }).fill("");
+    await (await conversationSearch(page.locator("#sproyt-react-preview"))).fill("");
     await page.getByRole("navigation", { name: "Samtalar", exact: true }).getByRole("button", { name: /^# Deling(?:\s|$)/ }).click();
     await expect(composer).toHaveValue("Mitt vanlege utkast");
   });

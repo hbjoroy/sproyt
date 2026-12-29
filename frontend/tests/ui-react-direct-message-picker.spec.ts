@@ -1,5 +1,6 @@
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Page } from "@playwright/test";
+import { chooseInDirectory, replyInThread } from "./support/conversation";
 
 const owner = "dm-picker-owner", ada = "dm-picker-ada", grace = "dm-picker-grace";
 const directId = "00000000-0000-7000-8000-000000009501";
@@ -223,7 +224,7 @@ test("the sidebar guide is addressable and a short invitation error never report
   const server = await fixture(page); const app = await enter(page);
   const back = app.getByRole("button", { name: "Samtalar", exact: true });
   if (await back.isVisible()) await back.click();
-  await app.getByRole("navigation", { name: "Samtalar", exact: true }).getByRole("button", { name: "Kom i gang", exact: true }).click();
+  await chooseInDirectory(app, "Kom i gang");
   const guide = destinationSurface(app, "Kom i gang", true);
   await expect(guide.getByRole("heading", { name: "Kom i gang med Sprøyt", exact: true })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("section")).toBe("welcome");
@@ -304,7 +305,7 @@ test("the direct conversation header exposes its scoped member details without l
   await expect.poll(() => server.commands.filter(command => command.type === "list_channel_users").length).toBeGreaterThanOrEqual(1);
   const before = server.commands.filter(command => command.type === "list_channel_users").length;
   expect(server.commands.filter(command => command.type === "list_channel_users").every(command => command.payload?.channel_id === directId)).toBe(true);
-  const title = app.locator(".sp-mobile-conversation-title");
+  const title = app.locator(".sp-mobile-conversation-title, .kr-room-name");
   if (await title.isVisible()) await title.click();
   await app.getByRole("button", { name: "Medlemmer i Ada Lovelace", exact: true }).click();
   const details = destinationSurface(app, "Om samtalen", true);
@@ -326,7 +327,7 @@ test("a held group-expansion response cannot navigate away after opening a threa
   await confirmation.getByRole("button", { name: "Start gruppesamtale", exact: true }).click();
   await expect.poll(() => server.commands.filter(command => command.type === "expand_direct_channel").length).toBe(1);
   const root = app.locator('[data-message-id="00000000-0000-7000-8000-000000009504"]');
-  await root.getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(root);
   const reply = app.getByRole("textbox", { name: "Svar i tråden", exact: true });
   await expect(reply).toBeEnabled(); await reply.fill("Utkast i same tråd");
   const selected = new URL(page.url()); expect(selected.searchParams.get("channel")).toBe(directId);
@@ -342,7 +343,7 @@ for (const navigation of ["account-A-B-A", "Back"] as const) test(`a held automa
   const server = await fixture(page); const app = await enter(page);
   const back = app.getByRole("button", { name: "Samtalar", exact: true });
   if (await back.isVisible()) await back.click();
-  await app.getByRole("navigation", { name: "Samtalar", exact: true }).getByRole("button", { name: "Kom i gang", exact: true }).click();
+  await chooseInDirectory(app, "Kom i gang");
   await destinationSurface(app, "Kom i gang", true).getByRole("button", { name: "Finn kretsar og kanalar", exact: true }).click();
   await destinationSurface(app, "Vel krets", true).getByRole("button", { name: "Ny vennekrets", exact: true }).click();
   const creation = destinationSurface(app, "Ny vennekrets", true);

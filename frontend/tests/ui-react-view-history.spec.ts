@@ -1,6 +1,7 @@
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import type { ChatMessage } from "../src/types";
+import { replyInThread } from "./support/conversation";
 
 test.setTimeout(45_000);
 const circleId = "00000000-0000-7000-8000-000000008001";
@@ -200,7 +201,8 @@ test("browser thread traversal restores the channel position and both unsent dra
 test("compact logo returns from the directory to the same reading position and open thread", async ({ page }) => {
   const { app, composer, commands, errors } = await fixture(page, undefined, { width: 390 });
   const logo = app.locator("button.sp-sproyt-brand-action");
-  const directory = app.getByRole("navigation", { name: "Samtalar", exact: true });
+  // Kretsrom keeps the tabs in the top row, so it is the list that comes and goes.
+  const directory = app.getByRole("navigation", { name: "Samtalar", exact: true }).locator(".sp-product-navigation");
   await composer.fill("Uferdig kanalutkast");
   await readingAt(page, 95);
   const saved = await anchor(timeline(page));
@@ -215,7 +217,7 @@ test("compact logo returns from the directory to the same reading position and o
   await expect(page).toHaveURL(channelUrl);
   await expectAnchor(timeline(page), saved);
 
-  await article(page, 95).getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(article(page, 95));
   const reply = app.getByRole("textbox", { name: "Svar i tråden", exact: true });
   await expect(reply).toBeEnabled();
   await reply.fill("Uferdig svarutkast");

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator } from "@playwright/test";
+import { useEditorialEdition } from "./support/edition";
 
 async function returnFromProfile(preview: Locator) {
   await destinationSurface(preview, "Profil og status", true)
@@ -28,7 +29,7 @@ test("first-50 badge is visible on the profile and compact beside chat authors",
   await composer.press("Control+Enter");
   const message = preview.locator("[data-message-id]").filter({ hasText: "Merket skal følgje meldinga" }).last();
   const badge = message.getByRole("button", { name: "Blant dei første 50 på Sprøyt", exact: true });
-  await expect(message.locator(".sp-message-meta strong")).toHaveText("Du");
+  await expect(message.locator(":is(.sp-message-meta, .kr-byline) strong")).toHaveText("Du");
   await badge.hover();
   await expect(message.getByRole("tooltip", { name: "Blant dei første 50 på Sprøyt" })).toBeVisible();
 });
@@ -39,6 +40,7 @@ for (const touch of [false, true]) {
     test("own status edits independently of the first-50 badge and preserves the draft", async ({ page }) => {
       const errors: string[] = [];
       page.on("pageerror", error => errors.push(error.message));
+      await useEditorialEdition(page);
       await page.goto(`/?participant=status-click-${touch ? "touch" : "desktop"}&ui=react`);
       const preview = page.locator("#sproyt-react-preview");
       const composer = preview.getByRole("textbox", { name: "Skriv melding" });

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { goToLatest, openMessageMenu, replyInThread } from "./support/conversation";
 
 async function enter(page: Page, participant: string) {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -22,14 +23,14 @@ test("saved thread replies show the current original and open its thread", async
   await composer.fill(message);
   await app.locator(".sp-channel-pane").getByRole("button", { name: /^Send / }).click();
   const root = app.locator(".sp-channel-pane [data-message-id]").filter({ hasText: message });
-  await root.getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(root);
   const rootId = await root.getAttribute("data-message-id");
   const thread = app.locator(".sp-thread-pane");
   const input = thread.getByRole("textbox", { name: "Svar i tråden" });
   await input.fill("Svar som skal takast vare på");
   await thread.getByRole("button", { name: /^Send / }).click();
   const reply = thread.locator("[data-message-id]").filter({ has: page.getByText("Svar som skal takast vare på", { exact: true }) });
-  await reply.getByRole("button", { name: "Fleire meldingsval" }).click();
+  await openMessageMenu(reply);
   await thread.getByRole("button", { name: "Ta vare på", exact: true }).click();
   await expect(thread.getByText("Lagra i Området mitt.", { exact: true })).toBeVisible();
 
@@ -49,7 +50,7 @@ test("saved thread replies show the current original and open its thread", async
   await saved.click();
   await expect(reply).toBeVisible();
 
-  await reply.getByRole("button", { name: "Fleire meldingsval" }).click();
+  await openMessageMenu(reply);
   await thread.getByRole("button", { name: "Rediger", exact: true }).click();
   const edit = app.getByRole("dialog", { name: "Rediger melding" });
   await edit.getByRole("textbox", { name: "Melding", exact: true }).fill("**Oppdatert svar**");
@@ -66,7 +67,7 @@ test("saved thread replies show the current original and open its thread", async
   await expect(quote.locator("strong")).toHaveText(["Oppdatert svar", "Oppdatert svar"]);
 
   await saved.first().click();
-  await edited.getByRole("button", { name: "Fleire meldingsval" }).click();
+  await openMessageMenu(edited);
   await thread.getByRole("button", { name: "Slett", exact: true }).click();
   await app.getByRole("dialog", { name: "Slett melding" }).getByRole("button", { name: "Slett melding" }).click();
   await expect(edited).toHaveCount(0);
@@ -140,11 +141,11 @@ test("the personal area puts the note beside chat and switches panes on compact 
   expect((await note.boundingBox())!.x).toBeCloseTo(noteAside.x, 0);
 
   await note.getByRole("button", { name: "Maksimer", exact: true }).click();
-  await app.locator(".sp-context").getByRole("button", { name: "Gå til siste", exact: true }).click();
+  await goToLatest(app);
   await expect(composer).toBeVisible();
 
   await page.setViewportSize({ width: 980, height: 900 });
-  await expect(app.locator(".sp-sidebar")).toBeVisible();
+  await expect(app.locator(".sp-sidebar, .kr-directory")).toBeVisible();
   await expect(chatTab).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   const chatPanel = app.getByRole("tabpanel", { name: "Chatlogg", exact: true });
@@ -199,8 +200,7 @@ test("the personal area puts the note beside chat and switches panes on compact 
   await expect(composer).toBeFocused();
 
   await noteTab.click();
-  await app.getByRole("button", { name: /Området mitt.*Vis fullt namn og samtaleval/ }).click();
-  await app.getByRole("group", { name: "Samtaleinformasjon" }).getByRole("button", { name: "Gå til siste" }).click();
+  await goToLatest(app);
   await expect(chatTab).toHaveAttribute("aria-selected", "true");
   await expect(composer).toHaveValue("Utkast i chatloggen");
 });

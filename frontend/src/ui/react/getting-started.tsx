@@ -37,10 +37,11 @@ export type DirectoryEmptyStateProps = {
   onFindChannels?: () => void;
   onNewDirect?: () => void;
   onInvitation?: () => void;
+  onGuide?: () => void;
 };
 
 /** Search emptiness does not imply that the directory itself is empty. */
-export function DirectoryEmptyState({ scope, searching, onFindChannels, onNewDirect, onInvitation }: DirectoryEmptyStateProps) {
+export function DirectoryEmptyState({ scope, searching, onFindChannels, onNewDirect, onInvitation, onGuide }: DirectoryEmptyStateProps) {
   if (searching) return <div className="sp-directory-empty" role="status"><p>{scope === "circles" ? "Ingen kretsar eller kanalar passar søket." : "Ingen direktemeldingar passar søket."}</p><p>Prøv eit anna søk.</p></div>;
   return <div className="sp-directory-empty">
     <p>{scope === "circles" ? "Ingen kretsar eller kanalar enno." : "Ingen direktemeldingar enno. Start ei ny samtale."}</p>
@@ -48,6 +49,7 @@ export function DirectoryEmptyState({ scope, searching, onFindChannels, onNewDir
     <div className="sp-directory-empty-actions">
       {scope === "circles" && onFindChannels && <Button variant="quiet" onClick={onFindChannels}>Finn kretsar og kanalar</Button>}
       {scope === "circles" && onInvitation && <Button variant="quiet" onClick={onInvitation}>Bruk invitasjonslenkje eller kode</Button>}
+      {onGuide && <Button variant="quiet" onClick={onGuide}>Kom i gang</Button>}
       {scope === "direct" && onNewDirect && <Button variant="quiet" onClick={onNewDirect}>Ny direktemelding</Button>}
     </div>
   </div>;

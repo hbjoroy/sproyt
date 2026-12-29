@@ -105,7 +105,7 @@ function Invite({ host, circle }: { host: CommunityHost; circle: Readonly<Circle
       <TextField label="Namn (valfritt for nye brukarar)" value={name} onChange={event => setName(event.target.value)} />
       <Button type="submit" variant="primary" busy={op.busy}>Send invitasjon</Button>
     </Form>
-    {url && <section aria-label="Invitasjonslenkje"><TextField label="Invitasjonslenkje" readOnly value={url} onFocus={event => event.target.select()} />{expires && <p>Gyldig til {new Date(expires).toLocaleString("nn-NO")}</p>}
+    {url && <section aria-label="Invitasjonslenkje"><TextField label="Invitasjonslenkje" readOnly value={url} onFocus={event => event.target.select()} />{expires && <p>Gyldig til {new Date(expires).toLocaleString(["nn-NO", "nb-NO"])}</p>}
       <Button onClick={() => void op.run(() => navigator.clipboard.writeText(url), "Lenkja er kopiert.")}>Kopier lenkje</Button>
       {typeof navigator.share === "function" && <Button onClick={() => void op.run(async () => { try { await navigator.share({ title: `Invitasjon til ${circle.name}`, url }); } catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) throw error; } })}>Del lenkje</Button>}
     </section>}{op.feedback}
@@ -122,7 +122,7 @@ function GlobalInvite({ host }: { host: CommunityHost }) {
       <TextField label="Namn på ny brukar" value={name} onChange={event => setName(event.target.value)} />
       <Button type="submit" variant="primary" busy={op.busy}>Send registreringsinvitasjon</Button>
     </Form>
-    {url && <section aria-label="Invitasjonslenkje"><TextField label="Invitasjonslenkje" readOnly value={url} onFocus={event => event.target.select()} />{expires && <p>Gyldig til {new Date(expires).toLocaleString("nn-NO")}</p>}
+    {url && <section aria-label="Invitasjonslenkje"><TextField label="Invitasjonslenkje" readOnly value={url} onFocus={event => event.target.select()} />{expires && <p>Gyldig til {new Date(expires).toLocaleString(["nn-NO", "nb-NO"])}</p>}
       <Button onClick={() => void op.run(() => navigator.clipboard.writeText(url), "Lenkja er kopiert.")}>Kopier lenkje</Button>
       {typeof navigator.share === "function" && <Button onClick={() => void op.run(async () => { try { await navigator.share({ title: "Invitasjon til Sprøyt", url }); } catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) throw error; } })}>Del lenkje</Button>}
     </section>}{op.feedback}

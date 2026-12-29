@@ -1,6 +1,7 @@
 import { chooseChannelAccess } from "./support/channel-setup";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Page } from "@playwright/test";
+import { replyInThread } from "./support/conversation";
 
 async function poisonLegacyComposer(page: Page) {
   await page.evaluate(() => {
@@ -66,17 +67,17 @@ test("React draft state and sends survive poisoned hidden controls, channel chan
   if (await shared.locator('.sp-product-nav-disclosure').getAttribute('aria-expanded') === 'false') await shared.locator('.sp-product-nav-disclosure').click();
   await shared.getByRole("button", { name: /^# general/i }).click();
   await expect(composer).toHaveValue("kanalutkast utan skjult felt");
-  await root.getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(root);
   const reply = preview.locator(".sp-thread-pane").getByRole("textbox", { name: "Svar i tråden" });
   await reply.fill("trådutkast utan skjult felt");
   await page.keyboard.press("Escape");
-  await root.getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(root);
   await expect(reply).toHaveValue("trådutkast utan skjult felt");
   await page.reload();
   await expect(composer).toBeEnabled({ timeout: 15_000 });
   await poisonLegacyComposer(page);
   await expect(composer).toHaveValue("kanalutkast utan skjult felt");
-  await root.getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(root);
   await expect(reply).toHaveValue("trådutkast utan skjult felt");
   await reply.press("Enter");
   await expect(preview.locator(".sp-thread-pane").getByText("trådutkast utan skjult felt", { exact: true })).toBeVisible();

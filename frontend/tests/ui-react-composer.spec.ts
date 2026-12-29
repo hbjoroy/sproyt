@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { replyInThread } from "./support/conversation";
 
 // Development participants have no public handles. Supply handles on their
 // genuine server profiles so the tests exercise the normal suggestion policy.
@@ -68,7 +69,7 @@ test("emoji replaces the current selection and restores the caret in channel and
   await expect(input).toHaveValue("før 👍x etter");
   await input.press("Enter");
   const root = preview.locator("[data-message-id]").filter({ hasText: "før 👍x etter" });
-  await root.getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(root);
   const thread = preview.locator(".sp-thread-pane");
   const reply = thread.getByRole("textbox", { name: "Svar i tråden" });
   await reply.fill("trådtekst");
@@ -119,7 +120,7 @@ test("mention arrows and Enter select before sending, Tab replaces at cursor, Es
   await expect.poll(() => sends).toEqual(["@mention-a"]);
   await expect(input).toHaveValue("");
   await expect(preview).toBeVisible();
-  await preview.locator("[data-message-id]").filter({ hasText: "@mention-a" }).getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(preview.locator("[data-message-id]").filter({ hasText: "@mention-a" }));
   const thread = preview.locator(".sp-thread-pane");
   const reply = thread.getByRole("textbox", { name: "Svar i tråden" });
   await reply.fill("Svar @mention-b");

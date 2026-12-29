@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openMessageMenu, showMessageActions } from "./support/conversation";
 
 for (const width of [320, 390, 1500]) {
   const compact = width < 500;
@@ -12,11 +13,11 @@ for (const width of [320, 390, 1500]) {
     const composer = channel.getByRole("textbox", { name: "Skriv melding" });
     await expect(composer).toBeEnabled({ timeout: 15_000 });
     if (compact) {
-      const name = app.locator(".sp-mobile-conversation-title");
+      const name = app.locator(".kr-room-name");
       await expect(name).toBeVisible();
       expect((await name.boundingBox())!.width).toBeGreaterThanOrEqual(25);
       await name.tap();
-      const directory = app.locator(".sp-mobile-conversation-name").getByRole("button", { name: /Trådar i samtalen/ });
+      const directory = app.getByRole("group", { name: /^Kanalval:/ }).getByRole("button", { name: /Trådar i samtalen/ });
       const bounds = await directory.boundingBox();
       expect(bounds!.width).toBeGreaterThanOrEqual(44);
       expect(bounds!.height).toBeGreaterThanOrEqual(44);
@@ -27,11 +28,11 @@ for (const width of [320, 390, 1500]) {
     await composer.fill(text); await channel.getByRole("button", { name: "Send ↑", exact: true }).click();
     const root = channel.locator("[data-message-id]").filter({ hasText: text });
     await expect(root).toBeVisible();
-    const icon = root.getByRole("button", { name: "Svar i tråd", exact: true });
-    await expect(icon.locator("svg")).toBeVisible();
+    await showMessageActions(root);
+    await expect(root.getByRole("button", { name: "Svar i tråd", exact: true })).toBeVisible();
     await expect(root.getByRole("button", { name: "Opne tråd", exact: true })).toHaveCount(0);
     await composer.fill("Utkast i kanalen");
-    await root.getByRole("button", { name: "Fleire meldingsval", exact: true }).click();
+    await openMessageMenu(root);
     await app.getByRole("dialog", { name: "Meldingsval" }).getByRole("button", { name: "Start tråd", exact: true }).click();
     const thread = app.locator(".sp-thread-pane");
     const reply = thread.getByRole("textbox", { name: "Svar i tråden" });
@@ -41,7 +42,7 @@ for (const width of [320, 390, 1500]) {
     await expect(thread.getByText(answer, { exact: true })).toBeVisible();
     await thread.getByRole("button", { name: "Lukk tråden" }).click();
     await expect(composer).toHaveValue("Utkast i kanalen");
-    const threadLink = root.locator(".sp-message-body").getByRole("button", { name: /^Opne tråd/ });
+    const threadLink = root.getByRole("button", { name: /^Opne tråd/ });
     await expect(threadLink).toBeVisible();
     await expect(threadLink).toContainText("1 svar");
     if (compact) {
@@ -56,7 +57,8 @@ for (const width of [320, 390, 1500]) {
     await expect(composer).toHaveValue("Utkast i kanalen");
     if (width === 320) {
       await app.getByRole("button", { name: "Samtalar", exact: true }).click();
-      const history = app.locator(".sp-product-nav-footer .sp-view-history-in-menu");
+      await app.getByRole("button", { name: "Fleire samtaleval", exact: true }).click();
+      const history = app.locator(".sp-view-history-in-menu");
       const back = history.getByRole("button", { name: "Tilbake", exact: true });
       await expect(back).toBeVisible();
       await expect(back).toBeEnabled();

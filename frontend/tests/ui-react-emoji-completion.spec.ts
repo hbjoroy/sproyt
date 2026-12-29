@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { replyInThread } from "./support/conversation";
 
 async function enter(page: Page, participant: string) {
   await page.goto(`/?participant=${participant}&ui=react`, { waitUntil: "domcontentloaded" });
@@ -52,7 +53,7 @@ test("colon lookup replaces the caret token without sending or saving personal e
   await app.getByRole("button", { name: "Send ↑", exact: true }).click();
   await expect.poll(() => sends.length).toBe(1);
   const root = app.locator("[data-message-id]").filter({ hasText: "kolon-emoji-keyboard ❤️" });
-  await root.getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(root);
   const thread = app.locator(".sp-thread-pane");
   const reply = thread.getByRole("textbox", { name: "Svar i tråden" });
   await reply.fill(":smile");

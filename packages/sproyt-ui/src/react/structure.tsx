@@ -36,10 +36,10 @@ export const Row=forwardRef<HTMLButtonElement,RowProps>(function Row({label,deta
   </button>;
 });
 
-export interface MenuItemProps extends ButtonHTMLAttributes<HTMLButtonElement> {icon?:ReactNode;tone?:'default'|'danger'}
+export interface MenuItemProps extends ButtonHTMLAttributes<HTMLButtonElement> {icon?:ReactNode;detail?:ReactNode;tone?:'default'|'danger'}
 /** Every item keeps the same icon gutter and text edge, also without an icon. */
-export const MenuItem=forwardRef<HTMLButtonElement,MenuItemProps>(function MenuItem({icon,tone='default',className,children,...props},ref){
+export const MenuItem=forwardRef<HTMLButtonElement,MenuItemProps>(function MenuItem({icon,detail,tone='default',className,children,...props},ref){
   return <button type="button" {...props} ref={ref} className={cx('sp-menu-item',className)} data-tone={tone}>
-    <span className="sp-menu-icon" aria-hidden="true">{icon}</span><span>{children}</span>
+    <span className="sp-menu-icon" aria-hidden="true">{icon}</span><span>{children}</span>{detail!=null&&detail!==false&&<span className="sp-menu-detail">{detail}</span>}
   </button>;
 });

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { createChannelViaUi } from "./support/channel-setup";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { useEditorialEdition } from "./support/edition";
 
 const evidence = resolve("../.local/ui-restoration-20260917");
 const prose = ["Takk for turen! Skal vi samlast til middag på laurdag?", "Gjerne! Eg kan ta med noko til dessert.",
@@ -9,6 +10,7 @@ const prose = ["Takk for turen! Skal vi samlast til middag på laurdag?", "Gjern
 
 for (const width of [320, 390, 1440]) for (const theme of ["light", "dark"]) {
   test(`editorial rhythm, growing draft and compact tools at ${width}px ${theme}`, async ({ page, isMobile }) => {
+    await useEditorialEdition(page);
     await mkdir(evidence, { recursive: true });
     await page.setViewportSize({ width, height: width === 320 ? 568 : width === 390 ? 844 : 900 });
     await page.addInitScript(mode => localStorage.setItem("sproyt.theme.v1", mode), theme);

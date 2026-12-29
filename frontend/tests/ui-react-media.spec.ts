@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createChannelViaUi } from "./support/channel-setup";
+import { replyInThread } from "./support/conversation";
 
 async function photo(page: Page, name = "landskap.png") {
   const data = await page.evaluate(() => {
@@ -270,7 +271,7 @@ test("an in-flight thread upload stays with its root and sends once after reopen
   await input.fill(title);
   await channel.locator(".sp-draft-composer button[type=submit]").click();
   const root = channel.locator("[data-message-id]").filter({ hasText: title });
-  await root.getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(root);
   const thread = preview.locator(".sp-thread-pane");
   await expect(thread.getByRole("textbox", { name: "Svar i tråden" })).toBeEnabled();
   let release!: () => void;
@@ -284,7 +285,7 @@ test("an in-flight thread upload stays with its root and sends once after reopen
   await thread.getByRole("button", { name: "Lukk tråden" }).click();
   release();
   await expect(channel.getByRole("button", { name: "Fjern tråd.png" })).toHaveCount(0);
-  await root.getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(root);
   await expect(thread.getByRole("button", { name: "Fjern tråd.png" })).toBeEnabled();
   await thread.getByRole("button", { name: "Send vedlegg", exact: true }).click();
   await expect(thread.locator("[data-message-id]").getByRole("img", { name: "tråd.png" })).toBeVisible();
@@ -324,7 +325,7 @@ test("a multi-file upload keeps its original channel after navigation", async ({
   const name = `Media-${Date.now()}`;
   await createChannelViaUi(page, name);
   await expect(preview.getByRole("heading", { name: `# ${name}`, exact: true })).toBeVisible();
-  await preview.getByRole("button", { name: /# general/i }).click();
+  await preview.getByRole("button", { name: /^# general/i }).click();
   await expect(input).toBeEnabled();
   const channels: string[] = [];
   let release!: () => void;
@@ -342,7 +343,7 @@ test("a multi-file upload keeps its original channel after navigation", async ({
   await expect.poll(() => channels.length).toBe(2);
   expect(channels[0]).toBe(channels[1]);
   await expect(preview.getByRole("region", { name: "Valde vedlegg" })).toHaveCount(0);
-  await preview.getByRole("button", { name: /# general/i }).click();
+  await preview.getByRole("button", { name: /^# general/i }).click();
   await expect(preview.getByRole("button", { name: "Fjern første.png" })).toBeEnabled();
   await expect(preview.getByRole("button", { name: "Fjern andre.png" })).toBeEnabled();
 });

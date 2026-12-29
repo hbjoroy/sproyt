@@ -2,6 +2,7 @@ import { expect as baseExpect, test, type Page, type WebSocketRoute } from "@pla
 import type { ChatMessage } from "../src/types";
 import { readFileSync } from "node:fs";
 import { transformSync } from "esbuild";
+import { replyInThread } from "./support/conversation";
 const expect = baseExpect.configure({ timeout: 15_000 });
 test.setTimeout(60_000);
 
@@ -447,7 +448,7 @@ test("unrelated messages and reactions preserve focused draft, reading anchor an
   };
   await assertContext();
   server.append("b");
-  await expect(preview.getByRole("button", { name: /^# b 1 uleste$/, includeHidden: true })).toHaveCount(1);
+  await expect(preview.getByRole("button", { name: /^# b\b.* 1 uleste$/, includeHidden: true })).toHaveCount(1);
   await assertContext();
   server.append("a");
   await expect(viewport(page).locator('[data-message-id="a-161"]')).toHaveCount(1);
@@ -470,7 +471,7 @@ test("opening pages acknowledges only visible messages; reload restores the view
   await expect.poll(() => viewport(page).locator('[data-message-id="a-41"]').evaluate(element => element.getBoundingClientRect().top - element.parentElement!.getBoundingClientRect().top)).toBeGreaterThan(40);
   await expect.poll(() => server.reads.get("a")!).toBeGreaterThan(40);
   expect(server.reads.get("a")).toBeLessThan(50);
-  await expect(viewport(page).getByRole("separator", { name: "Uleste meldingar" })).toBeVisible();
+  await expect(viewport(page).getByRole("separator", { name: /^(?:Uleste meldingar|Nytt sidan sist)$/ })).toBeVisible();
   const persisted = server.reads.get("a")!;
   const beforeReload = await anchor(page);
   await page.reload();
@@ -491,7 +492,7 @@ test.use({ isMobile: false, hasTouch: false });
 test(`native wheel over thread messages scrolls the thread at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 700 });
   const server = readingServer(); await server.install(page);
-  await viewport(page).locator('[data-message-id="a-41"]').getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(viewport(page).locator('[data-message-id="a-41"]'));
   const thread = page.locator("#sproyt-react-preview .sp-thread-replies");
   await expect(thread.locator('[data-message-id="reply-19"]')).toHaveCount(1);
   await expect.poll(() => thread.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThan(2);
@@ -511,7 +512,7 @@ for (const height of [700, 360]) test(`native touch over thread messages scrolls
   try {
     const page = await context.newPage();
     const server = readingServer(); await server.install(page);
-    await viewport(page).locator('[data-message-id="a-41"]').getByRole("button", { name: "Svar i tråd", exact: true }).tap();
+    await replyInThread(viewport(page).locator('[data-message-id="a-41"]'));
     const thread = page.locator("#sproyt-react-preview .sp-thread-replies");
     await expect(thread.locator('[data-message-id="reply-19"]')).toHaveCount(1);
     await expect.poll(() => thread.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThan(2);
@@ -535,7 +536,7 @@ test("loading a hidden thread does not mark replies read and a peer reply preser
   const server = readingServer(); await server.install(page);
   await expect.poll(() => server.reads.get("a")!).toBeGreaterThan(40);
   server.hold(true);
-  await viewport(page).locator('[data-message-id="a-41"]').getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(viewport(page).locator('[data-message-id="a-41"]'));
   // Mobile and desktop both hide the conversation through the compact list view.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Samtalar", exact: true }).click();
@@ -585,7 +586,7 @@ test("returning across two channels restores an older message and offset, includ
   await expectAnchor(page, saved);
   expect(server.reads.get("a")).toBe(before);
   const latest = page.getByRole("button", { name: "Gå til siste", exact: true }).filter({ visible: true });
-  if (!await latest.count()) await page.locator(".sp-mobile-conversation-title").click();
+  if (!await latest.count()) await page.locator(".kr-room-name").click();
   await latest.click();
   await expect.poll(() => server.reads.get("a")).toBe(161);
   server.append("a");
@@ -631,7 +632,7 @@ test("returning from another channel keeps an anchor near the old bottom when ne
   await select(page, "a");
   await expectAnchor(page, saved);
   expect(server.reads.get("a")).toBe(160);
-  await expect(page.getByRole("button", { name: /^# a 5 uleste$/, includeHidden: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^# a\b.* 5 uleste$/, includeHidden: true })).toHaveCount(1);
 });
 
 test("channel return waits for a media-clamped anchor instead of following the temporary bottom", async ({ page, isMobile }) => {

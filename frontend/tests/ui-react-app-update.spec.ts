@@ -140,17 +140,17 @@ test("menu update uses a real new worker and code revision while preserving draf
     await preview.locator('input[type="file"]').first().setInputFiles({ name: "utkast.png", mimeType: "image/png", buffer: Buffer.from(photo, "base64") });
     await expect(preview.getByRole("button", { name: "Fjern utkast.png", exact: true })).toBeVisible();
     const menu = preview.getByRole("region", { name: "Hjelp og om Sprøyt", exact: true })
-      .and(preview.locator(".sp-main [data-workspace-page]"));
+      .and(preview.locator("main [data-workspace-page]"));
     const openMenu = async () => {
       await preview.getByRole("button", { name: "Innstillingar", exact: true }).click();
-      const settings = preview.locator(".sp-main [data-workspace-page]");
+      const settings = preview.locator("main [data-workspace-page]");
       await settings.getByRole("button", { name: "Hjelp og om Sprøyt", exact: true }).click();
       await expect(menu).toBeVisible();
       await expect(preview.locator("dialog[open]")).toHaveCount(0);
     };
     const closeMenu = async () => {
       await menu.getByRole("button", { name: "Tilbake til innstillingar", exact: true }).click();
-      await preview.locator(".sp-main [data-workspace-page]").getByRole("button", { name: "Lukk innstillingane", exact: true }).click();
+      await preview.locator("main [data-workspace-page]").getByRole("button", { name: "Lukk innstillingane", exact: true }).click();
       await expect(composer).toBeVisible();
     };
     await openMenu();
@@ -195,7 +195,7 @@ test("menu update uses a real new worker and code revision while preserving draf
     expect(await page.evaluate(() => (globalThis as any).fixtureCodeRevision)).toBe("new");
     expect(navigations).toBe(2); expect(workerReads).toBeGreaterThanOrEqual(2);
     await expect(composer).toBeVisible();
-    await expect(preview.locator(".sp-main [data-workspace-page]")).toHaveCount(0);
+    await expect(preview.locator("main [data-workspace-page]")).toHaveCount(0);
     await expect.poll(() => timeline.locator(`[data-message-id="${anchor.id}"]`).evaluate((element, offset) => {
       const viewport = element.closest(".sp-timeline")!; return Math.abs(element.getBoundingClientRect().top - viewport.getBoundingClientRect().top - offset);
     }, anchor.offset)).toBeLessThan(2);

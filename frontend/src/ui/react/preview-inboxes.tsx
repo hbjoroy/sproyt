@@ -43,9 +43,9 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : S
 
 const when = (value: string) => {
   const date = new Date(value), today = new Date(), yesterday = new Date(); yesterday.setDate(today.getDate() - 1);
-  const time = date.toLocaleTimeString("nn-NO", { hour: "2-digit", minute: "2-digit" });
+  const time = date.toLocaleTimeString(["nn-NO", "nb-NO"], { hour: "2-digit", minute: "2-digit" });
   return date.toDateString() === today.toDateString() ? `i dag ${time}` : date.toDateString() === yesterday.toDateString() ? `i går ${time}`
-    : `${date.toLocaleDateString("nn-NO", { day: "numeric", month: "short", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric" })} ${time}`;
+    : `${date.toLocaleDateString(["nn-NO", "nb-NO"], { day: "numeric", month: "short", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric" })} ${time}`;
 };
 
 function MentionRow({ mention, host, onTaskCreated, onOpenSource, context }: {

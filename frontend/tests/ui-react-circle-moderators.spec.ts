@@ -1,6 +1,7 @@
 import { openPersonMenu } from "./support/person-menu";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
+import { openMessageMenu, replyInThread } from "./support/conversation";
 
 const circleId = "00000000-0000-7000-8000-000000000001";
 const channelId = "00000000-0000-7000-8000-000000000002";
@@ -62,9 +63,10 @@ for (const width of [1280,390]) {
     await showNavigation(server.preview);
     await server.preview.getByRole("button",{name:"Val for Testkrets",exact:true}).click();
     const menu=server.preview.getByRole("group",{name:"Val for Testkrets",exact:true});
-    expect((await menu.boundingBox())!.height).toBeLessThan(280);
+    // Grouped, and about half the height of a phone.
+    expect((await menu.boundingBox())!.height).toBeLessThan(430);
     for(const action of await menu.getByRole("button").all()) expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await server.preview.getByRole("button",{name:"Medlemmer og roller i Testkrets",exact:true}).click();
+    await server.preview.getByRole("button",{name:"Medlemmer i Testkrets",exact:true}).click();
     const dialog=destinationSurface(server.preview, "Medlemmer i Testkrets", true);
     await expect(dialog).toContainText("Eigaren");
     await expect(dialog.getByRole("button", { name: "Vis personkort for Eigaren", exact: true })).toBeVisible();
@@ -91,7 +93,7 @@ for (const width of [1280,390]) {
     await page.setViewportSize({width,height:844});
     const server=await fixture(page,"moderator");
     const message=server.preview.locator('[data-message-id="peer-message"]');
-    await message.getByRole("button",{name:"Fleire meldingsval",exact:true}).click();
+    await openMessageMenu(message);
     await expect(message.getByRole("button",{name:"Slett",exact:true})).toHaveCount(1);
     await expect(message.getByRole("button",{name:"Rediger",exact:true})).toHaveCount(0);
     server.private();
@@ -101,7 +103,7 @@ for (const width of [1280,390]) {
     await server.preview.getByRole("button",{name:"Val for Testkrets",exact:true}).click();
     await expect(server.preview.getByRole("button",{name:/Endre namn på/})).toHaveCount(0);
     await expect(server.preview.getByRole("button",{name:"Inviter til Testkrets",exact:true})).toBeVisible();
-    await server.preview.getByRole("button",{name:"Medlemmer og roller i Testkrets",exact:true}).click();
+    await server.preview.getByRole("button",{name:"Medlemmer i Testkrets",exact:true}).click();
     const people=destinationSurface(server.preview, "Medlemmer i Testkrets", true);
     await expect(people).toContainText("Kari");
     await expect((await openPersonMenu(people, "Kari")).getByRole("button",{name:/moderator/})).toHaveCount(0);
@@ -171,7 +173,7 @@ for (const hasReplies of [false, true]) test(`ordinary members have useful overf
   const message = server.preview.locator('[data-message-id="peer-message"]');
   await expect(message.getByRole("button", { name: "Legg til reaksjon", exact: true })).toBeVisible();
   const expectMenu = async (entry: Locator, threadAction?: string) => {
-    await entry.getByRole("button", { name: "Fleire meldingsval", exact: true }).click();
+    await openMessageMenu(entry);
     const menu = entry.getByRole("dialog", { name: "Meldingsval", exact: true });
     await expect(menu.getByRole("button", { name: "Kopier lenkje til meldinga", exact: true })).toBeVisible();
     await expect(menu.getByRole("button", { name: "Ta vare på", exact: true })).toBeVisible();
@@ -189,12 +191,12 @@ for (const hasReplies of [false, true]) test(`ordinary members have useful overf
     await expect(menu).toHaveCount(0);
   };
   await expectMenu(message, hasReplies ? "Svar i tråd" : "Start tråd");
-  await message.getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(message);
   const parent = server.preview.locator(".sp-thread-parent");
   await expect(parent).toBeVisible();
   await expectMenu(parent);
   // Escape can also close the thread pane after dismissing the parent's menu.
-  if (!await parent.isVisible()) await message.getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  if (!await parent.isVisible()) await replyInThread(message);
   const reply = server.preview.locator('[data-message-id="peer-reply"]');
   await expect(reply).toBeVisible();
   await expectMenu(reply);
@@ -210,7 +212,7 @@ test("a read-only message with a registered case keeps its meaningful menu after
   }] }));
   const server = await fixture(page, "member", source);
   const message = server.preview.locator(`[data-message-id="${source}"]`);
-  await message.getByRole("button", { name: "Fleire meldingsval", exact: true }).click();
+  await openMessageMenu(message);
   const menu = message.getByRole("dialog", { name: "Meldingsval", exact: true });
   await expect(menu.getByRole("button", { name: "Rediger", exact: true })).toHaveCount(0);
   await expect(menu.getByRole("button", { name: "Slett", exact: true })).toHaveCount(0);

@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { useEditorialEdition } from "./support/edition";
+import { openChannelMenu } from "./support/channel-menu";
 
 test("quiet bells reorder only their scope after success while preserving focus, selection and draft", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -33,6 +35,7 @@ test("quiet bells reorder only their scope after success while preserving focus,
       case "load_recent_messages": reply("messages_loaded", { channel_id: command.payload.channel_id, messages: [] }); break;
     }
   }));
+  await useEditorialEdition(page); // Kretsrom has the switch in the menu of the channel, not in the list.
   await page.goto(`/?participant=quiet-bells&channel=${ids[0]}`);
   const app = page.locator("#sproyt-react-preview");
   const composer = app.getByRole("textbox", { name: "Skriv melding" });
@@ -69,7 +72,8 @@ test("quiet bells reorder only their scope after success while preserving focus,
   await expect(composer).toHaveValue("Keep my draft");
 });
 
-test("React preview changes channel notifications with host pending and local retry", async ({ page }) => {
+for (const edition of ["Kretsrom", "editorial"] as const) test(`${edition} changes channel notifications with host pending and local retry`, async ({ page }) => {
+  if (edition === "editorial") await useEditorialEdition(page);
   let releaseFailure = () => {};
   const failureGate = new Promise<void>(resolve => { releaseFailure = resolve; });
   const methods: string[] = [];
@@ -88,7 +92,10 @@ test("React preview changes channel notifications with host pending and local re
   await page.goto("/?participant=playwright-preview-channel-notifications&ui=react", { waitUntil: "domcontentloaded" });
   const preview = page.locator("#sproyt-react-preview");
   await expect(page.locator("#status")).toHaveText(/Tilkopla/, { timeout: 15_000 });
-  if (await preview.locator(".sp-sproyt-brand-action").isVisible()) {
+  if (edition === "Kretsrom") {
+    await expect(preview.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
+    await openChannelMenu(preview);
+  } else if (await preview.locator(".sp-sproyt-brand-action").isVisible()) {
     await preview.getByRole("button", { name: "Samtalar", exact: true }).click();
   }
   const toggle = preview.getByRole("button", { name: /Slå (?:på|av) varsel for general/i });
@@ -97,15 +104,17 @@ test("React preview changes channel notifications with host pending and local re
   const expectedMethod = initial === "true" ? "DELETE" : "PUT";
 
   await toggle.click();
-  await expect(toggle).toBeDisabled();
+  if (edition === "editorial") await expect(toggle).toBeDisabled();
   await expect(toggle).toHaveAttribute("aria-busy", "true");
   releaseFailure();
-  const error = preview.getByRole("alert").filter({ hasText: "Kunne ikkje endre kanalvarsel" });
+  const error = preview.getByRole("alert").filter({ hasText: "Kunne ikkje endre kanalvarsel" })
+    .and(edition === "Kretsrom" ? preview.getByRole("group", { name: /^Kanalval:/ }).getByRole("alert") : preview.getByRole("alert"));
   await expect(error).toContainText("Mellombels utilgjengeleg");
   await expect(toggle).toHaveAttribute("aria-pressed", initial ?? "false");
   await expect(toggle).toBeEnabled();
 
-  await error.getByRole("button", { name: "Prøv igjen" }).click();
+  if (edition === "Kretsrom") await toggle.click(); // The row in the menu is its own retry.
+  else await error.getByRole("button", { name: "Prøv igjen" }).click();
   await expect(error).toHaveCount(0);
   await expect(toggle).toHaveAttribute("aria-pressed", initial === "true" ? "false" : "true");
   expect(methods).toEqual([expectedMethod, expectedMethod]);

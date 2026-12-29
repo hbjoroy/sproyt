@@ -1,5 +1,6 @@
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Page } from "@playwright/test";
+import { replyInThread } from "./support/conversation";
 
 const token = "react_invitation_0123456789abcdef0123456789";
 
@@ -82,7 +83,7 @@ test("React invitation shares actions and failure recovery between channel and t
   const { preview, message, card } = await sendInvitation(page, "flow");
   await expect(card).toContainText("Ada <img src=x onerror=alert(1)> har invitert deg.");
   await expect(card.locator("img")).toHaveCount(0);
-  await message.getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(message);
   const thread = preview.locator(".sp-thread-pane");
   const threadCard = thread.getByRole("region", { name: "Invitasjon", exact: true }).first();
   await expect(threadCard).toContainText("Invitasjon til vennekretsen React-venene");
@@ -103,7 +104,7 @@ test("React invitation shares actions and failure recovery between channel and t
   await threadCard.getByRole("button", { name: "Godta likevel", exact: true }).click();
   await expect(card).toContainText("Du har godteke invitasjonen.");
   await page.keyboard.press("Escape");
-  await message.getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(message);
   await expect(threadCard).toContainText("Du har godteke invitasjonen.");
   await expect(replyCard).toContainText("Du har godteke invitasjonen.");
   await expect(threadCard.getByRole("button")).toHaveCount(0);

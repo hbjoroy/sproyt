@@ -76,7 +76,7 @@ function PersonDialog({ scope, id, close }: { scope: PersonCardScope; id: string
         <div className="sp-person-card-profile"><ProfileAvatar key={id} person={id} fallback={<Avatar name={card.display_name} />} />
           <div>{card.handle && <div>@{card.handle}</div>}
             {card.signup_ordinal !== null && <strong>Sprøyt-nummer {card.signup_ordinal}</strong>}
-            <div>Med sidan {new Date(card.created_at).toLocaleDateString("nn-NO", { day: "numeric", month: "long", year: "numeric" })}</div>
+            <div>Med sidan {new Date(card.created_at).toLocaleDateString(["nn-NO", "nb-NO"], { day: "numeric", month: "long", year: "numeric" })}</div>
           </div>
         </div>
         {(card.status_emoji || card.status_text) && <p>{[card.status_emoji, card.status_text].filter(Boolean).join(" ")}</p>}

@@ -1,5 +1,6 @@
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { replyInThread } from "./support/conversation";
 
 async function openPreview(page: Page, participant: string) {
   await page.goto(`/?participant=${participant}&ui=react`);
@@ -137,7 +138,7 @@ test("React management preserves both channel and thread drafts", async ({ page 
   await preview.locator(".sp-channel-pane").getByRole("button", { name: "Send ↑", exact: true }).click();
   await expect(channelInput).toHaveValue("");
   await channelInput.fill("kanalutkast gjennom meny");
-  await preview.locator("[data-message-id]").filter({ hasText: root }).getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(preview.locator("[data-message-id]").filter({ hasText: root }));
   await preview.getByRole("textbox", { name: "Svar i tråden" }).fill("trådutkast gjennom meny");
   await openManagement(preview);
   await destinationSurface(preview, "Innstillingar", true).getByRole("searchbox", { name: "Søk i innstillingar" }).fill("Ny direktemelding");

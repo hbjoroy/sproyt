@@ -1,4 +1,4 @@
-import { Button, MenuItem } from "@sproyt/ui/react";
+import { Button } from "@sproyt/ui/react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ConnectionLogoMark, type ConnectionHealthState } from "./connection-health";
 
@@ -11,7 +11,7 @@ export interface CompactConversationHeader {
 }
 
 /** Keep the same controls and open dialogs mounted across compact/list layouts. */
-export function HeaderActions({ children, primary, compactActions, compactConversation, navigationKey, onSettings, onLogoPress, logoLabel, onLatest, connection }: {
+export function HeaderActions({ children, primary, compactActions, compactConversation, navigationKey, onSettings, onLogoPress, logoLabel, connection }: {
   readonly children: ReactNode;
   readonly primary?: ReactNode;
   readonly compactActions?: (open: boolean, close: () => void) => ReactNode;
@@ -20,7 +20,6 @@ export function HeaderActions({ children, primary, compactActions, compactConver
   readonly onSettings: () => void;
   readonly onLogoPress?: () => void;
   readonly logoLabel: string;
-  readonly onLatest: () => void;
   readonly connection: ConnectionHealthState;
 }) {
   const [conversationOpen, setConversationOpen] = useState(false);
@@ -103,7 +102,6 @@ export function HeaderActions({ children, primary, compactActions, compactConver
       <div id={`${id}-conversation-name`} className="sp-mobile-conversation-name" role="group" aria-label="Samtaleinformasjon" hidden={!conversationOpen}>
         {compactConversation.context && <span>{compactConversation.context}</span>}
         <strong>{compactConversation.title}</strong>
-        <MenuItem onClick={() => { setConversationOpen(false); onLatest(); }}>Gå til siste</MenuItem>
         {compactActions?.(conversationOpen, () => { setConversationOpen(false); conversationTrigger.current?.focus({ preventScroll: true }); })}
       </div>
     </div>}

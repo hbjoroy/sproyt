@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { openMessageMenu } from "./support/conversation";
 
 test("source message opens the published issue and retries the owner's exact assessment", async ({ page }) => {
   const bundle = await readFile(new URL("../dist/app.js", import.meta.url));
@@ -48,7 +49,7 @@ test("source message opens the published issue and retries the owner's exact ass
   await page.reload();
   await expect(shortcut).toBeVisible();
   const beforeMenu = sourceReads().length;
-  await row.getByRole("button", { name: "Fleire meldingsval" }).click();
+  await openMessageMenu(row);
   await app.getByRole("button", { name: "GitHub-sak #42" }).click();
   expect(sourceReads()).toHaveLength(beforeMenu + 1);
   const dialog = app.getByRole("dialog", { name: "GitHub-sak #42" });
@@ -203,7 +204,7 @@ test("owner can clarify a pre-publication message from their task list and inspe
   expect(sent).toEqual([1, 2].map(() => ({task_id: taskId, decision: "existing", issue_number: 53, note: "Gjeld same melding med skjermlesar."})));
   await work.focus();
   await page.keyboard.press("Home");
-  await row.getByRole("button", { name: "Fleire meldingsval" }).click();
+  await openMessageMenu(row);
   await app.getByRole("button", { name: "Tilbakemeldingsprosess" }).click();
   await expect(dialog.getByText("Legg til kommentar i GitHub")).toBeVisible();
   await expect(dialog.getByLabel("Avgjerd")).toHaveCount(0);

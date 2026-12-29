@@ -46,11 +46,12 @@ describe('React form and structure parts',()=>{
   expect(r.getByRole('switch',{name:'Events'})).toBeTruthy();
  });
  it('keeps row and menu names short while the detail describes them',()=>{
-  const open=vi.fn();const r=render(<><Row label="Profile" detail="Name and status" onClick={open}/><MenuItem tone="danger" onClick={open}>Leave</MenuItem></>);
+  const open=vi.fn();const r=render(<><Row label="Profile" detail="Name and status" onClick={open}/><MenuItem tone="danger" onClick={open}>Leave</MenuItem><MenuItem detail="Off">Alerts</MenuItem></>);
   const row=r.getByRole('button',{name:'Profile'});expect(row.getAttribute('type')).toBe('button');fireEvent.click(row);
   expect(document.getElementById(row.getAttribute('aria-describedby')!)?.textContent).toBe('Name and status');
   fireEvent.click(r.getByRole('button',{name:'Leave'}));expect(open).toHaveBeenCalledTimes(2);
   expect(r.container.querySelector('.sp-menu-item > .sp-menu-icon')).toBeTruthy();
+  expect(r.container.querySelectorAll('.sp-menu-detail')).toHaveLength(1);expect(r.getByText('Off').className).toBe('sp-menu-detail');
  });
  it('explains each choice and keeps one command beside the section title',()=>{
   const choose=vi.fn(),edit=vi.fn();const options=[{value:'all',label:'Everyone',hint:'Anyone can join'},{value:'some',label:'Invited'}];
@@ -84,6 +85,8 @@ describe('Vue form and structure parts',()=>{
  it('renders row, menu item and page header with the shared anatomy',async()=>{
   const row=renderVue(Vue.Row,{props:{label:'Profile',detail:'Name'}});expect(row.getByRole('button',{name:'Profile'}).getAttribute('aria-describedby')).toBeTruthy();
   const item=renderVue(Vue.MenuItem,{props:{tone:'danger'},slots:{default:'Leave'}});expect(item.getByRole('button',{name:'Leave'}).getAttribute('data-tone')).toBe('danger');
+  expect(item.container.querySelector('.sp-menu-detail')).toBeNull();
+  const state=renderVue(Vue.MenuItem,{slots:{default:'Alerts',detail:'Off'}});expect(state.getByText('Off').className).toBe('sp-menu-detail');
   const page=renderVue(Vue.PageHeader,{props:{title:'Settings',back:true}});await fireEvent.click(page.getByRole('button',{name:'Tilbake'}));expect(page.emitted().back).toHaveLength(1);
  });
 });

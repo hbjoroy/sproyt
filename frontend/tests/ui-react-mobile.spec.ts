@@ -1,6 +1,8 @@
 import { openChannelMenu } from "./support/channel-menu";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { conversationSearch, openMessageMenu, replyInThread, showMessageActions } from "./support/conversation";
+import { useEditorialEdition } from "./support/edition";
 
 async function enterDirect(page: Page, participant: string) {
   await page.goto(`/?participant=${participant}&ui=react`);
@@ -42,7 +44,7 @@ for (const width of [1280, 390]) test(`new direct message is discoverable before
   const action = preview.getByRole("button", { name: "Ny direktemelding", exact: true });
   await expect(action).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("new-direct-message.png") });
-  await preview.getByRole("searchbox", { name: "Finn samtale" }).fill("ingen treff her");
+  await (await conversationSearch(preview)).fill("ingen treff her");
   await action.focus();
   await page.keyboard.press("Enter");
   const people = destinationSurface(preview, "Ny direktemelding", false);
@@ -60,9 +62,9 @@ for (const width of [1280, 390]) test(`new direct message is discoverable before
   await expect(people).toHaveCount(0);
   await expect(preview.getByRole("textbox", { name: "Skriv melding" })).toBeVisible();
   await expect(preview.getByRole("textbox", { name: "Skriv melding" })).toHaveValue("");
-  await expect(preview.locator(".sp-context")).toContainText(peerName);
+  await expect(preview.locator(".sp-context, .kr-room-header")).toContainText(peerName);
   if (width === 390) await preview.getByRole("button", { name: "Samtalar", exact: true }).click();
-  await preview.getByRole("searchbox", { name: "Finn samtale" }).fill("");
+  await (await conversationSearch(preview)).fill("");
   await preview.getByRole("tab", { name: /^Kretsar/ }).click();
   const shared = preview.locator('[data-conversation-group="scope:shared"]');
   const disclosure = shared.locator(".sp-product-nav-disclosure");
@@ -117,10 +119,11 @@ async function expectUsableConversation(page: Page, pane: Locator, minimumTimeli
 }
 
 // The short portrait viewport also covers space remaining above a mobile keyboard.
-for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 667, height: 375 }, { width: 320, height: 360 }]) {
-  test(`mobile conversation reserves space for messages at ${viewport.width}x${viewport.height}`, async ({ browser, baseURL }) => {
+for (const edition of ["Kretsrom", "editorial"] as const) for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 667, height: 375 }, { width: 320, height: 360 }]) {
+  test(`${edition} conversation reserves space for messages at ${viewport.width}x${viewport.height}`, async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, serviceWorkers: "block", viewport, hasTouch: true, isMobile: true });
     const page = await context.newPage();
+    if (edition === "editorial") await useEditorialEdition(page);
     await page.goto(`/?participant=playwright-mobile-${viewport.width}`, { waitUntil: "domcontentloaded" });
     const app = page.locator("#sproyt-react-preview");
     const channel = app.locator(".sp-channel-pane");
@@ -146,7 +149,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     await expect(timestampTooltip).toBeHidden();
     await expect(composer).toHaveValue("");
     await composer.fill("Kanalutkast som skal bli verande");
-    const compactHeader = app.locator(".sp-mobile-conversation-context");
+    const compactHeader = app.locator(".sp-mobile-conversation-context, .kr-room-header");
     await expect(compactHeader).toBeVisible();
     const logo = app.getByRole("button", { name: "Samtalar", exact: true });
     await expect(logo.locator("img")).toHaveCount(1);
@@ -156,13 +159,14 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     await expect(navigation).toBeVisible();
     await navigation.locator("button[aria-current=page]").click();
     await expect(composer).toHaveValue("Kanalutkast som skal bli verande");
-    await sent.getByRole("button", { name: "Svar i tråd" }).click();
+    await replyInThread(sent);
     const thread = app.locator(".sp-thread-pane");
     await expect(channel).toBeHidden();
     const parent = thread.locator(".sp-thread-parent");
     await expect(parent.locator("[data-thread-trigger]")).toHaveCount(0);
+    await showMessageActions(parent);
     await expect(parent.getByRole("button", { name: "Legg til reaksjon", exact: true })).toBeVisible();
-    await parent.getByRole("button", { name: "Fleire meldingsval" }).click();
+    await openMessageMenu(parent);
     await expect(parent.getByRole("button", { name: "Rediger", exact: true })).toBeVisible();
     await expect(parent.getByRole("button", { name: "Slett", exact: true })).toBeVisible();
     await parent.getByRole("button", { name: "Lukk meldingsvala" }).click();
@@ -178,6 +182,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
 test("compact toolbar and writing tools stay accessible without shrinking the conversation", async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, serviceWorkers: "block", viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
+  await useEditorialEdition(page);
   await page.goto("/?participant=playwright-mobile-controls", { waitUntil: "domcontentloaded" });
   const app = page.locator("#sproyt-react-preview");
   const channel = app.locator(".sp-channel-pane");
@@ -365,17 +370,14 @@ test("channel overflow keeps notification and confirmed leave actions together",
   await expect(preview.getByRole("textbox", { name: "Skriv melding" })).toBeEnabled({ timeout: 15_000 });
   await openChannelMenu(preview);
   const menu = preview.getByRole("group", { name: /Kanalval:/ });
-  await expect(menu.getByRole("button", { name: "Kanalvarsling", exact: true })).toBeVisible();
-  const more = menu.locator("details");
-  if (await more.getAttribute("open") === null) await more.locator("summary", { hasText: "Fleire val" }).click();
+  await expect(menu.getByRole("button", { name: /^Slå (?:på|av) varsel for / })).toBeVisible();
   await menu.getByRole("button", { name: "Forlat kanalen", exact: true }).click();
   await expect(menu).toBeHidden();
-  const confirmation = preview.getByRole("dialog", { name: "Forlat kanalen", exact: true });
+  const confirmation = preview.getByRole("dialog", { name: /^Forlate / });
   await expect(confirmation).toContainText("Meldingane dine blir ståande.");
-  await expect(confirmation.getByRole("button", { name: "Ja, forlat kanalen", exact: true })).toBeVisible();
+  await expect(confirmation.getByRole("button", { name: "Forlat kanalen", exact: true })).toBeVisible();
   await confirmation.getByRole("button", { name: "Avbryt", exact: true }).click();
   await expect(confirmation).toHaveCount(0);
   await openChannelMenu(preview);
-  if (await more.getAttribute("open") === null) await more.locator("summary", { hasText: "Fleire val" }).click();
   await expect(menu.getByRole("button", { name: "Forlat kanalen", exact: true })).toBeVisible();
 });

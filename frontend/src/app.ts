@@ -1651,7 +1651,7 @@
           });
           circleInviteLink.value = invitation.url;
           circleInviteLinkActions.hidden = false;
-          circleInviteStatus.textContent = `Invitasjonen er sendt på e-post. Du kan òg kopiere eller dele lenkja; ho er gyldig til ${new Intl.DateTimeFormat("nn-NO", { dateStyle: "medium", timeStyle: "short" }).format(new Date(invitation.expiresAt))}.`;
+          circleInviteStatus.textContent = `Invitasjonen er sendt på e-post. Du kan òg kopiere eller dele lenkja; ho er gyldig til ${new Intl.DateTimeFormat(["nn-NO", "nb-NO"], { dateStyle: "medium", timeStyle: "short" }).format(new Date(invitation.expiresAt))}.`;
         } catch (error) {
           if (isEnrollmentNotConfigured(error)) {
             circleEnrollmentForm.hidden = true;
@@ -1749,7 +1749,7 @@
           grafanaWebhookUrl.value = `${window.location.origin}/api/v1/integrations/grafana/alerts`;
           grafanaCredential.value = created.credential;
           channelGrafanaSecret.hidden = false;
-          const expires = new Date(created.credentialExpiresAt).toLocaleDateString("nn-NO", { dateStyle: "long" });
+          const expires = new Date(created.credentialExpiresAt).toLocaleDateString(["nn-NO", "nb-NO"], { dateStyle: "long" });
           channelGrafanaStatus.textContent = `Nøkkelen er klar og gjeld til ${expires}. Kopier tokenet no; det blir ikkje vist igjen.`;
           grafanaCredential.focus();
           grafanaCredential.select();

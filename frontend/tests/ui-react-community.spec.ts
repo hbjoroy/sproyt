@@ -105,10 +105,10 @@ for (const width of [1280, 390]) test(`navigation exposes scoped channel and inv
   const dropdown = scope.getByRole("group", { name: `Val for ${circleName}`, exact: true });
   await expect(dropdown).toBeVisible();
   const bounds = await dropdown.boundingBox();
-  expect(bounds?.height).toBeLessThan(280);
+  expect(bounds?.height).toBeLessThan(430);
   expect(bounds?.x).toBeGreaterThanOrEqual(0);
   expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(width);
-  await preview.getByRole("searchbox", { name: "Finn samtale" }).click();
+  await preview.getByRole("tab", { name: /^Kretsar/ }).click();
   await expect(dropdown).toBeHidden();
   await scopeMenu.click();
   await closeManagedDialog(page);
@@ -229,19 +229,19 @@ test("a Felles channel owner can add an existing user to an open channel", async
   await expect.poll(() => commands.find(command => command.type === "create_channel" && command.payload?.name === channelName)?.payload).toEqual({
     circle_id: null, kind: "public", name: channelName, slug: `felles-prat-${project.name}`
   });
-  await expect(preview.getByRole("button", { name: `# ${channelName}` })).toBeVisible();
+  await expect(preview.getByRole("navigation", { name: "Samtalar", exact: true }).getByRole("button", { name: `# ${channelName}` })).toBeVisible();
   const management = destinationSurface(preview, "Innstillingar", true);
   // Creation selects its canonical conversation, closing settings rather than
   // leaving the overview over the newly created channel.
   await expect(management).toHaveCount(0);
-  await preview.getByRole("button", { name: `Medlemmer i ${channelName}` }).click();
+  await (await openChannelMenu(preview)).getByRole("button", { name: `Medlemmer i ${channelName}` }).click();
   const details = destinationSurface(preview, `Om ${channelName}`, false);
   await expect(details.getByRole("tab", { name: "Medlemmer", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(details.getByRole("listitem")).toContainText(participant);
   await expect(details.getByRole("listitem")).toContainText("Eigar");
   await closeManagedDialog(page);
   await openChannelMenu(preview);
-  await preview.getByRole("group", { name: `Kanalval: ${channelName}` }).getByRole("button", { name: "Legg til eller inviter kanalmedlem" }).click();
+  await preview.getByRole("group", { name: `Kanalval: ${channelName}` }).getByRole("button", { name: "Legg til folk" }).click();
   const find = details.getByRole("searchbox", { name: "Finn person", exact: true });
   await expect(find).toBeFocused();
   await find.fill(candidateName);
@@ -331,7 +331,7 @@ test("invitation link joins the correct circle, member can leave, enrollment rep
   await admin.getByLabel("Invitasjonskode eller lenkje").fill(link);
   await admin.getByRole("button", { name: "Godta invitasjon" }).click();
   await expect(circleGroup(member, "Invitasjonskrets")).toHaveCount(1);
-  await expect(member.locator(".sp-context")).toContainText("Invitasjonskrets");
+  await expect(member.locator(".sp-context, .kr-room-header")).toContainText("Invitasjonskrets");
   // Joining can select the invited conversation. Open the joined circle from
   // settings afresh instead of retaining the pre-join directory instance.
   const circle = await circleSettings(member, "Invitasjonskrets");
@@ -417,7 +417,7 @@ test("channel discovery, joining, direct member addition and circle DM invitatio
   await admin.getByLabel("Invitasjonskode eller lenkje").fill(link);
   await admin.getByRole("button", { name: "Godta invitasjon" }).click();
   await expect(circleGroup(member, "Medlemskrets")).toHaveCount(1);
-  await expect(member.locator(".sp-context")).toContainText("Medlemskrets");
+  await expect(member.locator(".sp-context, .kr-room-header")).toContainText("Medlemskrets");
   await closeManagedDialog(memberPage);
   await closeManagedDialog(page);
   const createChannel = async (name: string, kind: "public" | "private") => {

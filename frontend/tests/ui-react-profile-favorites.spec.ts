@@ -1,5 +1,6 @@
 import { destinationSurface } from "./support/destination-surface";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expectFavorite, toggleFavorite } from "./support/conversation";
 
 async function enter(page: Page, participant: string) {
   await page.goto(`/?participant=${participant}`);
@@ -27,25 +28,26 @@ test("profile stars persist across isolated browsers and removal is visible in a
         await first.keyboard.press("Escape"); await expect(destinationSurface(app, title, true)).toHaveCount(0);
       }
     }
-    const group = app.locator("[data-conversation-group]").filter({ has: first.getByRole("heading", { name: names[0], exact: true }) });
+    const circle = (surface: Locator, name: string) => surface.locator(`[data-conversation-group]:has(.sp-product-nav-disclosure[title="${name}"])`);
+    const group = circle(app, names[0]!);
     const groupId = (await group.getAttribute("data-conversation-group"))!;
     await first.evaluate(({ ownerId, groupId }) => localStorage.setItem(`sproyt:conversation-navigation:v1:${encodeURIComponent(ownerId)}`, JSON.stringify({ version: 1, entries: [{ id: groupId, pinned: true, uses: 0 }], othersExpanded: false })), { ownerId, groupId });
     await first.reload();
-    await expect(app.getByRole("button", { name: `Fest ${names[0]} som favoritt`, exact: true })).toHaveAttribute("aria-pressed", "false");
+    await expectFavorite(circle(app, names[0]!), names[0]!, false);
     await app.getByText("Tidlegare lokale favorittar", { exact: true }).click();
     await app.getByRole("button", { name: "Overfør lokale favorittar", exact: true }).click();
-    await expect(app.getByRole("button", { name: `Løys ${names[0]} frå favorittar`, exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expectFavorite(circle(app, names[0]!), names[0]!, true);
     const second = await contexts[1]!.newPage(); const other = await enter(second, owner);
-    await expect(other.getByRole("button", { name: `Løys ${names[0]} frå favorittar`, exact: true })).toHaveAttribute("aria-pressed", "true");
-    await other.getByRole("button", { name: `Fest ${names[1]} som favoritt`, exact: true }).click();
-    await expect(other.getByRole("button", { name: `Løys ${names[1]} frå favorittar`, exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expectFavorite(circle(other, names[0]!), names[0]!, true);
+    await toggleFavorite(circle(other, names[1]!), names[1]!, true);
+    await expectFavorite(circle(other, names[1]!), names[1]!, true);
     await contexts[0]!.close(); await contexts[1]!.close();
     const third = await contexts[2]!.newPage(); const fresh = await enter(third, owner);
-    for (const name of names) await expect(fresh.getByRole("button", { name: `Løys ${name} frå favorittar`, exact: true })).toHaveAttribute("aria-pressed", "true");
-    await fresh.getByRole("button", { name: `Løys ${names[0]} frå favorittar`, exact: true }).click();
-    await expect(fresh.getByRole("button", { name: `Fest ${names[0]} som favoritt`, exact: true })).toHaveAttribute("aria-pressed", "false");
-    await third.reload(); await expect(fresh.getByRole("button", { name: `Fest ${names[0]} som favoritt`, exact: true })).toHaveAttribute("aria-pressed", "false");
-    await expect(fresh.getByRole("button", { name: `Løys ${names[1]} frå favorittar`, exact: true })).toHaveAttribute("aria-pressed", "true");
+    for (const name of names) await expectFavorite(circle(fresh, name), name, true);
+    await toggleFavorite(circle(fresh, names[0]!), names[0]!, false);
+    await expectFavorite(circle(fresh, names[0]!), names[0]!, false);
+    await third.reload(); await expectFavorite(circle(fresh, names[0]!), names[0]!, false);
+    await expectFavorite(circle(fresh, names[1]!), names[1]!, true);
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 

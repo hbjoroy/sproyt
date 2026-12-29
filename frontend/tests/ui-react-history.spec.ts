@@ -67,7 +67,6 @@ test("all-read first opening walks reply-only pages and reaches real history end
   expect(requests.map(command => command.payload.before)).toEqual([122, 72]);
   await timeline.getByRole("button", { name: "Last eldre meldingar" }).evaluate(button => (button as HTMLButtonElement).click());
   await expect(timeline.locator("[data-message-id]")).toHaveCount(61);
-  await expect(timeline).toContainText("Starten på samtalen");
   await expect(timeline.getByRole("button", { name: "Last eldre meldingar" })).toHaveCount(0);
   expect(requests.map(command => command.payload.before)).toEqual([122, 72, 22]);
   const ids = await timeline.locator("[data-message-id]").evaluateAll(elements => elements.map(element => (element as HTMLElement).dataset.messageId));
@@ -114,7 +113,7 @@ test("older pages skip reply-only gaps, retain own-message anchor and handle ima
   const older = server.timeline.getByRole("button", { name: "Last eldre meldingar" });
   if (await older.count()) await older.evaluate(button => (button as HTMLButtonElement).click());
   await expect(server.timeline.locator("[data-message-id]")).toHaveCount(111);
-  await expect(server.timeline).toContainText("Starten på samtalen");
+  await expect(server.timeline.getByRole("button", { name: "Last eldre meldingar" })).toHaveCount(0);
 });
 
 test("history errors retry the same cursor and late pages cannot contaminate channel changes", async ({ page }) => {

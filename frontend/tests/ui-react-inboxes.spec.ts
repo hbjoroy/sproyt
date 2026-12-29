@@ -1,5 +1,6 @@
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Page } from "@playwright/test";
+import { replyInThread } from "./support/conversation";
 
 async function installInboxFixture(page: Page) {
   await page.addInitScript(() => {
@@ -179,7 +180,7 @@ test("closing the React inbox restores focus and keeps an open thread draft", as
   await expect(composer).toBeEnabled({ timeout: 15_000 });
   await composer.fill("Kjeldemelding med tråd"); await preview.locator(".sp-channel-pane").getByRole("button", { name: "Send ↑", exact: true }).click();
   const root = preview.locator("[data-message-id]").filter({ hasText: "Kjeldemelding med tråd" });
-  await root.getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(root);
   const reply = preview.locator(".sp-thread-pane").getByRole("textbox", { name: "Svar i tråden" });
   await reply.fill("eit usendt trådutkast");
   const trigger = preview.getByRole("button", { name: /^Innboks,/ });

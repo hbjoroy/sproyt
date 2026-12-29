@@ -22,4 +22,5 @@ export const Row=defineComponent({name:'SpRow',props:{label:{type:String,require
 /** Every item keeps the same icon gutter and text edge, also without an icon. */
 export const MenuItem=defineComponent({name:'SpMenuItem',props:{tone:{type:String as PropType<'default'|'danger'>,default:'default'}},
   setup:(p,{slots})=>()=>h('button',{type:'button',class:'sp-menu-item','data-tone':p.tone},[
-    h('span',{class:'sp-menu-icon','aria-hidden':'true'},slots.icon?.()),h('span',slots.default?.())])});
+    h('span',{class:'sp-menu-icon','aria-hidden':'true'},slots.icon?.()),h('span',slots.default?.()),
+    slots.detail&&h('span',{class:'sp-menu-detail'},slots.detail())])});

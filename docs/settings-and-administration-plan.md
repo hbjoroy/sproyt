@@ -141,7 +141,7 @@ ikkje påstandar om at alle klientversjonar har identisk plassering.
 | Finn/opprett krets, bruk invitasjon og finn kanalar | Samtaleoversikta med tydelege neste handlingar. |
 | Medlemmer, invitasjonar, kanalar og agentar i ein krets | Den namngjevne kretsen; «Administrer krets» kan stå som kort snarveg. |
 | Felles-kanalar og global invitasjon | Felles med eksisterande tilgangsreglar. |
-| Kanaldetaljar, medlemmer, kanalvarsel og integrasjonar | Den namngjevne kanalen eller «Om samtalen» for DM. |
+| Om kanalen, medlemmer, kanalvarsel og integrasjonar | Den namngjevne kanalen eller «Om samtalen» for DM. |
 | Mellombels ekstern agenttilgang og prosessoppsett | Integrasjonar/prosessoppsett ved vald kanal. Teknisk inspeksjon under Drift berre ved eksisterande rett. |
 | Gå til siste, Back/Forward og Nyleg | Samtale-/historikknavigasjon. |
 | Kom i gang, versjon, oppdatering og sambandsdetaljar | Hjelp / Om Sprøyt. Avvik med nødvendig handling blir òg synlege ved chatten. |
@@ -164,7 +164,7 @@ kontekstmeny er ulike vegar til den same sida, med same ressurs-ID og utkast.
 | --- | --- | --- |
 | **Innstillingar** | Profil og status; Varsel; Utsjånad og bruk; Personvern og minne; Konto og tryggleik | Deg, med tydeleg merke for konto eller denne eininga. |
 | **Krets → Om kretsen / Kretsinnstillingar** | Oversikt; Medlemmer og roller; Kanalar; Invitasjonar; Agentar; Prosessar og integrasjonar | Den namngjevne kretsen. Administrasjon krev eksisterande rettar. |
-| **Kanal → Kanaldetaljar / Kanalinnstillingar** | Om og medlemmer; Tilgang; Agentar; Prosessar og integrasjonar; Dine kanalvarsel | Den namngjevne kanalen, eller dine personlege val for kanalen. |
+| **Kanal → Om kanalen / Kanalinnstillingar** | Om og medlemmer; Tilgang; Agentar; Prosessar og integrasjonar; Dine kanalvarsel | Den namngjevne kanalen, eller dine personlege val for kanalen. |
 | **Felles → Om Felles / Administrasjon** | Kanalar og invitasjonar med dagens autorisasjon | Sprøyt sitt fellesområde, ikkje ein oppdikta vennekrets. |
 | **Hjelp og om Sprøyt** | Hjelp; tilbakemelding; versjon; forståeleg tilkoplingsstatus | Appen og denne klienten. |
 | **Drift**, berre ved nødvendig operatørtilgang | Avansert diagnostikk og teknisk prosess-/integrasjonstilstand | Tenesta. Drift og utrulling held fram i eksisterande GitOps-rutine. |

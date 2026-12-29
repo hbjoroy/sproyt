@@ -87,7 +87,7 @@ test("a failed WebSocket candidate preserves healthy SSE inbox cache and its pen
   await expect(app.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
   holdMentions = true;
   await inbox.click();
-  const region = page.locator(".sp-main [data-workspace-page]");
+  const region = page.locator("main [data-workspace-page]");
   await expect.poll(() => mentionReads).toBe(2);
   await expect(region.getByText("Hentar omtalane …", { exact: true })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -195,8 +195,8 @@ for (const width of [1280, 390]) {
     await expect(retry).toHaveCount(0);
     await expect(composer).toBeEnabled();
     await app.getByRole("button", { name: "Innstillingar", exact: true }).click();
-    await page.locator(".sp-main [data-workspace-page]").getByRole("button", { name: "Hjelp og om Sprøyt", exact: true }).click();
-    const help = page.locator(".sp-main [data-workspace-page]");
+    await page.locator("main [data-workspace-page]").getByRole("button", { name: "Hjelp og om Sprøyt", exact: true }).click();
+    const help = page.locator("main [data-workspace-page]");
     await expect(help.getByRole("heading", { name: "Hjelp og om Sprøyt", exact: true })).toBeVisible();
     const manualRetry = help.getByRole("button", { name: "Kopla til att", exact: true });
     await expect(manualRetry).toBeEnabled();
@@ -218,7 +218,7 @@ for (const width of [1280, 390]) {
     await expect(app.locator(".sp-connection-logo-mark")).toHaveCount(0);
     expect(recoveryRequests).toBe(1);
     await help.getByRole("button", { name: "Tilbake til innstillingar", exact: true }).click();
-    await page.locator(".sp-main [data-workspace-page]").getByRole("button", { name: "Lukk innstillingane", exact: true }).click();
+    await page.locator("main [data-workspace-page]").getByRole("button", { name: "Lukk innstillingane", exact: true }).click();
     await expect(composer).toBeVisible();
     await expect(composer).toHaveValue("Bevar dette gjennom sambandsreparasjonen");
     await expect(page).toHaveURL(before);

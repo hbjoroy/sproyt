@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { destinationSurface } from "./support/destination-surface";
+import { openChannelMenu } from "./support/channel-menu";
 
 const channel = "00000000-0000-7000-8000-000000009101";
 const circle = "00000000-0000-7000-8000-000000009001";
@@ -84,10 +85,7 @@ for (const mobile of [false, true]) {
     test.use({ hasTouch: mobile, isMobile: mobile, viewport: { width: mobile ? 390 : 1440, height: 900 } });
     test("fetches 30 then 5 older roots without marking them read, and opens an older thread", async ({ page }) => {
       const { app, batches, commands, errors } = await fixture(page);
-      if (mobile) await app.locator(".sp-mobile-conversation-title").tap();
-      const trigger = mobile
-        ? app.locator(".sp-mobile-conversation-name").getByRole("button", { name: /^Trådar i samtalen/ })
-        : app.locator(".sp-context").getByRole("button", { name: /^Trådar i samtalen/ });
+      const trigger = (await openChannelMenu(app)).getByRole("button", { name: /^Trådar i samtalen/ });
       await expect(trigger).toBeVisible();
       if (mobile) await trigger.tap(); else await trigger.click();
       const directory = destinationSurface(app, "Trådar i samtalen", true);
@@ -114,7 +112,7 @@ for (const mobile of [false, true]) {
 test("reconnection refreshes thread previews edited or deleted while offline", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { app, batches, commands, errors, disconnectWithChanges } = await fixture(page);
-  await app.locator(".sp-context").getByRole("button", { name: /^Trådar i samtalen/ }).click();
+  await (await openChannelMenu(app)).getByRole("button", { name: /^Trådar i samtalen/ }).click();
   const directory = destinationSurface(app, "Trådar i samtalen", true);
   await expect(directory.getByText("Gammal trådrot 35", { exact: true })).toBeVisible();
   await expect(directory.getByText("Gammal trådrot 34", { exact: true })).toBeVisible();
@@ -163,11 +161,15 @@ test("mark all read clears thread-only unread activity without opening the threa
     return route.fulfill({status:204});
   });
   const {app, commands} = await fixture(page,true,bulkRead);
+  const more = app.getByRole("button", {name:"Fleire samtaleval"});
   const action = app.getByRole("button",{name:"Marker alt som lese"});
+  await more.click();
   await action.click();
   await expect(app.getByText("Klarte ikkje å markere som lese. Prøv igjen.")).toBeVisible();
+  await more.click();
   await action.click();
-  await expect(action).toHaveCount(0);
+  await more.click();
+  await expect(action).toBeDisabled();
   await expect(app.getByRole("button",{name:"Opne tråd, 1 svar",exact:true})).toBeVisible();
   expect(commands.some(cmd => cmd.type === "load_thread")).toBe(false);
 });

@@ -1,5 +1,6 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { ChatMessage } from "../src/types";
+import { replyInThread } from "./support/conversation";
 
 const channel = "continuation", author = "Ein person med eit særs langt og tydeleg namn";
 const message = (sequence: number, seconds: number, sender = "actor"): ChatMessage => ({
@@ -125,7 +126,7 @@ for (const kretsrom of [false, true]) for (const { width, theme } of [
     if (width === 320) await page.addStyleTag({ content: "#sproyt-react-preview .sp-message-content{font-size:24px!important}" });
     expect(await f.timeline.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("continuation-channel.png") });
-    await row(3).getByRole("button", { name: "Svar i tråd", exact: true }).click();
+    await replyInThread(row(3));
     const thread = f.app.locator(".sp-thread-pane");
     await expect(thread.locator('[data-message-id="continuation-61"] article')).toHaveAttribute("data-continuation", "true");
     await expect(thread.locator('[data-message-id="continuation-62"] article')).not.toHaveAttribute("data-continuation");

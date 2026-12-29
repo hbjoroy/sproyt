@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { replyInThread } from "./support/conversation";
 
 test("React preview keeps routine accepted status out of the message rhythm", async ({ page }) => {
   await page.goto("/?participant=playwright-react-delivery&ui=react", { waitUntil: "domcontentloaded" });
@@ -49,7 +50,7 @@ test("React reauthentication action persists channel and thread drafts before lo
   await expect(root).toBeVisible();
   const rootId = await root.getAttribute("data-message-id");
   expect(rootId).toBeTruthy();
-  await root.getByRole("button", { name: "Svar i tråd" }).click();
+  await replyInThread(root);
 
   const channelDraft = "kanalutkast før ny innlogging";
   const threadDraft = "trådutkast før ny innlogging";

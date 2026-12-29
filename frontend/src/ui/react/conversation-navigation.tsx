@@ -1,7 +1,10 @@
 import { KretsromContext } from "./kretsrom-layout";
 import { useContext, useEffect, useLayoutEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
-import { Button, Status, TextField } from "@sproyt/ui/react";
+import { Button, MenuItem, Status, TextField } from "@sproyt/ui/react";
+import { ActionMenu } from "./action-menu";
+import { Icon } from "./icons";
+import { GroupFavoriteContext } from "./navigation-scope-actions";
 import type { ConversationGroup, ConversationNavigationProps } from "./conversation-view";
 import { conversationPreferenceKey, MAX_PINNED_CIRCLES, partitionNavigationCircles, readConversationPreferences,
   recordCircleSelection, setCircleExpanded, toggleCirclePinned, writeConversationPreferences } from "../../conversation-preferences";
@@ -32,7 +35,7 @@ function unreadCount(groups: readonly ConversationGroup[]): number {
 
 function UnreadBadge({ count }: { readonly count: number }) {
   const kretsrom = useContext(KretsromContext);
-  if (kretsrom && count > 0) return <span role="img" aria-label="Nye meldingar" className="kr-unread-dot" />;
+  if (kretsrom && count > 0) return <span role="img" aria-label={`${count} uleste`} className="kr-unread-dot" />;
   return count > 0 ? <span className="sp-badge" aria-label={`${count} uleste`}>{count > 999 ? "999+" : count}</span> : null;
 }
 
@@ -170,12 +173,14 @@ function AccountNavigation(props: NavigationProps) {
     return conversations.length ? <div className="sp-conversations">
       {conversations.map(item => <div className="sp-conversation-row" key={item.id}>
         <button type="button" className="sp-conversation" aria-current={item.id === props.selectedId ? "page" : undefined}
+          aria-describedby={kretsrom && item.excerpt ? `${id}-excerpt-${item.id}` : undefined}
           onClick={() => select(group, item.id)}>
           {item.directGroup && <svg width="16" height="16" viewBox="0 0 24 24" role="img" aria-label="Gruppesamtale" className="sp-direct-group-icon"><circle cx="9" cy="8" r="3" /><path d="M3 21v-3a6 6 0 0112 0v3M16 5a3 3 0 010 6M18 15a5 5 0 013 4v2" /></svg>}
-          <span className="sp-conversation-name">{kretsrom ? item.name.replace(/^# /, "#") : item.name}
-            {kretsrom && item.excerpt && <small className="kr-excerpt">{item.excerpt}</small>}</span><UnreadBadge count={item.unread ?? 0} />
+          <span className="sp-conversation-name">{kretsrom && item.name.startsWith("# ") ? <><span className="kr-hash">#</span>{item.name.slice(1)}</> : item.name}
+            {/* The latest message describes the channel; it is not part of its name. */}
+            {kretsrom && item.excerpt && <small className="kr-excerpt" id={`${id}-excerpt-${item.id}`} aria-hidden="true">{item.excerpt}</small>}</span><UnreadBadge count={item.unread ?? 0} />
         </button>
-        {item.action && <div className="sp-conversation-actions">{item.action}</div>}
+        {!kretsrom && item.action && <div className="sp-conversation-actions">{item.action}</div>}
       </div>)}
     </div> : <p className="sp-product-nav-empty">{group.id === directGroupId ? "Ingen direktemeldingar enno." : "Ingen kanalar i denne kretsen enno."}</p>;
   }
@@ -190,6 +195,11 @@ function AccountNavigation(props: NavigationProps) {
     const panelId = `${id}-group-${encodeURIComponent(group.id)}`;
     const pinLimit = !preference?.pinned && preferences.entries.filter(entry => entry.pinned).length >= MAX_PINNED_CIRCLES;
     const saving = saved.ownerId === props.ownerId && saved.pending.includes(group.id.slice("circle:".length));
+    const favorite = {
+      pinned: preference?.pinned ?? false, disabled: pinLimit || !profileReady || saving,
+      title: pinLimit ? `Du kan feste opptil ${MAX_PINNED_CIRCLES} kretsar` : undefined,
+      toggle: () => { if (props.favorites) void props.favorites.set(group.id.slice("circle:".length), !preference?.pinned, props.ownerId); else update(toggleCirclePinned(preferences, group.id)); }
+    };
     return <section className="sp-product-nav-group" key={group.id} data-conversation-group={group.id}>
       <div className="sp-product-nav-heading">
         <h2><button type="button" title={group.name} className="sp-product-nav-disclosure" aria-expanded={open} aria-controls={panelId} aria-disabled={searching || undefined}
@@ -198,14 +208,13 @@ function AccountNavigation(props: NavigationProps) {
           <span className="sp-kretsrom-circle-mark" aria-hidden="true">{Array.from(group.name.trim())[0]}</span>
           <span className="sp-product-nav-name">{group.name}</span><UnreadBadge count={unreadCount([group])} />
         </button></h2>
-        {isCircle && <button type="button" className="sp-product-nav-pin" aria-pressed={preference?.pinned ?? false}
-          aria-label={preference?.pinned ? `Løys ${group.name} frå favorittar` : `Fest ${group.name} som favoritt`}
-          title={pinLimit ? `Du kan feste opptil ${MAX_PINNED_CIRCLES} kretsar` : undefined} disabled={pinLimit || !profileReady || saving}
-          aria-busy={saving || undefined}
-          onClick={() => props.favorites ? void props.favorites.set(group.id.slice("circle:".length), !preference?.pinned, props.ownerId) : update(toggleCirclePinned(preferences, group.id))}>
-          <span aria-hidden="true">{preference?.pinned ? "★" : "☆"}</span>
+        {isCircle && !kretsrom && <button type="button" className="sp-product-nav-pin" aria-pressed={favorite.pinned}
+          aria-label={favorite.pinned ? `Løys ${group.name} frå favorittar` : `Fest ${group.name} som favoritt`}
+          title={favorite.title} disabled={favorite.disabled} aria-busy={saving || undefined} onClick={favorite.toggle}>
+          <span aria-hidden="true">{favorite.pinned ? "★" : "☆"}</span>
         </button>}
-        {group.actions && <div className="sp-product-nav-group-actions">{group.actions}</div>}
+        {group.actions && <div className="sp-product-nav-group-actions">
+          <GroupFavoriteContext.Provider value={isCircle && kretsrom ? favorite : null}>{group.actions}</GroupFavoriteContext.Provider></div>}
       </div>
       <div id={panelId} hidden={!open}>
         {(visible.conversations.length > 0 || hidden.conversations.length === 0) && rows(visible)}
@@ -218,7 +227,7 @@ function AccountNavigation(props: NavigationProps) {
               return next;
             }); }}>
             <span className="sp-product-nav-chevron" aria-hidden="true">{hiddenOpen ? "⌄" : ">"}</span>
-            <span className="sp-product-nav-name">{props.hiddenChannelsLabel ?? "Andre kanalar"} ({hidden.conversations.length})</span><UnreadBadge count={unreadCount([hidden])} />
+            <span className="sp-product-nav-name">Skjulte kanalar ({hidden.conversations.length})</span><UnreadBadge count={unreadCount([hidden])} />
           </button>
           <div id={`${panelId}-hidden`} hidden={!hiddenOpen}>{rows(hidden)}</div>
         </div>}
@@ -236,7 +245,6 @@ function AccountNavigation(props: NavigationProps) {
   }
 
   const kretsrom = useContext(KretsromContext);
-  const [optionsOpen, setOptionsOpen] = useState(false);
   const [marking, setMarking] = useState(false);
   const [markError, setMarkError] = useState(false);
   async function markAllRead() {
@@ -258,26 +266,35 @@ function AccountNavigation(props: NavigationProps) {
     {(["circles", "direct"] as const).map(value => <button key={value} type="button" role="tab"
       id={`${id}-${value}-tab`} data-scope={value} aria-selected={scope === value} aria-controls={`${id}-${value}-panel`}
       tabIndex={scope === value ? 0 : -1} onKeyDown={tabKey} onClick={() => { setScope(value); props.onDirectoryScopeChange?.(value); }}>
-      <span>{value === "circles" ? "Kretsar" : "Direktemeldingar"}</span>
+      <span>{value === "circles" ? "Kretsar" : <>Direkte<span className="kr-long">meldingar</span></>}</span>
       <UnreadBadge count={unreadCount(value === "circles" ? [...sharedGroups, ...circles] : directGroups)} />
       {searching && <span className="sp-product-nav-match-count" aria-label="søkjetreff">
         {(value === "circles" ? [...sharedGroups, ...circles] : directGroups).reduce((count, group) => count + group.conversations.length, 0)}
       </span>}
     </button>)}
   </div>;
-  const directory = <div className="sp-product-navigation" data-directory-options={optionsOpen}>
-    {kretsrom && <div className="kr-directory-heading">
+  const markStatus = markError && <Status tone="error">Klarte ikkje å markere som lese. Prøv igjen.</Status>;
+  const canMarkRead = !!props.ownerId && !!props.markAllRead && props.directoryReady !== false && (props.hasUnread || marking);
+  const canFind = !!props.onFindChannels && !(scope === "circles" && props.directoryReady !== false && !searching && sharedGroups.length + circles.length === 0);
+  const directory = <div className="sp-product-navigation">
+    {kretsrom && <><div className="kr-directory-heading">
       <span>{scope === "circles" ? "Vennekretsar" : "Direktemeldingar"}</span>
-      <button type="button" aria-label="Fleire samtaleval" aria-expanded={optionsOpen}
-        onClick={() => setOptionsOpen(value => !value)}>•••</button>
-    </div>}
-    {props.ownerId && props.markAllRead && props.directoryReady && (props.hasUnread || marking) &&
-      <div className="sp-mark-all-read">
+      {marking && <span role="status" className="kr-marking">Markerer som lese …</span>}
+      <ActionMenu label="Fleire samtaleval">{close => <>
+        {props.ownerId && props.markAllRead && <MenuItem icon={<Icon name="check-check" />} disabled={!canMarkRead || marking}
+          onClick={() => { close(); void markAllRead(); }}>Marker alt som lese</MenuItem>}
+        {canFind && <MenuItem icon={<Icon name="compass" />} onClick={() => { close(); props.onFindChannels!(); }}>Finn kretsar og kanalar</MenuItem>}
+        {props.onInvitation && <MenuItem icon={<Icon name="key" />} onClick={() => { close(); props.onInvitation!(); }}>Bruk ein invitasjon</MenuItem>}
+        {props.onGuide && <MenuItem icon={<Icon name="circle-help" />} onClick={() => { close(); props.onGuide!(); }}>Kom i gang</MenuItem>}
+        {props.footer && <><hr className="sp-menu-rule" />{props.footer}</>}
+      </>}</ActionMenu>
+    </div>{markStatus}</>}
+    {!kretsrom && canMarkRead && <div className="sp-mark-all-read">
         <Button variant="quiet" disabled={marking} onClick={() => void markAllRead()}
           title="Marker meldingar i alle kanalar, direktemeldingar og trådar som lesne">
           {marking ? "Markerer som lese …" : "Marker alt som lese"}
         </Button>
-        {markError && <Status tone="error">Klarte ikkje å markere som lese. Prøv igjen.</Status>}
+        {markStatus}
       </div>}
     {!kretsrom && searchField}
     {!kretsrom && tabs}
@@ -301,7 +318,8 @@ function AccountNavigation(props: NavigationProps) {
         </button>
         <div id={`${id}-others`} hidden={!othersOpen}>{others.map(groupSection)}</div>
       </div>}
-      {sharedGroups.length + circles.length === 0 && hiddenCount === 0 && <DirectoryEmptyState scope="circles" searching={searching} onFindChannels={props.onFindChannels} onInvitation={props.onInvitation} />}
+      {sharedGroups.length + circles.length === 0 && hiddenCount === 0 && <DirectoryEmptyState scope="circles" searching={searching} onFindChannels={props.onFindChannels} onInvitation={props.onInvitation}
+        onGuide={kretsrom ? props.onGuide : undefined} />}
       {sharedGroups.length + circles.length > 0 && hiddenCount === 0 && !searching && [...sharedGroups, ...circles].every(group => !group.conversations.length)
         && <p className="sp-product-nav-empty">Ingen kanalar enno. Opne menyen ved ein krets for å finne eller opprette ein kanal.</p>}
       </>}
@@ -315,10 +333,11 @@ function AccountNavigation(props: NavigationProps) {
       {directGroups.length === 0 && <DirectoryEmptyState scope="direct" searching={searching} />}
       </>}
     </div>
-    {props.onGuide && <Button variant="quiet" className="sp-product-nav-guide" onClick={props.onGuide}>Kom i gang</Button>}
-    {props.onFindChannels && !(scope === "circles" && props.directoryReady !== false && !searching && sharedGroups.length + circles.length === 0)
-      && <Button variant="quiet" className="sp-product-nav-guide" onClick={props.onFindChannels}>Finn kretsar og kanalar</Button>}
-    {props.footer && <div className="sp-product-nav-footer">{props.footer}</div>}
+    {!kretsrom && <>
+      {props.onGuide && <Button variant="quiet" className="sp-product-nav-guide" onClick={props.onGuide}>Kom i gang</Button>}
+      {canFind && <Button variant="quiet" className="sp-product-nav-guide" onClick={props.onFindChannels}>Finn kretsar og kanalar</Button>}
+      {props.footer && <div className="sp-product-nav-footer">{props.footer}</div>}
+    </>}
   </div>;
   return <div ref={navigation} className="sp-product-nav-layout">
     {kretsrom && <div className="kr-directory-controls">

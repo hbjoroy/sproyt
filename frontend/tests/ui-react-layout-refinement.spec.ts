@@ -1,10 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
+import { useEditorialEdition } from "./support/edition";
 
 const channel = "00000000-0000-7000-8000-000000003201";
 const circle = "00000000-0000-7000-8000-000000003202";
 const messages = ["Kort melding med **utheving**.\n\nEit nytt avsnitt.", "Langt namn og status skal ikkje flytte symbola ut på ei tilfeldig rad."];
 
 async function fixture(page: Page, theme: string) {
+  await useEditorialEdition(page);
   await page.addInitScript(mode => localStorage.setItem("sproyt.theme.v1", mode), theme);
   await page.route("**/api/v1/me/favorite-circles", route => route.fulfill({ json: [] }));
   const profiles = ["Rolf Tverbakk", "Alexandra Marie Langt Mellomnamn"].map((name, i) => ({

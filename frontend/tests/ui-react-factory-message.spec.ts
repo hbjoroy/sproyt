@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { createChannelViaUi } from "./support/channel-setup";
+import { openMessageMenu } from "./support/conversation";
 
 for (const width of [390, 1280]) test(`factory message menu ${width}: exact binding, unknown reply and same-source retry`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
@@ -32,7 +33,7 @@ for (const width of [390, 1280]) test(`factory message menu ${width}: exact bind
   const sourceId = await row.getAttribute("data-message-id");
   expect(connectionReads).toBe(0);
   for (let attempt = 0; attempt < 2; attempt++) {
-    await row.getByRole("button", { name: "Fleire meldingsval", exact: true }).click();
+    await openMessageMenu(row);
     await row.getByRole("button", { name: "Start fabrikksak", exact: true }).click();
     await expect(row.getByRole("status").filter({ hasText: attempt === 0 ? "Kunne ikkje stadfeste opptaket" : "Saka er teken inn" })).toBeVisible();
   }
@@ -42,6 +43,6 @@ for (const width of [390, 1280]) test(`factory message menu ${width}: exact bind
   bound = false;
   await page.reload();
   await expect(row).toBeVisible();
-  await row.getByRole("button", { name: "Fleire meldingsval", exact: true }).click();
+  await openMessageMenu(row);
   await expect(row.getByRole("button", { name: "Start fabrikksak", exact: true })).toHaveCount(0);
 });
