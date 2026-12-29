@@ -36,6 +36,8 @@ Ein reaksjon med `:namn:` blir teken imot berre når kretsen til kanalen har emo
 
 Tabellen `circle_emojis` kjem med migrasjon 0086. Han følgjer kretsen når kretsen blir sletta. Kontoeksporten har eigne teikningar i `emojis_created`. Når ein konto blir sletta, står emojien att utan namnet på den som laga han. Oppretting og fjerning blir loggførte som `circle.emoji_created` og `circle.emoji_removed`.
 
+Migrasjonane 0085 og 0086 legg berre til kvar sin tabell. Oppgraderinga er prøvd isolert mot PostgreSQL 16 med produksjonsversjonen `7c73e3a` og den nye versjonen på same database: den gamle heldt fram medan skjemaet vart endra, las meldingar og reaksjonar frå den nye, og tålte omstart mot skjema 86. Han viser ein kretsemoji som `:namn:`. Den gamle migreringsjobben stoppar derimot mot skjema 86. Flytt difor migreringsversjonen i både canary og produksjon, og behald han når appen går tilbake til ein eldre versjon.
+
 ## Ikkje med
 
 Emojiar frå ein krets gjeld ikkje i direktemeldingar, Felles eller andre kretsar. Foto eignar seg dårleg til sporing; smia seier frå når teikninga er forenkla. Varsel, søk og innboks viser `:namn:` som tekst.
