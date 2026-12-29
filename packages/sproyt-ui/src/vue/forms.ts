@@ -1,0 +1,43 @@
+import {defineComponent,h,useId,type VNode} from 'vue';
+
+const field={label:{type:String,required:true as const},hint:String,error:String,id:String};
+const describe=(key:string,own:unknown,note:string|undefined)=>[own,note?key+'-help':undefined].filter(Boolean).join(' ')||undefined;
+const wrap=(key:string,p:{label:string;hint?:string;error?:string},control:VNode)=>h('div',{class:'sp-field'},[
+  h('label',{class:'sp-label',for:key},p.label),control,
+  (p.error||p.hint)&&h('p',{id:key+'-help',class:['sp-help',p.error&&'sp-error'],role:p.error?'alert':undefined},p.error||p.hint)
+]);
+
+/** One vertical rhythm for labels, controls and actions. */
+export const Form=defineComponent({name:'SpForm',setup:(_,{slots})=>()=>h('form',{class:'sp-form'},slots.default?.())});
+
+export const SelectField=defineComponent({name:'SpSelectField',inheritAttrs:false,props:{...field,modelValue:{type:String,default:''}},
+  emits:{'update:modelValue':(value:string)=>typeof value==='string'},
+  setup(p,{attrs,emit,slots}){const generated=useId();return()=>{const key=p.id||generated;
+    return wrap(key,p,h('select',{...attrs,id:key,class:['sp-select',attrs.class],value:p.modelValue,'aria-invalid':!!p.error||undefined,
+      'aria-describedby':describe(key,attrs['aria-describedby'],p.error||p.hint),
+      onChange:(event:Event)=>emit('update:modelValue',(event.target as HTMLSelectElement).value)},slots.default?.()));};}});
+
+export const TextAreaField=defineComponent({name:'SpTextAreaField',inheritAttrs:false,props:{...field,modelValue:{type:String,default:''},rows:{type:Number,default:3}},
+  emits:{'update:modelValue':(value:string)=>typeof value==='string'},
+  setup(p,{attrs,emit}){const generated=useId();return()=>{const key=p.id||generated;
+    return wrap(key,p,h('textarea',{...attrs,id:key,rows:p.rows,class:['sp-textarea',attrs.class],value:p.modelValue,'aria-invalid':!!p.error||undefined,
+      'aria-describedby':describe(key,attrs['aria-describedby'],p.error||p.hint),
+      onInput:(event:Event)=>emit('update:modelValue',(event.target as HTMLTextAreaElement).value)}));};}});
+
+export const FileField=defineComponent({name:'SpFileField',inheritAttrs:false,props:field,
+  emits:{select:(files:FileList|null)=>files===null||typeof files==='object'},
+  setup(p,{attrs,emit}){const generated=useId();return()=>{const key=p.id||generated;
+    return wrap(key,p,h('input',{...attrs,type:'file',id:key,class:['sp-file',attrs.class],'aria-invalid':!!p.error||undefined,
+      'aria-describedby':describe(key,attrs['aria-describedby'],p.error||p.hint),
+      onChange:(event:Event)=>emit('select',(event.target as HTMLInputElement).files)}));};}});
+
+/** `toggle` is for a choice that takes effect at once; use a checkbox when a form is saved afterwards. */
+export const CheckField=defineComponent({name:'SpCheckField',inheritAttrs:false,
+  props:{label:{type:String,required:true},hint:String,id:String,toggle:Boolean,modelValue:Boolean},
+  emits:{'update:modelValue':(value:boolean)=>typeof value==='boolean'},
+  setup(p,{attrs,emit}){const generated=useId();return()=>{const key=p.id||generated;
+    return h('div',{class:['sp-check',attrs.class],'data-toggle':p.toggle||undefined},[
+      h('label',[h('input',{...attrs,class:undefined,type:'checkbox',role:p.toggle?'switch':undefined,id:key,checked:p.modelValue,
+        'aria-describedby':describe(key,attrs['aria-describedby'],p.hint),
+        onChange:(event:Event)=>emit('update:modelValue',(event.target as HTMLInputElement).checked)}),h('span',p.label)]),
+      p.hint&&h('p',{id:key+'-help',class:'sp-help'},p.hint)]);};}});

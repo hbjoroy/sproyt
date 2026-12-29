@@ -27,6 +27,16 @@ Preserve the editorial character: warm paper or charcoal surfaces, strong destin
 
 `packages/sproyt-ui` is the maintained component source. Keep its design and component contracts aligned with the skill references. Ship package changes through a versioned frontend tarball; do not edit node_modules. Reuse `--sp-*` theme tokens in light and dark themes.
 
+Use the shared scales instead of new literal values:
+
+- Type: `--sp-type-meta` 12px, `help` 13px, `label` 14px, `body` 16px, `head` and `title` for headings. Weights are 400, 500, 600 and 700.
+- Space: `--sp-space-1` to `-6` are 4, 8, 12, 16, 24 and 32px. `--sp-gutter` is the one left edge shared by masthead, room header, timeline and composer.
+- Corners: `--sp-radius-control`, `-panel`, `-mark` and `-face` follow the edition, so a component never asks which edition it is in.
+- Lines: `--sp-line` separates content; `--sp-edge` marks something that can be filled in or pressed.
+- Colour with meaning: `--sp-primary` for the one main action on a surface, `--sp-link` for quiet actions and links, `--sp-focus` for focus and `--sp-on` for a setting that is on. Do not leave links or form controls to browser colours.
+
+Give each surface at most one primary button. Secondary actions have an edge; quiet actions are link-coloured text on the shared left edge. Destructive actions say what they remove.
+
 Body and composer text stay at 16px. Names and channel titles use 14–16px in compact layouts; contextual labels and status use 12–13px. Small metadata must remain readable and support zoom. Do not shrink primary content to make controls fit.
 
 ## Header and identity
@@ -34,6 +44,10 @@ Body and composer text stay at 16px. Names and channel titles use 14–16px in c
 Reserve space for circle and channel identity before secondary actions. Compact headers use a readable circle overline and channel title. Never abbreviate a circle to one letter as its only visible identity, and never combine manual character slicing with CSS ellipsis. Allow deliberate wrapping where useful; unusually long names remain available through an accessible title disclosure.
 
 Keep global actions and channel actions grouped, not distributed across the available width. Compact secondary channel actions may live in the existing title disclosure. Preserve inbox state, connection recovery, settings, history and thread discoverability; do not add a second navigation architecture. Menus share an icon gutter and text baseline even when an item has no icon.
+
+Pages and dialogs share one structure: PageHeader or a dialog title, then sections with rows or one form. Do not repeat the page title as a section heading. Theme receives `design`, so dialogs opened outside the shell keep the selected edition.
+
+Text from the server is translated before it is shown. Raw command names, English server wording and HTML never reach the conversation; the original wording belongs in the console.
 
 ## Responsive shell
 
@@ -59,7 +73,7 @@ Aim for 44px actual primary touch targets and 32–36px fine-pointer actions. Vi
 
 ## Validation fixtures
 
-Check 320, 390, 430, 820, 900/901 and 1440 CSS pixels, light/dark, coarse pointer and keyboard, plus enlarged text. Use long circle/channel/person names, status, early-adopter badge, edited time, reactions, threads, tables and mixed-orientation media. Verify no page-level horizontal overflow, no separated action rows, visible channel identity, menu dismissal/focus restoration and intact composer/scroll behavior. Production observations are read-only; use isolated fixtures for sending and destructive actions.
+Check 320, 390, 430, 820, 900/901 and 1440 CSS pixels, light/dark, coarse pointer and keyboard, plus enlarged text. Use long circle/channel/person names, status, early-adopter badge, edited time, reactions, threads, tables and mixed-orientation media. Verify no page-level horizontal overflow, no separated action rows, nothing sticky covering a field, visible channel identity, menu dismissal/focus restoration and intact composer/scroll behavior. Production observations are read-only; use isolated fixtures for sending and destructive actions.
 
 
 On a single-pane Kretsrom screen (600px or narrower), keep existing reactions and thread counts directly actionable. A tap on message text or its byline ellipsis reveals Reager, Svar and Fleire between that message and the next. A tap on a photo opens the original viewer. Holding text or a photo opens the personal reaction picker at the message. Keep links, media controls and status independently accessible. Svar opens the full thread composer.

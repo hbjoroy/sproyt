@@ -6,9 +6,17 @@ Package exports: `@sproyt/ui/react`, `@sproyt/ui/vue`, `@sproyt/ui/styles.css`, 
 
 | Component | Props and composition |
 |---|---|
-| Theme | `mode: light/dark/system`, `accent: citron/periwinkle`, `density: comfortable/compact`; children/default slot |
+| Theme | `mode: light/dark/system`, `accent: citron/periwinkle`, `density: comfortable/compact`, `design: editorial/kretsrom`; children/default slot. `design` also reaches dialogs and other content outside the shell. |
 | Button | `variant: primary/secondary/quiet/symbol/danger`, `busy`, `disabled`; native button attributes/events. Default type is button; submit explicitly. `symbol` keeps pressed controls visually quiet: provide an accessible name and distinguish state with icon shape plus `aria-pressed`. |
 | TextField | `label`, `hint`, `error`, `id`, native input attributes. React forwards a ref; Vue forwards attributes to the input. |
+| Form | native form attributes; one column with an even gap, capped at `--sp-form-width`. End with `.sp-form-actions`; only the submit button is `primary`. |
+| SelectField, TextAreaField | `label`, `hint`, `error`, `id`, native attributes. Same label, edge and height as TextField. |
+| FileField | `label`, `hint`, `error`, `id`, native file input attributes; keep the native input so the browser owns the file dialog |
+| CheckField | `label`, `hint`, `toggle`, native checkbox attributes. `toggle` shows a switch for a setting that applies at once; use a plain checkbox inside a form that is submitted. |
+| PageHeader | `title`, `titleId`, `backLabel`; React `onBack`, `actions`; Vue `back` with `@back`, actions slot. Back action, title and actions share one line. The React ref is the heading, so the host can announce a new page by focusing it. |
+| Section | `title`, `description`, `level: 2/3/4`; groups rows and forms beneath a quiet label |
+| Row | `label`, `detail`, native button attributes; React `leading`/`trailing`, Vue leading/trailing slots. A full-width button that leads somewhere. The detail describes the name without joining it. Use Button for an action that happens in place. |
+| MenuItem | `icon`, `tone: default/danger`, native button attributes. Place items directly in `.sp-menu`. The icon gutter is reserved even without an icon. Two short, related items may share a line in `.sp-menu-pair`. |
 | AppShell | `view: list/detail`, `navigationLabel`; React `header`, `navigation`, children; Vue named header/navigation and default slots |
 | ConversationList | `items: {id,name,group,unread?,muted?}[]`, `selectedId`, `emptyLabel`; selection callback/event |
 | Message | `author`, `time`, `dateTime?`, `status?`; body children/default slot; React `actions`, Vue actions slot for the primary toolbar; optional React `reactions`, Vue reactions slot below the body; optional React `authorContent` / Vue author slot replaces the default strong author label |
@@ -23,6 +31,21 @@ Package exports: `@sproyt/ui/react`, `@sproyt/ui/vue`, `@sproyt/ui/styles.css`, 
 `Composer` emits React `onSend(text)` / Vue `@send="handler"`. Ctrl/Cmd+Enter sends; plain Enter inserts a newline by default. `sendOnEnter` opts into Enter-send, Shift+Enter for newline. IME composition does not send. Disabled/busy/whitespace-only messages cannot send. The app controls clearing and retries.
 
 `Message` shares a full-width, subtly tinted first grid row between identity and primary actions, with its separator above the sender. The decorative layer does not capture input; body and reactions retain the canvas background.
+
+## Forms and settings pages
+
+Wrap page and dialog content in `.sp-content` (Dialog does this itself). It gives headings and paragraphs their rhythm, and turns quiet buttons into link-coloured actions whose text meets the left edge of the text above. Compose a form from Form and the field components; do not style bare controls in the host. PersonList puts actions on the person's own column at every width: a few share the name's line, more wrap together beneath it.
+
+```tsx
+<Form onSubmit={save}>
+  <TextField label="Name" value={name} onChange={event => setName(event.target.value)} />
+  <SelectField label="Kind" value={kind} onChange={event => setKind(event.target.value)}>
+    <option value="public">Open</option><option value="private">Private</option>
+  </SelectField>
+  <CheckField label="Notify members" checked={notify} onChange={event => setNotify(event.target.checked)} />
+  <div className="sp-form-actions"><Button type="submit" variant="primary" busy={saving}>Save</Button></div>
+</Form>
+```
 
 ## React
 

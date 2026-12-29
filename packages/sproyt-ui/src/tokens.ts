@@ -1,6 +1,7 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type Accent = 'citron' | 'periwinkle';
 export type Density = 'comfortable' | 'compact';
+export type Design = 'editorial' | 'kretsrom';
 export type Rsvp = 'yes' | 'maybe' | 'no';
 export interface Conversation { id: string; name: string; group: string; unread?: number; muted?: boolean }
 export interface Person { id: string; name: string; detail?: string }
