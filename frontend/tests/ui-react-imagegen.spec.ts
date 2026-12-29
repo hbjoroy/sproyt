@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { createChannelViaUi } from "./support/channel-setup";
+import { replyInThread } from "./support/conversation";
 
 // The existing review flows need the wide conversation navigation. Compact layout is exercised separately below.
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -86,9 +87,16 @@ test("Kretsrom persists across reload and reopens the hidden private workshop fr
     await button("Innstillingar").click();
     await button("Utsjånad og bruk").click();
   };
+  // Kretsrom is the standard; the editorial edition is a choice in this browser.
+  await expect(app).toHaveAttribute("data-design", "kretsrom");
+  await appearance();
+  await app.getByLabel("Bruk den redaksjonelle drakta").check();
+  await button("Tilbake til innstillingar").click();
+  await button("Lukk innstillingane").click();
+  await page.reload();
   await expect(app).toHaveAttribute("data-design", "editorial");
   await appearance();
-  await app.getByLabel("Prøv Kretsrom").check();
+  await app.getByLabel("Bruk den redaksjonelle drakta").uncheck();
   await button("Tilbake til innstillingar").click();
   await button("Lukk innstillingane").click();
   await page.reload();
@@ -111,7 +119,7 @@ test("Kretsrom persists across reload and reopens the hidden private workshop fr
   await expect(app.locator(".kr-workshop-host").getByRole("region", { name: "Private biletmeldingar" })).toBeVisible();
   await button("Skjul").click();
   await appearance();
-  await app.getByLabel("Prøv Kretsrom").uncheck();
+  await app.getByLabel("Bruk den redaksjonelle drakta").check();
   await expect(app).toHaveAttribute("data-design", "editorial");
 });
 
@@ -210,7 +218,7 @@ test("thread image command uses its references and review restores only that thr
   const input = preview.getByRole("textbox", { name: "Skriv melding" });
   await expect(input).toBeEnabled({ timeout: 15000 });
   await input.fill(rootTitle); await input.press("Control+Enter");
-  await preview.locator("[data-message-id]").filter({ hasText: rootTitle }).getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(preview.locator("[data-message-id]").filter({ hasText: rootTitle }));
   const thread = preview.locator(".sp-thread-pane");
   const reply = thread.getByRole("textbox", { name: "Svar i tråden" });
   await thread.locator('input[type="file"]').setInputFiles({ name: "reference.png", mimeType: "image/png", buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]) });
@@ -221,12 +229,13 @@ test("thread image command uses its references and review restores only that thr
   await reply.fill("Private thread caption");
   await page.reload();
   await expect(input).toBeEnabled({ timeout: 15000 });
-  await preview.locator("[data-message-id]").filter({ hasText: rootTitle }).getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(preview.locator("[data-message-id]").filter({ hasText: rootTitle }));
   await expect(reply).toHaveValue("Private thread caption");
-  await expect(thread.getByRole("region", { name: "Private biletmeldingar" })).toContainText("Trådutkast", { timeout: 15000 });
-  await thread.getByRole("button", { name: "Godta", exact: true }).click();
+  const workshop = preview.getByRole("region", { name: "Private biletmeldingar" });
+  await expect(workshop).toContainText("Trådutkast", { timeout: 15000 });
+  await workshop.getByRole("button", { name: "Godta", exact: true }).click();
   await expect(thread.getByRole("button", { name: "Fjern generated.png" })).toBeEnabled();
-  await expect(thread.getByRole("region", { name: "Private biletmeldingar" })).toHaveCount(0);
+  await expect(preview.getByRole("region", { name: "Private biletmeldingar" })).toHaveCount(0);
   await expect(reply).toHaveValue("Private thread caption");
   await expect(preview.locator(".sp-channel-pane").getByRole("button", { name: "Fjern generated.png" })).toHaveCount(0);
   expect(state.sent.filter(command => command.type === "send_message").map(command => command.payload.body)).toEqual([rootTitle]);

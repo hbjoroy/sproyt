@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { createChannelViaUi } from "./support/channel-setup";
+import { replyInThread } from "./support/conversation";
+import { useEditorialEdition } from "./support/edition";
 
 test.use({ viewport: { width: 1500, height: 900 }, isMobile: false });
 
@@ -19,7 +21,7 @@ async function openThread(page: Page, view: Awaited<ReturnType<typeof openConver
   const text = `Melding for justerbar tråd ${Date.now()}`;
   await view.composer.fill(text); await view.composer.press("Control+Enter");
   const message = view.app.locator(".sp-channel-pane [data-message-id]").filter({ hasText: text });
-  await message.getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(message);
   const reply = view.app.locator(".sp-thread-pane").getByRole("textbox", { name: "Svar i tråden" });
   await expect(reply).toBeEnabled();
   return { reply, message };
@@ -35,7 +37,7 @@ async function drag(page: Page, divider: Locator, dx: number, offset = 0) {
 
 test("thin sidebar divider has a generous hit area, bounded dragging, keyboard control and remembered width", async ({ page }) => {
   const { app, composer, sidebar } = await openConversation(page);
-  const nav = app.locator(".sp-sidebar");
+  const nav = app.locator(".sp-sidebar, .kr-directory");
   await composer.fill("Utkastet skal bli ståande");
   await expect(sidebar).toBeVisible();
   await expect(sidebar).toHaveCSS("cursor", "col-resize");
@@ -89,7 +91,7 @@ test("thread and sidebar widths share available space without losing drafts or c
   const desired = await view.threadDivider.getAttribute("aria-valuenow");
   await thread.getByRole("button", { name: "Lukk tråden", exact: true }).click();
   await expect(view.threadDivider).toHaveCount(0);
-  await message.getByRole("button", { name: "Svar i tråd", exact: true }).click();
+  await replyInThread(message);
   await expect(view.threadDivider).toHaveAttribute("aria-valuenow", desired!);
   await expect(reply).toHaveValue("Trådutkast");
   await expect(view.composer).toHaveValue("Kanalutkast");
@@ -129,7 +131,8 @@ test("responsive transitions clamp panel sizes and restore the desktop preferenc
   await page.setViewportSize({ width: 900, height: 900 });
   await expect(view.sidebar).toHaveCount(0);
   await expect(view.threadDivider).toHaveCount(0);
-  await expect(view.app.locator(".sp-sidebar")).toBeHidden();
+  // A tablet keeps the list beside the conversation, at its own fixed width.
+  await expect(view.app.locator(".kr-directory")).toBeVisible();
   await expect(reply).toHaveValue("Bevar trådutkastet ved smal vising");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(reply).toBeVisible();
@@ -154,10 +157,10 @@ test("cancelled drag and missing local storage keep resize usable", async ({ pag
   const box = (await sidebar.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + 200); await page.mouse.down();
   await page.mouse.move(box.x + 100, box.y + 200);
-  await expect(app.locator(".sp-workspace")).toHaveAttribute("data-panel-dragging", "sidebar");
+  await expect(app.locator(".sp-workspace, .kr-layout")).toHaveAttribute("data-panel-dragging", "sidebar");
   await sidebar.press("Escape"); await page.mouse.up();
   await expect(sidebar).toHaveAttribute("aria-valuenow", "276");
-  await expect(app.locator(".sp-workspace")).not.toHaveAttribute("data-panel-dragging");
+  await expect(app.locator(".sp-workspace, .kr-layout")).not.toHaveAttribute("data-panel-dragging");
   await expect(composer).toHaveValue("Bevar dette utkastet");
   await sidebar.press("End");
   await expect(sidebar).toHaveAttribute("aria-valuenow", "420");
@@ -169,7 +172,7 @@ test("cancelled drag and missing local storage keep resize usable", async ({ pag
   await page.mouse.move(capture.x - 60, capture.y + 200);
   await sidebar.evaluate(element => element.releasePointerCapture(Number(element.getAttribute("data-test-pointer"))));
   await page.mouse.move(capture.x - 80, capture.y + 200);
-  await expect(app.locator(".sp-workspace")).not.toHaveAttribute("data-panel-dragging");
+  await expect(app.locator(".sp-workspace, .kr-layout")).not.toHaveAttribute("data-panel-dragging");
   const stopped = await sidebar.getAttribute("aria-valuenow");
   await page.mouse.move(capture.x - 160, capture.y + 200); await page.mouse.up();
   await expect(sidebar).toHaveAttribute("aria-valuenow", stopped!);
@@ -189,9 +192,9 @@ for (const panel of ["sidebar", "thread"] as const) {
     await page.mouse.move(x, y); await page.mouse.down();
     await page.mouse.move(x + (panel === "sidebar" ? 60 : -60), y, { steps: 4 });
     await expect(field).toBeFocused();
-    await expect(view.app.locator(".sp-workspace")).toHaveAttribute("data-panel-dragging", panel);
+    await expect(view.app.locator(".sp-workspace, .kr-layout")).toHaveAttribute("data-panel-dragging", panel);
     await page.keyboard.press("Escape"); await page.mouse.up();
-    await expect(view.app.locator(".sp-workspace")).not.toHaveAttribute("data-panel-dragging");
+    await expect(view.app.locator(".sp-workspace, .kr-layout")).not.toHaveAttribute("data-panel-dragging");
     await expect(divider).toHaveAttribute("aria-valuenow", before!);
     await expect(reply).toBeVisible();
     await expect(field).toHaveValue("Fokus og utkast skal bli bevarte");
@@ -214,11 +217,12 @@ test("light and dark layout keep a one-pixel divider and readable content", asyn
 });
 
 test("Kretsrom keeps the remembered sidebar width, thread control and channel tools", async ({ page }) => {
+  await useEditorialEdition(page);
   const view = await openConversation(page);
   await view.sidebar.press("End");
   await view.app.getByRole("button", { name: "Innstillingar", exact: true }).click();
   await view.app.getByRole("button", { name: "Utsjånad og bruk" }).click();
-  await view.app.getByLabel("Prøv Kretsrom").check();
+  await view.app.getByLabel("Bruk den redaksjonelle drakta").uncheck();
   await view.app.getByRole("button", { name: "Tilbake til innstillingar" }).click();
   await view.app.getByRole("button", { name: "Lukk innstillingane" }).click();
   await expect(view.sidebar).toHaveAttribute("aria-valuenow", "420");

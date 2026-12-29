@@ -408,8 +408,9 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
   const container = document.createElement("section");
   container.id = "sproyt-react-preview";
   const designKey = "sproyt.design.kretsrom.v1";
-  let kretsrom = false;
-  try { kretsrom = localStorage.getItem(designKey) === "on"; } catch { /* Optional device preference. */ }
+  // Kretsrom unless this browser has chosen the editorial edition.
+  let kretsrom = true;
+  try { kretsrom = localStorage.getItem(designKey) !== "off"; } catch { /* Optional device preference. */ }
   container.dataset.design = kretsrom ? "kretsrom" : "editorial";
   function changeDesign(enabled: boolean) {
     kretsrom = enabled;
@@ -748,8 +749,8 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
           && historyState.target.page.destination.kind === "channel" && historyState.target.page.destination.channelId === memberFocus.channelId}
         appearanceContent={<><p className="sp-help">Desse visingsvala gjeld denne nettlesaren.</p>
           <section className="sp-settings-group"><h2>Tema</h2><p>Gjeldande tema: {host.theme() === "system" ? "Følg systemet" : host.theme() === "dark" ? "Mørkt" : "Lyst"}.</p><Button onClick={host.cycleTheme}>Byt tema</Button></section>
-          <section className="sp-settings-group"><h2>Designspråk</h2>
-            <CheckField label="Prøv Kretsrom" hint="Ei tettare samtalevising med vennekretsen fremst." checked={kretsrom} onChange={event => changeDesign(event.currentTarget.checked)} />
+          <section className="sp-settings-group"><h2>Drakt</h2>
+            <CheckField label="Bruk den redaksjonelle drakta" hint="Den tidlegare utsjånaden, med meir luft rundt kvar melding." checked={!kretsrom} onChange={event => changeDesign(!event.currentTarget.checked)} />
           </section>
           <section className="sp-settings-group"><h2>Meldingsvising</h2><Button onClick={() => host.setRenderMode(host.renderMode() === "raw" ? "view" : "raw")}>{host.renderMode() === "raw" ? "Vis formatert" : "Vis råtekst"}</Button></section></>}
         helpContent={<><ConnectionHealth key={owner ?? "signed-out"} details state={host.connectionHealth()} onRetry={host.retryConnection}
