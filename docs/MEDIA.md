@@ -1,5 +1,7 @@
 # Media pipeline
 
+See [private draft image warnings](image-review.md) for the opt-in Santorini review, limitations and model change checks.
+
 Sprøyt stores an immutable original and, for supported raster images larger than
 720 pixels, a bounded `preview` variant. Both are written in the same database
 transaction. A message can only attach the media object after that transaction

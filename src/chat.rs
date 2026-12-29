@@ -464,6 +464,17 @@ impl ChatEngine {
             .map_err(ChatError::from)
     }
 
+    pub(crate) async fn draft_image_size(
+        &self,
+        actor: UserId,
+        media_id: MediaId,
+    ) -> Result<i64, ChatError> {
+        self.repository
+            .draft_image_size(actor, media_id)
+            .await
+            .map_err(ChatError::from)
+    }
+
     pub async fn media_preview_state(
         &self,
         actor: UserId,

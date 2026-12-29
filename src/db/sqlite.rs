@@ -610,6 +610,27 @@ impl ChatRepository for SqliteChatRepository {
         })
     }
 
+    fn draft_image_size<'a>(
+        &'a self,
+        actor: UserId,
+        media_id: MediaId,
+    ) -> RepositoryFuture<'a, i64> {
+        Box::pin(async move {
+            sqlx::query_scalar(
+                "select m.size_bytes from media_objects m
+                 join channel_memberships cm on cm.channel_id=m.channel_id and cm.user_id=m.owner_id
+                 where m.id=? and m.owner_id=? and m.content_type like 'image/%'
+                 and not exists (select 1 from message_attachments a where a.media_id=m.id)",
+            )
+            .bind(media_id.to_string())
+            .bind(actor.to_string())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(sql_error)?
+            .ok_or(RepositoryError::NotFound)
+        })
+    }
+
     fn media_preview_state<'a>(
         &'a self,
         actor: UserId,

@@ -20,6 +20,7 @@ mod family_apps;
 )]
 mod family_apps_adapter;
 mod github;
+mod image_review;
 mod imagegen;
 mod imagegen_prompt;
 mod integration;

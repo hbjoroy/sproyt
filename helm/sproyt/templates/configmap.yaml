@@ -40,6 +40,12 @@ data:
   SPROYT_MEDIA_UPLOAD_CHANNEL_IDS: {{ join "," . | quote }}
   {{- end }}
   {{- end }}
+  {{- with .Values.config.imageReviewProfile }}
+  {{- if not $.Values.config.vllmUrl }}
+  {{- fail "imageReviewProfile requires the trusted config.vllmUrl" }}
+  {{- end }}
+  SPROYT_IMAGE_REVIEW_PROFILE: {{ . | quote }}
+  {{- end }}
   {{- with .Values.config.vllmUrl }}
   SPROYT_VLLM_URL: {{ . | quote }}
   SPROYT_IMAGEGEN_WEB_RESEARCH: {{ $.Values.config.imagegenWebResearch | quote }}

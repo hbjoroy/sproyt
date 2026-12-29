@@ -5,6 +5,7 @@ import type { ChannelTyping } from "../../channel-typing";
 import type { ComposerTarget } from "./host-adapter";
 import { openEmojiPicker } from "./emoji-picker";
 import { pastedEmoji, type SavedEmojiApi } from "../../saved-emojis";
+import { useDraftReviews } from "./draft-review";
 import { DraftComposer } from "./draft-composer";
 import { PreviewAttachments } from "./preview-media";
 import type { AgentLocationApi } from "../../agent-locations";
@@ -74,6 +75,7 @@ export function PreviewComposer({ host, target }: {
   const preparedEventDraft = useRef<{ before: string; after: string } | null>(null);
   const listId = useId();
   const state = host.composer(target);
+  const reviews = useDraftReviews(state.media);
   const input = () => container.current?.querySelector("textarea");
   const eventContextAvailable = !target.parentMessageId && Boolean(eventReferences?.suggest);
   const activeEventContext = eventContextAvailable && eventContext?.channel_id === target.channelId
@@ -266,7 +268,7 @@ export function PreviewComposer({ host, target }: {
     }}>
     <style>{eventContextCss}</style>
     {writers > 0 && <div className="sp-typing" role="status">{writers === 1 ? "Nokon skriv …" : "Fleire skriv …"}</div>}
-    <DraftComposer placeholder={target.parentMessageId ? "Svar i tråden …" : undefined} hasAttachments={state.media.length > 0} label={target.parentMessageId ? "Svar i tråden" : "Skriv melding"}
+    <DraftComposer reviewing={reviews.waiting} placeholder={target.parentMessageId ? "Svar i tråden …" : undefined} hasAttachments={state.media.length > 0} label={target.parentMessageId ? "Svar i tråden" : "Skriv melding"}
       value={state.value} onChange={value => {
         const field = input();
         if (field) updateSelection(field);
@@ -320,7 +322,7 @@ export function PreviewComposer({ host, target }: {
             {person.name} · {person.eventCode ? "#arr:" : "@"}{person.handle}{person.expandsDirect ? " · Ny gruppesamtale" : ""}
           </Button>)}
         </div>}
-        {(state.media.length > 0 || state.uploadStatus) && <PreviewAttachments media={state.media} status={state.uploadStatus}
+        {(state.media.length > 0 || state.uploadStatus) && <PreviewAttachments reviews={reviews.results} media={state.media} status={state.uploadStatus}
           busy={state.busy || state.disabled} onRemove={id => host.removeMedia(target, id)} />}
       </>}
       tools={<div className="sp-writing-tools" role="toolbar" aria-label="Skriveverktøy">

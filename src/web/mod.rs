@@ -14,6 +14,7 @@ pub(crate) mod channel_typing;
 pub(crate) mod chatbot;
 pub(crate) mod enrollment;
 pub(crate) mod http;
+pub(crate) mod image_review;
 pub(crate) mod imagegen;
 pub(crate) mod integrations;
 pub(crate) mod mcp;

@@ -70,6 +70,9 @@ config:
   processPilotHeartUrl: ""
   comfyuiUrl: ""
   vllmUrl: ""
+  # Opt in to private draft checks on this installation's trusted vLLM only.
+  # Set to muse-v1 or use --set-file config.imageReviewProfile=<tested profile JSON>.
+  imageReviewProfile: ""
   # Topic extraction is opt-in operationally; channel settings remain available.
   channelTopicsWorkerEnabled: false
   channelTopicsModel: ""

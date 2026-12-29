@@ -183,6 +183,58 @@ test("React sends real attachment-only messages and opens a full-screen zoomable
   expect(sockets).toBe(1);
 });
 
+test("draft image review waits without locking text, explains a warning and removes only the image", async ({ page }) => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  await page.route(/\/media\/[^/]+\/review(?:\?.*)?$/, async route => {
+    calls++;
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({});
+    await held;
+    await route.fulfill({json: {state: "reviewed", flags: {
+      sexual: false, violence: true, injury: true, coercion: false, sexual_violence: false, child_exploitation: false, uncertain: false
+    }}});
+  });
+  await page.goto("/?participant=review-photo&ui=react");
+  const app = page.locator("#sproyt-react-preview");
+  const input = app.getByRole("textbox", {name:"Skriv melding", exact:true});
+  await expect(input).toBeEnabled();
+  await input.focus();
+  await app.locator('input[type="file"]').setInputFiles(await photo(page));
+  await expect(app.getByText("Vurderer …")).toBeVisible();
+  await input.fill("Ikkje sendt");
+  await input.press("Control+Enter");
+  await expect(input).toHaveValue("Ikkje sendt");
+  await expect(app.locator(".sp-draft-composer button[type=submit]")).toBeDisabled();
+  release();
+  const warning = app.getByRole("button", {name:/Mogleg alvorleg vald/});
+  await expect(warning).toHaveAttribute("title", /personskade/);
+  await warning.press("Enter");
+  const dialog = page.getByRole("dialog", {name:"Sjekk biletet før du sender"});
+  await expect(dialog).toContainText("Mogleg alvorleg vald");
+  await dialog.getByRole("button", {name:"Behald i utkastet"}).click();
+  await warning.click();
+  await dialog.getByRole("button", {name:"Fjern biletet"}).click();
+  await expect(warning).toHaveCount(0);
+  await expect(input).toHaveValue("Ikkje sendt");
+  expect(calls).toBe(1);
+});
+
+test("an unavailable review stays distinct from no findings and allows sending", async ({ page }, testInfo) => {
+  const filename = `review-${testInfo.project.name}.png`;
+  await page.route(/\/media\/[^/]+\/review(?:\?.*)?$/, route => route.fulfill({ json:{state:"unknown"} }));
+  await page.goto("/?participant=review-unavailable&ui=react");
+  const app = page.locator("#sproyt-react-preview");
+  const input = app.getByRole("textbox",{ name:"Skriv melding", exact:true });
+  await expect(input).toBeEnabled();
+  await input.focus();
+  await app.locator('input[type="file"]').setInputFiles(await photo(page, filename));
+  await expect(app.getByRole("button",{ name:/Biletet vart ikkje vurdert/ })).toBeVisible();
+  await app.getByRole("button",{ name:"Send vedlegg" }).click();
+  await expect(app.locator("[data-message-id]").getByRole("img",{name:filename})).toBeVisible();
+});
+
 test("React paste uploads files, reports recoverable errors, and removes selected attachments", async ({ page }) => {
   await page.goto("/?participant=preview-media-paste&ui=react");
   const preview = page.locator("#sproyt-react-preview");
@@ -216,7 +268,7 @@ test("an in-flight thread upload stays with its root and sends once after reopen
   await expect(input).toBeEnabled({ timeout: 15000 });
   const title = `media root ${Date.now()}`;
   await input.fill(title);
-  await input.press("Enter");
+  await channel.locator(".sp-draft-composer button[type=submit]").click();
   const root = channel.locator("[data-message-id]").filter({ hasText: title });
   await root.getByRole("button", { name: "Svar i tråd", exact: true }).click();
   const thread = preview.locator(".sp-thread-pane");
@@ -257,7 +309,7 @@ test("image generation preserves uploaded references and does not publish", asyn
   await preview.locator('input[type="file"]').setInputFiles(await photo(page, "referanse.png"));
   await expect(preview.getByRole("button", { name: "Fjern referanse.png" })).toBeEnabled();
   await input.fill('/imagegen "Teikn landskapet"');
-  await input.press("Enter");
+  await preview.locator(".sp-draft-composer button[type=submit]").click();
   await expect(input).toHaveValue("");
   await expect(preview.getByRole("button", { name: "Fjern referanse.png" })).toBeEnabled();
   expect(references).toHaveLength(1);

@@ -7,7 +7,7 @@ import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type C
 export function DraftComposer({ value, onChange, onSend, label, leading, tools,
   toolsLabel = "Skriveverktøy", placeholder, hint,
   disabled = false, busy = false, error, sendOnEnter = false,
-  hasAttachments = false }: ComponentProps<typeof Composer> & { hasAttachments?: boolean }) {
+  hasAttachments = false, reviewing = false }: ComponentProps<typeof Composer> & { hasAttachments?: boolean; reviewing?: boolean }) {
   const kretsrom = useContext(KretsromContext);
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -57,7 +57,7 @@ export function DraftComposer({ value, onChange, onSend, label, leading, tools,
     if (!value.trim() && !hasAttachments && !busy) setToolsOpen(false);
   }, [value, hasAttachments, busy]);
   const submit = () => {
-    if (!disabled && !busy && (value.trim() || hasAttachments)) onSend(value.trim());
+    if (!disabled && !busy && !reviewing && (value.trim() || hasAttachments)) onSend(value.trim());
   };
   const fieldElement = <textarea ref={field} id={id} className="sp-textarea" rows={1} value={value}
       onChange={event => onChange(event.currentTarget.value)} placeholder={placeholder ?? (kretsrom ? `Skriv i ${kretsrom.title} …` : "Skriv ei melding …")}
@@ -70,7 +70,7 @@ export function DraftComposer({ value, onChange, onSend, label, leading, tools,
       }} />;
   const toolButton = tools && <Button variant="quiet" aria-label={toolsLabel} title={toolsLabel} aria-controls={`${id}-tools`}
         aria-expanded={toolsOpen} onClick={() => setToolsOpen(open => !open)}>＋</Button>;
-  const sendButton = <Button type="submit" variant="primary" disabled={disabled || (!value.trim() && !hasAttachments)} busy={busy}
+  const sendButton = <Button type="submit" variant="primary" disabled={disabled || reviewing || (!value.trim() && !hasAttachments)} busy={busy}
         aria-label={hasAttachments && !value.trim() ? "Send vedlegg" : "Send ↑"} title="Send melding">
         <span aria-hidden="true">{busy ? "…" : "↑"}</span>
       </Button>;

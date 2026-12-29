@@ -243,6 +243,14 @@ pub trait ChatRepository: ProfileRepository {
         offset: u64,
         length: usize,
     ) -> RepositoryFuture<'a, Vec<u8>>;
+    /// Only the uploader, while still a member and before attachment, can ask for a review.
+    fn draft_image_size<'a>(
+        &'a self,
+        _actor: UserId,
+        _media_id: MediaId,
+    ) -> RepositoryFuture<'a, i64> {
+        Box::pin(async { Err(RepositoryError::NotFound) })
+    }
     fn media_preview_state<'a>(
         &'a self,
         actor: UserId,

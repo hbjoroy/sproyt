@@ -471,6 +471,11 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
             "/api/v1/imagegen/{id}/review",
             post(crate::web::imagegen::review),
         )
+        .route(
+            "/api/v1/media/{id}/review",
+            post(crate::web::image_review::review)
+                .layer(axum::Extension(crate::image_review::Service::from_env())),
+        )
         .route("/api/v1/media/{id}", get(download_media))
         .route(
             "/api/v1/media/{id}/download",

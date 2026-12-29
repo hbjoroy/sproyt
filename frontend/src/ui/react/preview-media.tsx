@@ -2,6 +2,7 @@ import { Button, Dialog, Status } from "@sproyt/ui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaObject } from "../../types";
 import { ImageDownloadLink } from "./image-download-link";
+import { DraftReview, type useDraftReviews } from "./draft-review";
 import { ImageViewer } from "./image-viewer";
 
 import { useConversationImageGallery } from "./conversation-image-gallery";
@@ -81,7 +82,8 @@ function MediaFigure({ id, contentType, name, onOpen, fullResolution = false }: 
   </figure>;
 }
 
-export function PreviewAttachments({ media, status, busy, onRemove }: {
+export function PreviewAttachments({ media, status, busy, onRemove, reviews }: {
+  reviews: ReturnType<typeof useDraftReviews>["results"];
   media: readonly MediaObject[]; status?: string; busy: boolean; onRemove: (id: string) => void;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -93,6 +95,8 @@ export function PreviewAttachments({ media, status, busy, onRemove }: {
         {item.content_type.startsWith("image/") ? <PreviewImage id={item.id} name="" /> : <span aria-hidden="true">▶</span>}
       </button>
       <span className="sp-draft-filename" title={item.original_filename}>{item.original_filename}</span>
+      {item.content_type.startsWith("image/") && <DraftReview result={reviews.get(item.id)}
+        file={item.original_filename} busy={busy} remove={() => onRemove(item.id)} />}
       <Button variant="quiet" disabled={busy} aria-label={`Fjern ${item.original_filename}`} title={`Fjern ${item.original_filename}`}
         onClick={() => onRemove(item.id)}><span aria-hidden="true">×</span></Button>
     </div>)}

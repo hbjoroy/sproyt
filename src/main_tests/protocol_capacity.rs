@@ -1709,7 +1709,7 @@ async fn start_test_server(
     (address, server)
 }
 
-async fn start_test_server_with_state(
+pub(super) async fn start_test_server_with_state(
     repository: Arc<SqliteChatRepository>,
     websocket_idle_timeout: Duration,
 ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>, AppState) {

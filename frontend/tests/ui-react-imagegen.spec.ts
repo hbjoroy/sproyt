@@ -54,6 +54,29 @@ async function fixture(page: Page) {
   return { sent, submissions, polls: () => polls, holdPoll: (promise: Promise<void>) => { holdPoll = promise; }, sockets: () => sockets, fail: () => { failReview = true; }, hold: (promise: Promise<void>) => { holdReview = promise; } };
 }
 
+test("accepted generated images use the draft review and never auto-send", async ({ page }) => {
+  const state = await fixture(page);
+  await page.route(/\/api\/v1\/media\/[^/]+\/review(?:\?.*)?$/, async route => {
+    expect(route.request().url()).toContain(mediaId);
+    await route.fulfill({json: {state:"reviewed", flags: {
+      sexual: false, violence: false, injury: false, coercion: false, sexual_violence: false,
+      child_exploitation: true, uncertain: true
+    }}});
+  });
+  await page.goto("/?participant=generated-warning");
+  const app = page.locator("#sproyt-react-preview");
+  const input = app.getByRole("textbox", { name: "Skriv melding" });
+  await input.fill('/imagegen "A sea view"');
+  await input.press("Control+Enter");
+  await app.getByRole("button",{name:"Godta",exact:true}).click();
+  await app.getByRole("button",{name:/Mogleg seksuell utnytting av barn/}).click();
+  const dialog = page.getByRole("dialog",{name:"Sjekk biletet før du sender"});
+  await expect(dialog).toContainText("Modellen er usikker");
+  await dialog.getByRole("button",{name:"Fjern biletet"}).click();
+  await expect(app.getByRole("button",{name:"Fjern generated.png"})).toHaveCount(0);
+  expect(state.sent.filter(command => command.type === "send_message")).toHaveLength(0);
+});
+
 test("Kretsrom persists across reload and reopens the hidden private workshop from the composer", async ({ page }) => {
   await fixture(page);
   await page.goto("/?participant=kretsrom-workshop");
