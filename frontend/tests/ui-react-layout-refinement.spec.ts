@@ -53,7 +53,7 @@ for (const width of [320, 390, 430, 820, 900, 901, 1440]) for (const theme of ["
       await expect(app.getByRole("navigation", { name: "Samtalar", exact: true })).toBeHidden();
       await title.click();
       const menu = app.getByRole("group", { name: "Samtaleinformasjon", exact: true });
-      await expect(menu.getByRole("button", { name: "Kanaldetaljar", exact: true })).toBeVisible();
+      await expect(menu.getByRole("button", { name: "Om kanalen", exact: true })).toBeVisible();
       await expect(menu.getByRole("button", { name: "Kanalval", exact: true })).toHaveCount(0);
       await page.keyboard.press("Escape");
       await expect(menu).toBeHidden();

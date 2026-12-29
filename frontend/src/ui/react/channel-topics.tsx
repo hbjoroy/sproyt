@@ -45,10 +45,9 @@ export function ChannelTopicSetting({ api, owner, channelId }: TopicScope) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   if (!summary?.can_manage && !error) return null;
-  return <section className="sp-settings-group" aria-label="Automatiske emne">
-    <h3>Automatiske emne</h3>
+  return <section aria-label="Automatiske emne">
     {summary?.can_manage && <>
-      <CheckField toggle label="Vis automatiske emne" hint="Vis emne som går att i meldingane i denne samtalen." checked={summary.enabled} disabled={saving} onChange={event => {
+      <CheckField toggle label="Vis automatiske emne" hint="Emne som går att i meldingane, blir viste øvst i samtalen." checked={summary.enabled} disabled={saving} onChange={event => {
         const next = event.currentTarget.checked;
         setSaving(true);
         setSaveError(false);

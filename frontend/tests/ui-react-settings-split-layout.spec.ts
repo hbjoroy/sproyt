@@ -58,7 +58,7 @@ test("circle settings retain their category while channel details use their own 
   await preview.locator(".sp-workspace-page-body").getByRole("button", { name: "Alle medlemmer", exact: true }).click();
   await expect(administration).toHaveAttribute("aria-current", "page");
   await navigation.getByRole("searchbox", { name: "Søk i innstillingar" }).fill("Kanaldetaljar");
-  await navigation.getByRole("button", { name: "Kanaldetaljar, medlemmer og integrasjonar", exact: true }).click();
+  await navigation.getByRole("button", { name: "Om kanalen", exact: true }).click();
   await expect(preview.locator("[data-workspace-page]")).toBeVisible();
   await expect(preview.getByRole("navigation", { name: "Innstillingskategoriar" })).toHaveCount(0);
 });

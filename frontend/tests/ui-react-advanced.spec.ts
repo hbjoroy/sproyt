@@ -79,7 +79,7 @@ test("feature flags hide agent/Heart and member role hides Grafana", async ({ pa
   await preview.getByRole("button", { name: "Innstillingar", exact: true }).click();
   await expect(preview.getByRole("button", { name: "Tilgang for eksterne agentar", exact: true })).toHaveCount(0);
   await expect(preview.getByRole("button", { name: "Heart og planlegging", exact: true })).toHaveCount(0);
-  await menu(preview, "Kanaldetaljar, medlemmer og integrasjonar");
+  await menu(preview, "Om kanalen");
   await expect(preview.getByRole("button", { name: "Lag Grafana-nøkkel" })).toHaveCount(0);
 });
 
@@ -89,7 +89,7 @@ test("real short-lived agent grants both scopes, clears secret on close and reta
   page.on("websocket", () => sockets++);
   page.on("request", request => { if (request.url().includes("/grants")) grants.push(request.postDataJSON()); });
   const preview = await enter(page);
-  await menu(preview, "Kanaldetaljar, medlemmer og integrasjonar");
+  await menu(preview, "Om kanalen");
   await expect(preview.getByRole("button", { name: "Lag kortliva tilgang" })).toHaveCount(0);
   await closeManagedDialog(page);
   await expect(preview.getByRole("button", { name: "Tilgang for eksterne agentar", exact: true })).toHaveCount(0);
@@ -239,8 +239,10 @@ test("Grafana creation retries, exposes token once and clears it on details clos
     return route.continue();
   });
   const preview = await enter(page); await owner(preview);
-  await menu(preview, "Kanaldetaljar, medlemmer og integrasjonar");
-  const dialog = destinationSurface(preview, "Kanaldetaljar: Prat", true);
+  await menu(preview, "Om kanalen");
+  const dialog = destinationSurface(preview, "Om Prat", true);
+  const advanced = dialog.locator("summary", { hasText: "Avansert" });
+  await advanced.click();
   await dialog.getByRole("button", { name: "Lag Grafana-nøkkel" }).click();
   await expect(dialog).toContainText("Grafana er mellombels utilgjengeleg");
   await dialog.getByRole("button", { name: "Lag Grafana-nøkkel" }).click();
@@ -250,7 +252,9 @@ test("Grafana creation retries, exposes token once and clears it on details clos
   await expect(dialog).toContainText("Grafana-token er kopiert.");
   if (browserName === "chromium") expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(token);
   await closeManagedDialog(page);
-  await menu(preview, "Kanaldetaljar, medlemmer og integrasjonar");
+  await menu(preview, "Om kanalen");
+  await advanced.click();
+  await expect(dialog.getByRole("button", { name: "Lag Grafana-nøkkel" })).toBeVisible();
   await expect(dialog.getByLabel("Grafana-token", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => JSON.stringify({ local: localStorage, session: sessionStorage }))).not.toContain(token);
 });

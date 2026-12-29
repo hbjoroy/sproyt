@@ -162,7 +162,7 @@ test("channel owners can disable topics", async ({ page }) => {
   const { app, writes } = await setup(page);
   await expect(app.getByRole("group", { name: "Filtrer meldingar" })).toBeVisible();
   await capturePreview(page, app, process.env.SPROYT_TOPICS_LIGHT_SCREENSHOT);
-  await (await openChannelMenu(app)).getByRole("button", { name: "Kanaldetaljar", exact: true }).click();
+  await (await openChannelMenu(app)).getByRole("button", { name: "Om kanalen", exact: true }).click();
   const control = app.getByRole("switch", { name: "Vis automatiske emne" });
   await expect(control).toBeChecked();
   await control.click();
@@ -177,7 +177,7 @@ test("members can filter with no channel topic setting control", async ({ page }
   const { app, writes } = await setup(page, false);
   await expect(app.getByRole("button", { name: "Tur", exact: true })).toBeVisible();
   const summary = page.waitForResponse(response => response.url().includes("/topics?") && response.request().method() === "GET");
-  await (await openChannelMenu(app)).getByRole("button", { name: "Kanaldetaljar", exact: true }).click();
+  await (await openChannelMenu(app)).getByRole("button", { name: "Om kanalen", exact: true }).click();
   await summary;
   await expect(app.getByRole("switch", { name: "Vis automatiske emne" })).toHaveCount(0);
   expect(writes).toEqual([]);
@@ -196,7 +196,7 @@ for (const width of [390, 1440]) test(`channel menu labels share a text edge at 
     }
     throw new Error("menu action needs a label");
   };
-  const edge = await menu.getByRole("button", { name: "Kanaldetaljar", exact: true }).evaluate(textEdge);
+  const edge = await menu.getByRole("button", { name: "Om kanalen", exact: true }).evaluate(textEdge);
   const more = menu.locator("summary", { hasText: "Fleire val" });
   expect(await more.evaluate(textEdge)).toBeCloseTo(edge, 0);
   expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44);

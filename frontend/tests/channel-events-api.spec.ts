@@ -156,8 +156,8 @@ test("real event backend and React UI retain rich messages, RSVP, aliases, media
     cancelled: false, location: "Ny sal", my_rsvp: "following", cover_media_id: mediaId, aliases: expect.arrayContaining(["konsert"])
   });
   await openChannelMenu(app);
-  await app.getByRole("button", { name: "Kanaldetaljar", exact: true }).click();
-  const settings = destinationSurface(app, "Kanaldetaljar: Ekte arrangementsprøve", true);
+  await app.getByRole("button", { name: "Om kanalen", exact: true }).click();
+  const settings = destinationSurface(app, "Om Ekte arrangementsprøve", true);
   const availability = settings.getByRole("switch", { name: "Arrangement", exact: true });
   await expect(availability).toBeChecked(); await availability.click(); await expect(availability).not.toBeChecked();
   await settings.getByRole("button", { name: "Lukk", exact: true }).click();

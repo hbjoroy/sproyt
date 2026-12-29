@@ -213,7 +213,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
     ] },
     { title: "Samtalar", rows: [
       { label: "Ny direktemelding", detail: "Finn ein person og start ei samtale", target: { kind: "community", destination: { kind: "people" } } },
-      ...(snapshot.activeChannel ? [{ label: "Kanaldetaljar, medlemmer og integrasjonar", detail: `${snapshot.activeChannel.circle_id ? snapshot.circles.find(circle => circle.id === snapshot.activeChannel!.circle_id)?.name ?? "Krets" : "Felles"} / ${snapshot.activeChannel.name}`, target: { kind: "community", destination: { kind: "channel", channelId: snapshot.activeChannel.id } } } as SettingsRow] : [])
+      ...(snapshot.activeChannel ? [{ label: "Om kanalen", aliases: "kanaldetaljar kanalinnstillingar medlemmer varsel agentar integrasjonar", detail: `${snapshot.activeChannel.circle_id ? snapshot.circles.find(circle => circle.id === snapshot.activeChannel!.circle_id)?.name ?? "Krets" : "Felles"} / ${snapshot.activeChannel.name}`, target: { kind: "community", destination: { kind: "channel", channelId: snapshot.activeChannel.id } } } as SettingsRow] : [])
     ] },
     { title: "Integrasjonar og prosessar", rows: [
       ...(capabilities.agent ? [{ label: "Tilgang for eksterne agentar", detail: "Kanalrettar og nøklar for MCP-klientar", target: { kind: "advanced", feature: "agent", channelId: snapshot.activeChannel?.id }, aliases: "agenttilgang credential" } as SettingsRow] : []),

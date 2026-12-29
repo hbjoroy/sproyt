@@ -198,7 +198,7 @@ test("compact toolbar and writing tools stay accessible without shrinking the co
   await composer.fill("Bevar mobilutkastet");
   const height = (await channel.locator(".sp-timeline").boundingBox())!.height;
   const channelMenu = await openChannelMenu(app);
-  await expect(channelMenu.getByRole("button", { name: "Kanaldetaljar", exact: true })).toBeVisible();
+  await expect(channelMenu.getByRole("button", { name: "Om kanalen", exact: true })).toBeVisible();
   await app.getByRole("button", { name: "Innstillingar", exact: true }).click();
   await app.getByRole("button", { name: "Utsjånad og bruk", exact: true }).click();
   await app.getByRole("button", { name: "Byt tema", exact: true }).click();

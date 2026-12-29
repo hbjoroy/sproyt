@@ -39,7 +39,7 @@ test("management directory contains focus, cancels with Escape and does not muta
 
 for (const [label, title] of [
   ["Ny direktemelding", /Ny direktemelding/],
-  ["Kanaldetaljar, medlemmer og integrasjonar", /Kanaldetaljar:/],
+  ["Om kanalen", /^Om /],
   ["Administrer krets", /Vel krets/],
 ] as const) {
   test(`management opens ${label} in React without reconnecting or losing draft`, async ({ page }) => {

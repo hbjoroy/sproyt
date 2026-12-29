@@ -89,5 +89,5 @@ test("a new channel says who can join, and what it is for", async ({ page }) => 
   expect(created?.payload).toMatchObject({ kind: "public" });
   const channel = new URL(page.url()).searchParams.get("channel");
   await page.goto(`/?participant=${participant}&ui=react&view=settings&section=community&task=channel&channel=${channel}`);
-  await expect(destinationSurface(app, "Kanaldetaljar: Bokprat")).toContainText("Bøkene vi les no");
+  await expect(destinationSurface(app, "Om Bokprat")).toContainText("Bøkene vi les no");
 });

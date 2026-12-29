@@ -24,7 +24,7 @@ for (const compact of [false, true]) {
     await page.setViewportSize({ width: compact ? 400 : 1580, height: 980 });
     await expect(menu).toBeHidden();
     await trigger.click();
-    await menu.getByRole("button", { name: "Kanaldetaljar", exact: true }).click();
+    await menu.getByRole("button", { name: "Om kanalen", exact: true }).click();
     await expect(menu).toBeHidden();
     await expect(preview.locator("[data-workspace-page]")).toBeVisible();
     await expect(preview.getByRole("navigation", { name: "Innstillingskategoriar" })).toHaveCount(0);

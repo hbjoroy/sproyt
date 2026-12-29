@@ -355,7 +355,7 @@ function ChannelActions({ snapshot, host, compact = false, inlineOpen, onInlineC
         setOpen(visible);
         if (!visible) { const more = panel.current?.querySelector("details"); if (more) more.open = false; }
       }}>
-      <MenuItem icon={<ChannelMembersIcon />} onClick={() => openDetails("about")}>Kanaldetaljar</MenuItem>
+      <MenuItem icon={<ChannelMembersIcon />} onClick={() => openDetails("about")}>Om kanalen</MenuItem>
       {mayManageAgents && <MenuItem onClick={() => openDetails("agents")}>Agentar i kanalen</MenuItem>}
       {["owner", "moderator"].includes(channel.role) && <MenuItem icon={<ChannelMembersIcon />}
         onClick={() => openDetails("members", true)}>Legg til eller inviter kanalmedlem</MenuItem>}

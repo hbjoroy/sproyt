@@ -2,6 +2,7 @@ import { openChannelMenu } from "./support/channel-menu";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { destinationSurface } from "./support/destination-surface";
+import { openPersonMenu } from "./support/person-menu";
 
 const circleId = "00000000-0000-7000-8000-000000008711";
 const channelId = "00000000-0000-7000-8000-000000008712";
@@ -62,8 +63,8 @@ async function setup(page: Page, channelRole: string, circleRole: string, withAg
   await expect(preview.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
   await openChannelMenu(preview);
   await preview.getByRole("group", { name: "Kanalval: Privat kanalflate", exact: true })
-    .getByRole("button", { name: "Kanaldetaljar", exact: true }).click();
-  return { failHide: () => { failNextHide = true; }, surface: destinationSurface(preview, "Kanaldetaljar: Privat kanalflate", true), reads: () => reads, writes, governanceWrites, revoke: () => { currentRole = "member"; roles.set("channel-settings-owner", "member"); } };
+    .getByRole("button", { name: "Om kanalen", exact: true }).click();
+  return { failHide: () => { failNextHide = true; }, surface: destinationSurface(preview, "Om Privat kanalflate", true), reads: () => reads, writes, governanceWrites, revoke: () => { currentRole = "member"; roles.set("channel-settings-owner", "member"); } };
 }
 
 
@@ -71,18 +72,21 @@ test("moderator can hide globally and step down; no authority remains after fres
   await page.setViewportSize({ width: 1440, height: 900 });
   const server = await setup(page, "moderator", "member");
   await server.surface.getByRole("button", { name: "Gøym kanalen for alle", exact: true }).click();
-  await expect(server.surface.getByRole("button", { name: "Ta fram kanal", exact: true })).toBeVisible();
+  await expect(server.surface.getByRole("button", { name: "Ta fram kanalen", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Gøymde kanalar (1)", exact: true })).toHaveCount(0);
   const circle = page.locator(`[data-conversation-group="circle:${circleId}"]`);
   await expect(circle.getByRole("button", { name: "Andre kanalar (1)", exact: true })).toHaveAttribute("aria-expanded", "true");
   await expect(circle.getByRole("button", { name: "# Privat kanalflate", exact: true })).toBeVisible();
   await server.surface.getByRole("tab", { name: "Medlemmer", exact: true }).click();
-  await server.surface.getByRole("button", { name: "Gjer Kari til moderator", exact: true }).click();
-  await expect(server.surface.getByRole("button", { name: "Fjern moderatorrettar for Kari", exact: true })).toHaveCount(0);
-  await server.surface.getByRole("button", { name: "Tre ut som moderator", exact: true }).click();
-  await expect(server.surface.getByRole("button", { name: "Tre ut som moderator", exact: true })).toHaveCount(0);
-  await server.surface.getByRole("tab", { name: "Om", exact: true }).click();
-  await expect(server.surface.getByRole("button", { name: "Ta fram kanal", exact: true })).toHaveCount(0);
+  await (await openPersonMenu(server.surface, "Kari")).getByRole("button", { name: "Gjer til moderator", exact: true }).click();
+  await expect(server.surface).toContainText("Kari er moderator.");
+  // Only the owner can take the role back from another moderator.
+  await expect((await openPersonMenu(server.surface, "Kari")).getByRole("button", { name: /moderator/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await (await openPersonMenu(server.surface, "Du")).getByRole("button", { name: "Tre av som moderator", exact: true }).click();
+  await expect(server.surface.getByRole("listitem").filter({ hasText: "Deg" })).not.toContainText("Moderator");
+  await server.surface.getByRole("tab", { name: "Oversikt", exact: true }).click();
+  await expect(server.surface.getByRole("button", { name: "Ta fram kanalen", exact: true })).toHaveCount(0);
   expect(server.governanceWrites).toEqual([{ hidden: true }, { role: "moderator" }, { role: "member" }]);
 });
 
@@ -94,14 +98,14 @@ test("stale directory role cannot authorize controls after focus revalidation", 
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(server.surface.getByRole("button", { name: "Gøym kanalen for alle", exact: true })).toHaveCount(0);
   await server.surface.getByRole("tab", { name: "Medlemmer", exact: true }).click();
-  await expect(server.surface.getByRole("button", { name: "Gjer Kari til moderator", exact: true })).toHaveCount(0);
+  await expect((await openPersonMenu(server.surface, "Kari")).getByRole("button", { name: /moderator/ })).toHaveCount(0);
   expect(server.governanceWrites).toEqual([]);
 });
 
 for (const role of ["owner", "moderator"]) test(`${role} can retry a failed restore without losing the action`, async ({ page }) => {
   const server = await setup(page, role, "member");
   await server.surface.getByRole("button", { name: "Gøym kanalen for alle", exact: true }).click();
-  const restore = server.surface.getByRole("button", { name: "Ta fram kanal", exact: true });
+  const restore = server.surface.getByRole("button", { name: "Ta fram kanalen", exact: true });
   await expect(restore).toBeVisible();
   server.failHide();
   await restore.click();
@@ -114,7 +118,7 @@ for (const role of ["owner", "moderator"]) test(`${role} can retry a failed rest
 
 test("ordinary members cannot restore a channel", async ({ page }) => {
   const server = await setup(page, "member", "owner", false, true);
-  await expect(server.surface.getByRole("button", { name: "Ta fram kanal", exact: true })).toHaveCount(0);
+  await expect(server.surface.getByRole("button", { name: "Ta fram kanalen", exact: true })).toHaveCount(0);
   await expect(server.surface.getByRole("button", { name: "Gøym kanalen for alle", exact: true })).toHaveCount(0);
   expect(server.governanceWrites).toEqual([]);
 });

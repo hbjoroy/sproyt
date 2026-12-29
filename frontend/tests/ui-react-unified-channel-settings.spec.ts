@@ -37,51 +37,53 @@ async function setup(page: Page, channelRole: string, circleRole: string, withAg
   await expect(preview.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
   await openChannelMenu(preview);
   await preview.getByRole("group", { name: "Kanalval: Privat kanalflate", exact: true })
-    .getByRole("button", { name: "Kanaldetaljar", exact: true }).click();
-  return { surface: destinationSurface(preview, "Kanaldetaljar: Privat kanalflate", true), reads: () => reads, writes };
+    .getByRole("button", { name: "Om kanalen", exact: true }).click();
+  return { surface: destinationSurface(preview, "Om Privat kanalflate", true), reads: () => reads, writes };
 }
 
 test("one channel surface keeps members, access and notifications together without implicit agent changes", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const server = await setup(page, "moderator", "member");
-  const navigation = server.surface.getByRole("tablist", { name: "Kanalinnstillingar", exact: true });
-  for (const name of ["Om", "Medlemmer", "Agentar", "Varsel"]) await expect(navigation.getByRole("tab", { name, exact: true })).toBeVisible();
+  const navigation = server.surface.getByRole("tablist", { name: "Om kanalen", exact: true });
+  for (const name of ["Oversikt", "Medlemmer", "Agentar"]) await expect(navigation.getByRole("tab", { name, exact: true })).toBeVisible();
   expect(server.reads()).toBe(0);
   await navigation.getByRole("tab", { name: "Agentar", exact: true }).click();
   await expect(server.surface).toContainText("Ingen agentar i kretsen enno.");
   expect(server.reads()).toBe(1);
   expect(server.writes).toEqual([]);
-  await expect(server.surface.getByRole("button", { name: "Opne agentoppsett for denne kanalen", exact: true })).toHaveCount(0);
-  await navigation.getByRole("tab", { name: "Varsel", exact: true }).click();
-  await expect(navigation.getByRole("tab", { name: "Varsel", exact: true })).toHaveAttribute("aria-selected", "true");
-  await expect(server.surface.getByRole("heading", { name: "Dine varsel for denne kanalen", exact: true })).toBeVisible();
+  await expect(server.surface.getByRole("button", { name: "Opne agentoppsettet", exact: true })).toHaveCount(0);
+  await navigation.getByRole("tab", { name: "Oversikt", exact: true }).click();
+  await expect(navigation.getByRole("tab", { name: "Oversikt", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(server.surface.getByRole("switch", { name: "Varsel frå denne kanalen", exact: true })).toBeVisible();
   await expect(server.surface.getByRole("heading", { name: "Agentar", exact: true })).toBeHidden();
 });
 
 test("circle owner with a private channel member role cannot use private agent access", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const server = await setup(page, "member", "owner");
-  await server.surface.getByRole("tablist", { name: "Kanalinnstillingar", exact: true }).getByRole("tab", { name: "Agentar", exact: true }).click();
+  await server.surface.getByRole("tablist", { name: "Om kanalen", exact: true }).getByRole("tab", { name: "Agentar", exact: true }).click();
   expect(server.reads()).toBe(0);
   await expect(server.surface.getByRole("button", { name: "Vis agenttilgang", exact: true })).toHaveCount(0);
-  await expect(server.surface.getByRole("button", { name: "Opne agentoppsett for denne kanalen", exact: true })).toHaveCount(0);
+  await expect(server.surface.getByRole("button", { name: "Opne agentoppsettet", exact: true })).toHaveCount(0);
 });
 test("channel section tabs preserve unfinished description and member searches and support keyboard selection", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { surface } = await setup(page, "owner", "owner");
-  const tabs = surface.getByRole("tablist", { name: "Kanalinnstillingar", exact: true });
-  const description = surface.getByLabel("Kanalomtale (Markdown)");
+  const tabs = surface.getByRole("tablist", { name: "Om kanalen", exact: true });
+  await surface.getByRole("button", { name: "Rediger", exact: true }).click();
+  const description = surface.getByRole("textbox", { name: "Kva er kanalen til?", exact: true });
   await description.fill("Omtale som ikkje er lagra");
   await tabs.getByRole("tab", { name: "Medlemmer", exact: true }).click();
   await expect(description).toBeHidden();
-  await surface.getByRole("searchbox", { name: "Finn kanalmedlem", exact: true }).fill("Søk som skal stå");
-  await tabs.getByRole("tab", { name: "Om", exact: true }).click();
+  await surface.getByRole("button", { name: "Legg til", exact: true }).click();
+  await surface.getByRole("searchbox", { name: "Finn person", exact: true }).fill("Søk som skal stå");
+  await tabs.getByRole("tab", { name: "Oversikt", exact: true }).click();
   await expect(description).toHaveValue("Omtale som ikkje er lagra");
-  await tabs.getByRole("tab", { name: "Om", exact: true }).focus();
+  await tabs.getByRole("tab", { name: "Oversikt", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(tabs.getByRole("tab", { name: "Medlemmer", exact: true })).toBeFocused();
   await expect(tabs.getByRole("tab", { name: "Medlemmer", exact: true })).toHaveAttribute("aria-selected", "true");
-  await expect(surface.getByRole("searchbox", { name: "Finn kanalmedlem", exact: true })).toHaveValue("Søk som skal stå");
+  await expect(surface.getByRole("searchbox", { name: "Finn person", exact: true })).toHaveValue("Søk som skal stå");
 });
 test("circle manager opens the named agent directly with the current channel selected", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

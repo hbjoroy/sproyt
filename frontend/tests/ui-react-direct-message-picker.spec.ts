@@ -183,10 +183,10 @@ for (const group of [false, true]) test(`${group ? "group" : "one-to-one"} detai
   const dialog = destinationSurface(page, "Om samtalen", true);
   await expect(dialog.getByRole("heading", { name: group ? "Ada Lovelace, Grace Hopper og meg" : "Ada Lovelace", exact: true })).toBeVisible();
   await expect(dialog).toContainText(group ? "Gruppesamtale" : "Direktemelding");
-  await expect(dialog).toContainText("Vanlege kanaltypar og kanalroller gjeld ikkje her");
-  await expect(dialog).toContainText("Den opphavlege samtalen og meldingane hennar blir bevarte");
-  await expect(dialog.getByRole("region", { name: "Legg til kanalmedlem", exact: true })).toHaveCount(0);
-  await expect(dialog.getByLabel("Kanalomtale (Markdown)")).toHaveCount(0);
+  await expect(dialog).toContainText("kan du starte ei ny gruppesamtale. Denne blir verande slik ho er.");
+  await expect(dialog.getByRole("tab")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Legg til", exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /^(Skriv noko|Rediger)$/ })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Forlat kanalen", exact: true })).toHaveCount(0);
   const memberReads = server.commands.filter(command => command.type === "list_channel_users");
   expect(memberReads.length).toBeGreaterThanOrEqual(1);

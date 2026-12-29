@@ -30,6 +30,7 @@ for (const width of [390,1280]) test(`normal owner setup survives canonical navi
  await expect.poll(()=>page.evaluate(()=>new URL(location.href).searchParams.has("factory_setup"))).toBe(false);
  await expect.poll(()=>run('setupHarness.pending()')).toBe(1);
  await run('setupHarness.resolve(0,{connected:false,setup_allowed:true})');
+ await page.locator("summary",{hasText:"Avansert"}).click();
  const action=page.getByRole("button",{name:/Kople Programvarefabrikken/});await expect(action).toBeVisible();
  expect(await run('setupHarness.writes()')).toBe(0);await action.click();
  await expect(page.getByText("Programvarefabrikken er kopla til kanalen.")).toBeVisible();

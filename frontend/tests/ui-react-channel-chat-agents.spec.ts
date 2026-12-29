@@ -116,7 +116,7 @@ async function openAgents(page: Page) {
   await openChannelMenu(preview);
   await preview.getByRole("group", { name: "Kanalval: Privat arbeid", exact: true })
     .getByRole("button", { name: "Agentar i kanalen", exact: true }).click();
-  return destinationSurface(preview, "Kanaldetaljar: Privat arbeid", true);
+  return destinationSurface(preview, "Om Privat arbeid", true);
 }
 
 test("private channel selection keeps confirmed checkbox state during errors, reloads current choices and honours rollout gate at narrow width", async ({ page }) => {

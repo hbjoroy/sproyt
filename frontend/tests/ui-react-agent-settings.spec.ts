@@ -317,7 +317,7 @@ test("the channel-menu entry fences pending reads across two administrators and 
   await page.goto(`/?participant=agent-settings-owner&channel=${privateChannel}`);
   const preview = page.locator("#sproyt-react-preview");
   await expect(preview.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
-  const access = destinationSurface(preview, "Kanaldetaljar: Privat arbeid", true).locator(".sp-agent-channel-access");
+  const access = destinationSurface(preview, "Om Privat arbeid", true).locator(".sp-agent-channel-access");
   const openAccess = async () => {
     if (!await preview.getByRole("textbox", { name: "Skriv melding", exact: true }).isVisible()) {
       const nav = preview.getByRole("navigation", { name: "Samtalar", exact: true });
@@ -344,7 +344,7 @@ test("the channel-menu entry fences pending reads across two administrators and 
   await openAccess();
   await expect(access.getByRole("checkbox", { name: "Maria", exact: true })).not.toBeChecked();
   expect(server.channelOwners).toEqual(["agent-settings-owner", "agent-settings-other-owner"]);
-  await destinationSurface(preview, "Kanaldetaljar: Privat arbeid", true).getByRole("button", { name: "Lukk", exact: true }).click();
+  await destinationSurface(preview, "Om Privat arbeid", true).getByRole("button", { name: "Lukk", exact: true }).click();
   server.holdNextChannelRead(); await openAccess();
   await expect(access).toContainText("Hentar agentval");
   await expect.poll(() => server.channelOwners.length).toBe(3);
@@ -459,7 +459,7 @@ test("agent internal edits return to their overview and one Back restores the or
   await openChannelMenu(preview);
   await preview.getByRole("group", { name: "Kanalval: Privat arbeid", exact: true })
     .getByRole("button", { name: "Agentar i kanalen", exact: true }).click();
-  const channelPage = destinationSurface(preview, "Kanaldetaljar: Privat arbeid", true);
+  const channelPage = destinationSurface(preview, "Om Privat arbeid", true);
   await channelPage.getByRole("button", { name: "Opne agentoppsett for Maria", exact: true }).click();
   const agentPage = dialogFor(page);
   await agentPage.getByRole("button", { name: "Oppførsel", exact: true }).click();

@@ -1,31 +1,3 @@
-.sp-theme .sp-channel-section-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  border-block-end: 1px solid var(--sp-line);
-}
-@container sp-app (max-width: 360px) {
-  .sp-theme .sp-channel-section-nav { gap: 0; }
-  .sp-theme .sp-channel-section-nav [role="tab"].sp-button { padding-inline: 8px; }
-}
-.sp-theme .sp-community-dialog section[role="tabpanel"] {
-  scroll-margin-block: 16px;
-}
-.sp-theme .sp-community-dialog section[role="tabpanel"]:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 4px;
-}
-.sp-theme .sp-channel-section-nav [role="tab"] {
-  margin-block-end: -1px;
-  border: 0;
-  border-block-end: 3px solid transparent;
-  border-radius: 0;
-  padding-inline: 12px;
-}
-.sp-theme .sp-channel-section-nav [aria-selected="true"] {
-  font-weight: 700;
-  border-block-end-color: var(--sp-focus);
-}
-.sp-theme .sp-community-dialog [hidden] {
-  display: none !important;
-}
+.sp-theme .sp-community-dialog [role="tabpanel"] { scroll-margin-block: 16px; }
+.sp-theme .sp-community-dialog [role="tabpanel"]:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 4px; }
+.sp-theme .sp-community-dialog [hidden] { display: none !important; }
