@@ -3,6 +3,7 @@
       import { personCardLoader } from "./person-card";
       import { PersonalSpaceApi } from "./personal-space";
       import { uploadMediaChunks } from "./media-upload";
+      import { serverMessage } from "./server-message";
       import { ProcessPilotApi } from "./process-pilot";
       import { ThreadPreviewApi } from "./thread-previews";
       import { AgentPlaceLookupApi } from "./agent-place-lookup";
@@ -1319,7 +1320,7 @@
         let detail = "";
         try { detail = (await response.text()).trim(); } catch (_) {}
         const trace = response.headers.get("cf-ray") || response.headers.get("x-request-id");
-        const reason = detail && !detail.startsWith("<") ? `: ${detail}` : "";
+        const reason = detail && !detail.startsWith("<") ? `: ${serverMessage(detail).replace(/\.$/u, "")}` : "";
         const reference = trace ? ` Referanse: ${trace}.` : "";
         return `Opplasting av ${filename} feila (HTTP ${response.status})${reason}.${reference}`;
       }
@@ -2680,7 +2681,7 @@
           const response = await fetch("/api/v1/me/export", {
             credentials: "same-origin"
           });
-          if (!response.ok) throw new Error(await response.text() || `HTTP ${response.status}`);
+          if (!response.ok) throw await HttpClient.error(response);
           const blob = await response.blob();
           const url = URL.createObjectURL(blob);
           const link = document.createElement("a");
@@ -3440,6 +3441,9 @@
           return;
         }
         if (event.type === "pong") return;
+        // Everything below may show an error to people. Keep the server wording for the log only.
+        const serverWording = event.type === "error" ? event.payload.message : "";
+        if (event.type === "error") event = { ...event, payload: { ...event.payload, message: serverMessage(serverWording) } };
         // These are private list replies, never unsolicited broadcasts. The
         // initial bootstrap is bound to generation zero before the first hello.
         if (event.type === "mentions_listed" && !currentInboxRead(event.request_id, latestMentionListTicket)) return;
@@ -4306,7 +4310,7 @@
               requestId: event.request_id,
               command: requestedCommand,
               code: event.payload.code,
-              message: event.payload.message,
+              message: serverWording,
               channelId: activeChannelId
             });
             setConnectionStatus("Kunne ikkje laste eldre meldingar. Nyare meldingar er framleis tilgjengelege.");
@@ -4317,13 +4321,13 @@
             return;
           }
           if (requestedCommand === "send_message") {
-            const message = event.payload.message || event.payload.code || "ukjend feil";
+            const message = event.payload.message;
             // A structured Error is an explicit non-delivery result. Only a
             // transport loss without an Error stays journalled/same-id.
             if (!failPendingThreadReply(event.request_id, message, true)) {
               failPendingMessage(event.request_id, message, true);
             }
-            pushSystem(event.payload.message || event.payload.code);
+            pushSystem(event.payload.message);
             return;
           }
           if (requestedCommand === "update_profile") {
@@ -4457,18 +4461,18 @@
             requestId: event.request_id,
             command: requestedCommand || "ukjend",
             code: event.payload.code,
-            message: event.payload.message,
+            message: serverWording,
             channelId: activeChannelId
           });
           const passiveCommands = new Set([
-            "list_channel_reactions", "list_thread_summaries", "mark_read",
+            "list_channel_reactions", "list_thread_summaries", "mark_read", "mark_thread_read",
             "list_users", "list_my_channels", "list_my_circles", "list_mentions", "list_tasks"
           ]);
           if (passiveCommands.has(requestedCommand ?? "")) {
-            setConnectionStatus(`Kunne ikkje oppdatere samtalen (${requestedCommand || "ukjend"}).`);
+            setConnectionStatus("Kunne ikkje oppdatere samtalen.");
             return;
           }
-          pushSystem(`${requestedCommand || "Kommando"}: ${event.payload.message || event.payload.code}`);
+          pushSystem(event.payload.message);
         }
       }
 

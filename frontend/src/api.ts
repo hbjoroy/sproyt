@@ -1,3 +1,4 @@
+import { serverMessage } from "./server-message";
 import { isJsonObject, isJsonValue, isRecord, type JsonObject, type JsonValue } from "./types";
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -100,7 +101,7 @@ export class HttpClient {
 
   static async error(response: Response): Promise<HttpError> {
     const text = await response.text();
-    return new HttpError(response.status, text || `HTTP ${response.status}`);
+    return new HttpError(response.status, serverMessage(text, response.status));
   }
 }
 
