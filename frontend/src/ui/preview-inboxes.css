@@ -1,16 +1,30 @@
 .sp-theme .sp-inbox-icon { width: 20px; height: 20px; flex: none; }
-.sp-theme .sp-inbox-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 0 16px; }
-.sp-theme .sp-inbox-nav .sp-button[aria-pressed="true"] { border-bottom: 3px solid var(--sp-text); }
-.sp-theme .sp-inbox-list { display: grid; min-width: 0; }
-.sp-theme .sp-inbox-channel.sp-button { display: flex; width: 100%; min-width: 0; justify-content: flex-start; gap: 12px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--sp-line); border-radius: 0; text-align: left; }
-.sp-theme .sp-inbox-channel > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.sp-theme .sp-inbox-channel small { color: var(--sp-muted); font-size: var(--sp-type-label); overflow-wrap: anywhere; }
-.sp-theme .sp-inbox-channel .sp-badge { margin-inline-start: auto; flex: none; }
-.sp-theme .sp-inbox-entry { min-width: 0; padding-block: 12px; border-bottom: 1px solid var(--sp-line); }
-.sp-theme .sp-inbox-entry h3 { margin: 0 0 4px; font-size: var(--sp-type-body); overflow-wrap: anywhere; }
-.sp-theme .sp-inbox-entry-meta { margin: 0 0 4px; color: var(--sp-muted); font-size: var(--sp-type-label); overflow-wrap: anywhere; }
-.sp-theme .sp-inbox-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.sp-theme .sp-inbox-entry-actions { display: flex; flex-wrap: wrap; gap: 0 4px; }
-.sp-theme .sp-inbox-entry-actions .sp-button { padding-inline: 4px; font-size: var(--sp-type-label); }
-.sp-theme .sp-inbox-entry-actions .sp-button, .sp-theme .sp-inbox-channel.sp-button, .sp-theme .sp-inbox-nav .sp-button { min-height: 36px; }
-@media (pointer: coarse) { .sp-theme .sp-inbox-entry-actions .sp-button, .sp-theme .sp-inbox-channel.sp-button, .sp-theme .sp-inbox-nav .sp-button { min-height: 44px; } }
+.sp-inbox-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--sp-space-3); margin-block-start: var(--sp-space-3); }
+.sp-inbox-summary > p { margin: 0; color: var(--sp-muted); }
+.sp-theme .sp-inbox-summary > .sp-button { margin-inline: -.8rem; font-size: var(--sp-type-label); }
+.sp-inbox-summary ~ .sp-section { margin-block: var(--sp-space-4) var(--sp-space-5); }
+.sp-inbox-empty { padding-block: var(--sp-space-5); }
+.sp-inbox-empty > * { margin: 0; }
+.sp-inbox-empty > p { color: var(--sp-muted); }
+.sp-inbox-entry { min-width: 0; border-block-end: 1px solid var(--sp-line); }
+.sp-inbox-mention { display: flex; align-items: flex-start; gap: var(--sp-space-3); padding-block: var(--sp-space-4); }
+.sp-inbox-mention-body { display: grid; flex: 1; gap: var(--sp-space-1); min-width: 0; }
+.sp-inbox-entry-meta { margin: 0; color: var(--sp-muted); font-size: var(--sp-type-label); overflow-wrap: anywhere; }
+.sp-inbox-entry-meta > strong { color: var(--sp-text); font-size: var(--sp-type-body); font-weight: 600; }
+.sp-inbox-mention:not([data-unread]) strong { font-weight: 500; }
+.sp-inbox-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sp-inbox-entry-meta time { white-space: nowrap; }
+/* The actions may use the column under the read button. */
+.sp-inbox-entry-actions { display: flex; flex-wrap: wrap; gap: var(--sp-space-2); margin-block-start: var(--sp-space-2); }
+.sp-inbox-mention[data-unread] .sp-inbox-entry-actions { margin-inline-end: calc(-1 * (var(--sp-target) + var(--sp-space-3))); }
+.sp-theme .sp-inbox-entry-actions .sp-button { font-size: var(--sp-type-label); }
+.sp-inbox-mention .sp-form { margin-block-start: var(--sp-space-3); }
+.sp-inbox-process > summary { min-height: var(--sp-target); display: flex; align-items: center; color: var(--sp-link); cursor: pointer; font-size: var(--sp-type-label); }
+.sp-theme .sp-button.sp-inbox-read { flex: none; margin-block-start: -4px; }
+.sp-inbox-task { display: flex; align-items: center; gap: var(--sp-space-2); }
+.sp-inbox-task > label { display: flex; flex: 1; align-items: center; gap: var(--sp-space-3); min-width: 0; min-height: 56px; padding-block: var(--sp-space-2); cursor: pointer; }
+.sp-inbox-task input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--sp-on); }
+.sp-inbox-task label > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.sp-inbox-task-title { font-weight: 500; }
+.sp-inbox-task small { color: var(--sp-muted); font-size: var(--sp-type-help); }
+.sp-inbox-entry[data-done] .sp-inbox-task-title { color: var(--sp-muted); text-decoration: line-through; }

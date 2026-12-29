@@ -315,8 +315,8 @@ test("inbox source navigation and browser return preserve the conversation draft
   await expect.poll(() => new URL(page.url()).searchParams.get("inbox")).toBe("unread");
   await inbox.getByRole("button", { name: /^Omtalar/ }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("inbox")).toBe("mentions");
-  await expect(inbox.getByRole("button", { name: "Opne kjelda", exact: true })).toBeVisible();
-  await inbox.getByRole("button", { name: "Opne kjelda", exact: true }).click();
+  await expect(inbox.getByRole("button", { name: "Opne meldinga", exact: true })).toBeVisible();
+  await inbox.getByRole("button", { name: "Opne meldinga", exact: true }).click();
   await expect(inbox).toHaveCount(0);
   await expectRevealed(page, 20);
   await expect(composer).toHaveValue("Ikkje mist innboksutkastet");

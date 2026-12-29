@@ -6708,7 +6708,8 @@
               tasks: knownTasks,
               tasksReady, tasksError,
               participantId: currentParticipantId,
-              circleNames: Object.fromEntries([...knownCircles].map(([id, circle]) => [id, circle.name]))
+              circleNames: Object.fromEntries([...knownCircles].map(([id, circle]) => [id, circle.name])),
+              directTitles: Object.fromEntries(knownChannels.filter(channel => channel.is_direct).map(channel => [channel.id, directChannelLabel(channel)]))
             }),
             load: kind => runPreviewInboxRequest(kind === "mentions" ? "mentions_listed" : "tasks_listed",
               () => sendCommand(kind === "mentions" ? "list_mentions" : "list_tasks")),

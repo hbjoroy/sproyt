@@ -1,6 +1,9 @@
 import { messageExcerpt } from "../../message-excerpt";
-import { Button, Status, TextField } from "@sproyt/ui/react";
-import { useEffect, useRef, useState } from "react";
+import { Avatar, Button, Form, Row, Section, Status, TextField } from "@sproyt/ui/react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Icon } from "./icons";
+import { ProfileAvatar } from "./profile-avatar";
+import { useOperation } from "./use-operation";
 import { DestinationPage } from "./workspace-page";
 import { inboxCounts, approximateCount } from "./inbox-counts";
 import inboxCss from "../preview-inboxes.css";
@@ -14,6 +17,8 @@ export interface PreviewInboxState {
   readonly tasks: readonly UserTask[];
   readonly participantId: string | null;
   readonly circleNames: Readonly<Record<string, string>>;
+  /** The other person or the group, never both ends of the conversation. */
+  readonly directTitles?: Readonly<Record<string, string>>;
   readonly directoryReady?: boolean;
   readonly directoryError?: string;
   readonly mentionsReady?: boolean;
@@ -25,6 +30,7 @@ export interface PreviewInboxState {
 export interface PreviewInboxHost {
   load(kind: "mentions" | "tasks"): Promise<void>;
   retryDirectory?(): void;
+  markAllRead?(owner: string): Promise<void>;
   openChannel(channelId: string): void;
   openMentionSource(mention: Mention): void;
   openTaskSource(task: UserTask): void;
@@ -35,6 +41,13 @@ export interface PreviewInboxHost {
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
+const when = (value: string) => {
+  const date = new Date(value), today = new Date(), yesterday = new Date(); yesterday.setDate(today.getDate() - 1);
+  const time = date.toLocaleTimeString("nn-NO", { hour: "2-digit", minute: "2-digit" });
+  return date.toDateString() === today.toDateString() ? `i dag ${time}` : date.toDateString() === yesterday.toDateString() ? `i går ${time}`
+    : `${date.toLocaleDateString("nn-NO", { day: "numeric", month: "short", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric" })} ${time}`;
+};
+
 function MentionRow({ mention, host, onTaskCreated, onOpenSource, context }: {
   readonly mention: Mention;
   readonly host: PreviewInboxHost;
@@ -43,7 +56,7 @@ function MentionRow({ mention, host, onTaskCreated, onOpenSource, context }: {
   readonly context: string;
 }) {
   const [editingTask, setEditingTask] = useState(false);
-  const [title, setTitle] = useState(() => mention.message.body.replace(/@\S+/gu, "").trim());
+  const [title, setTitle] = useState(() => mention.message.body.replace(/@\S+/gu, "").replace(/\s+/gu, " ").trim());
   const [processLinkId, setProcessLinkId] = useState("");
   const [busy, setBusy] = useState<"read" | "task">();
   const [error, setError] = useState("");
@@ -54,50 +67,71 @@ function MentionRow({ mention, host, onTaskCreated, onOpenSource, context }: {
     catch (error) { setError(errorText(error)); }
     finally { setBusy(undefined); }
   };
-  return <article className="sp-inbox-entry">
-    <p className="sp-inbox-entry-meta">{context} · {mention.message.sender_display_name} · {new Date(mention.message.sent_at).toLocaleString("nn-NO", { dateStyle: "short", timeStyle: "short" })} · {mention.read ? "Lesen" : "Ulest"}</p>
-    <p className="sp-inbox-excerpt">{messageExcerpt(mention.message.body)}</p>
-    <div className="sp-inbox-entry-actions">
-      <Button variant="quiet" onClick={onOpenSource ?? (() => host.openMentionSource(mention))}>Opne kjelda</Button>
-      {!mention.read && <Button variant="quiet" busy={busy === "read"}
-        onClick={() => void run("read", () => host.markMentionRead(mention.message.id))}>Marker lesen</Button>}
-      <Button variant="quiet" aria-expanded={editingTask} onClick={() => setEditingTask(value => !value)}>Lag oppgåve</Button>
+  const sender = mention.message.sender_display_name;
+  return <article className="sp-inbox-entry sp-inbox-mention" data-unread={!mention.read || undefined}>
+    <span className="sp-people-face" aria-hidden="true"><ProfileAvatar person={mention.message.sender_id} fallback={<Avatar name={sender} />} /></span>
+    <div className="sp-inbox-mention-body">
+      <p className="sp-inbox-entry-meta"><strong>{sender}</strong> <time dateTime={mention.message.sent_at}>{when(mention.message.sent_at)}</time>{!mention.read && <span className="sp-new"> · Ny</span>}</p>
+      <p className="sp-inbox-entry-meta">{context}</p>
+      <p className="sp-inbox-excerpt">{messageExcerpt(mention.message.body)}</p>
+      <div className="sp-inbox-entry-actions">
+        <Button onClick={onOpenSource ?? (() => host.openMentionSource(mention))}>Opne meldinga</Button>
+        <Button variant="quiet" aria-expanded={editingTask} onClick={() => setEditingTask(value => !value)}><Icon name="list-checks" />Lag oppgåve</Button>
+      </div>
+      {editingTask && <Form aria-label={`Ny oppgåve frå omtale i ${mention.channel_name}`} onSubmit={event => {
+        event.preventDefault();
+        const trimmed = title.trim();
+        if (!trimmed) return;
+        void run("task", async () => {
+          await host.createTask({ sourceMessageId: mention.message.id, title: trimmed, processLinkId: processLinkId.trim() || null });
+          setEditingTask(false); onTaskCreated();
+        });
+      }}>
+        <TextField label="Kva skal gjerast?" value={title} maxLength={240} required autoFocus disabled={Boolean(busy)}
+          onChange={event => setTitle(event.target.value)} />
+        <details className="sp-inbox-process"><summary>Kople til ein prosess</summary>
+          <TextField label="Heart-prosess-ID" value={processLinkId} disabled={Boolean(busy)}
+            onChange={event => setProcessLinkId(event.target.value)} />
+        </details>
+        <div className="sp-form-actions"><Button type="submit" variant="primary" busy={busy === "task"} disabled={!title.trim()}>Lagre oppgåva</Button>
+          <Button disabled={Boolean(busy)} onClick={() => setEditingTask(false)}>Avbryt</Button></div>
+      </Form>}
+      {error && <Status tone="error">{error}</Status>}
     </div>
-    {editingTask && <form aria-label={`Ny oppgåve frå omtale i ${mention.channel_name}`} onSubmit={event => {
-      event.preventDefault();
-      const trimmed = title.trim();
-      if (!trimmed) return;
-      void run("task", async () => {
-        await host.createTask({ sourceMessageId: mention.message.id, title: trimmed, processLinkId: processLinkId.trim() || null });
-        setEditingTask(false); onTaskCreated();
-      });
-    }} style={{ display: "grid", gap: 8 }}>
-      <TextField label="Oppgåvetittel" value={title} maxLength={240} required autoFocus disabled={Boolean(busy)}
-        onChange={event => setTitle(event.target.value)} />
-      <TextField label="Heart-prosess-ID (valfritt)" value={processLinkId} disabled={Boolean(busy)}
-        onChange={event => setProcessLinkId(event.target.value)} />
-      <div><Button type="submit" busy={busy === "task"} disabled={!title.trim()}>Lagre oppgåve</Button>
-        <Button disabled={Boolean(busy)} onClick={() => setEditingTask(false)}>Avbryt</Button></div>
-    </form>}
-    {error && <Status tone="error">{error}</Status>}
+    {!mention.read && <Button variant="symbol" className="sp-inbox-read" aria-label={`Marker omtalen frå ${sender} som lesen`} title="Marker som lesen" busy={busy === "read"}
+      onClick={() => void run("read", () => host.markMentionRead(mention.message.id))}><Icon name="check" /></Button>}
   </article>;
 }
 
 function TaskRow({ task, host, onOpenSource, context }: { readonly task: UserTask; readonly host: PreviewInboxHost; readonly onOpenSource: () => void; readonly context: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const done = task.status === "done";
+  const id = useId(), done = task.status === "done";
   return <article className="sp-inbox-entry" data-done={done || undefined}>
-    <h3>{task.title}</h3>
-    <p className="sp-inbox-entry-meta">{context}{task.process_link_id ? ` · Heart ${task.process_link_id}` : ""}</p>
-    <div className="sp-inbox-entry-actions"><Button variant="quiet" busy={busy} onClick={() => {
-      if (busy) return;
-      setBusy(true); setError("");
-      void host.setTaskDone(task.id, !done).catch(error => setError(errorText(error))).finally(() => setBusy(false));
-    }}>{done ? "Opne igjen" : "Ferdig"}</Button>
-    <Button variant="quiet" onClick={onOpenSource}>Opne kjelda</Button></div>
+    <div className="sp-inbox-task">
+      <label><input type="checkbox" checked={done} aria-label={task.title} aria-describedby={id} aria-busy={busy || undefined} onChange={() => {
+        if (busy) return;
+        setBusy(true); setError("");
+        void host.setTaskDone(task.id, !done).catch(error => setError(errorText(error))).finally(() => setBusy(false));
+      }} /><span><span className="sp-inbox-task-title">{task.title}</span>
+        <small id={id}>{context}{task.process_link_id ? ` · Prosess ${task.process_link_id}` : ""}{done ? " · Ferdig" : ""}</small></span></label>
+      <Button variant="symbol" aria-label={`Opne meldinga bak «${task.title}»`} title="Opne meldinga" onClick={onOpenSource}><Icon name="message-square" /></Button>
+    </div>
     {error && <Status tone="error">{error}</Status>}
   </article>;
+}
+
+interface UnreadItem { readonly channel: Channel; readonly count: number }
+/** Personal conversations first, then each circle, so it is clear where the messages wait. */
+function unreadGroups(items: readonly UnreadItem[], circleNames: PreviewInboxState["circleNames"]) {
+  const groups = new Map<string, { title: string; order: number; items: UnreadItem[] }>();
+  for (const item of items) {
+    const circle = item.channel.circle_id;
+    const [key, title, order] = item.channel.is_direct ? ["direct", "Direktemeldingar", 0] as const : circle ? [circle, circleNames[circle] || "Vennekrets", 2] as const : ["shared", "Felles", 1] as const;
+    const group = groups.get(key) ?? { title, order, items: [] };
+    group.items.push(item); groups.set(key, group);
+  }
+  return [...groups].sort(([, a], [, b]) => a.order - b.order || a.title.localeCompare(b.title, "nb"));
 }
 
 /** React-owned personal inbox. It leaves the selected conversation mounted,
@@ -198,11 +232,13 @@ export function PreviewInboxes({ state, host, activeKind, onNavigate, onBack }: 
   }, [kind, state.participantId, state.mentionsReady, state.mentionsError, state.tasksReady, state.tasksError]);
   const visibleError = error || stateError;
   const waiting = !visibleError && (loading || !ready);
+  const nameOf = (channel: Channel) => channel.is_direct ? state.directTitles?.[channel.id] || channel.name : `# ${channel.name}`;
   const contextFor = (channelId: string, name: string) => {
     const channel = state.channels.find(item => item.id === channelId);
-    const scope = channel?.circle_id ? state.circleNames[channel.circle_id] || "Vennekrets" : channel?.is_direct ? "Direktemelding" : "Felles";
-    return `${scope} / ${name}`;
+    if (channel?.is_direct) return channel.direct_user_id ? "Direktemelding" : nameOf(channel);
+    return `# ${name} · ${channel?.circle_id ? state.circleNames[channel.circle_id] || "Vennekrets" : "Felles"}`;
   };
+  const marking = useOperation(() => () => currentScope.current.generation === generation);
   const select = (next: PreviewInboxKind) => {
     setLocalKind(next);
     if (!controlled) setLocalOpen(true);
@@ -229,34 +265,37 @@ export function PreviewInboxes({ state, host, activeKind, onNavigate, onBack }: 
     </Button>
     <DestinationPage open={open} title="Innboks" closeLabel="Tilbake til samtalen" onClose={close}>
       {open && <>
-      <nav className="sp-inbox-nav" aria-label="Innboksvising">
-        <Button aria-pressed={kind === "unread"} onClick={() => select("unread")}>Uleste{state.directoryReady !== false && !state.directoryError && unreadTotal ? ` (${approximateCount(unreadTotal)})` : ""}</Button>
-        <Button aria-pressed={kind === "mentions"} onClick={() => select("mentions")}>Omtalar{mentionsReady && mentionCount ? ` (${approximateCount(mentionCount)})` : ""}</Button>
-        <Button aria-pressed={kind === "tasks"} onClick={() => select("tasks")}>Personlege oppgåver{tasksReady && taskCount ? ` (${approximateCount(taskCount)})` : ""}</Button>
+      <nav className="sp-tabs" aria-label="Innboksvising">
+        {([["unread", "Uleste", state.directoryReady !== false && !state.directoryError ? unreadTotal : 0], ["mentions", "Omtalar", mentionsReady ? mentionCount : 0],
+          ["tasks", "Oppgåver", tasksReady ? taskCount : 0]] as const).map(([value, label, count]) =>
+          <Button key={value} variant="quiet" aria-pressed={kind === value} onClick={() => select(value)}>{label}{count > 0 && <span className="sp-tab-count">{approximateCount(count)}</span>}</Button>)}
       </nav>
-      {waiting && <Status>Lastar {kind === "unread" ? "samtalar" : kind === "mentions" ? "omtalar" : "oppgåver"}.</Status>}
+      {waiting && <p className="sp-help" role="status">Hentar {kind === "unread" ? "samtalane" : kind === "mentions" ? "omtalane" : "oppgåvene"} …</p>}
       {visibleError && <Status tone="error">{visibleError} {kind === "unread"
         ? host.retryDirectory && <Button onClick={() => host.retryDirectory?.()}>Prøv igjen</Button>
         : <Button disabled={loading} onClick={() => setAttempt(value => value + 1)}>Prøv igjen</Button>}</Status>}
       {!waiting && !visibleError && ready && kind === "unread" && <section aria-label="Uleste meldingar">
-        {unread.length === 0 ? <><h3>Alt er lese</h3><p>Du har ingen uleste meldingar akkurat no.</p></>
-          : <><p>{unreadTotal} uleste meldingar i {unread.length} {unread.length === 1 ? "samtale" : "samtalar"}</p>
-            <div className="sp-inbox-list">{unread.map(({ channel, count }) => <Button className="sp-inbox-channel" variant="quiet" key={channel.id}
-              aria-label={`${channel.is_direct ? channel.name : `# ${channel.name}`}, ${count} uleste meldingar`}
-              onClick={() => openSource(() => host.openChannel(channel.id))}>
-              <span>{channel.is_direct ? channel.name : `# ${channel.name}`}</span>
-              <small>{channel.circle_id ? state.circleNames[channel.circle_id] || "Vennekrets" : channel.is_direct ? "Direktemelding" : "Felles"}</small>
-              <span className="sp-badge" aria-hidden="true">{approximateCount(count)}</span>
-            </Button>)}</div></>}
+        {unread.length === 0 ? <div className="sp-inbox-empty"><h3>Alt er lese</h3><p>Du har ingen uleste meldingar akkurat no.</p></div> : <>
+          <div className="sp-inbox-summary"><p>{unreadTotal} {unreadTotal === 1 ? "ulesen melding" : "uleste meldingar"} i {unread.length} {unread.length === 1 ? "samtale" : "samtalar"}</p>
+            {host.markAllRead && state.participantId && <Button variant="quiet" busy={marking.busy}
+              onClick={() => void marking.run(() => host.markAllRead!(state.participantId!))}><Icon name="check-check" />Marker alt som lese</Button>}</div>
+          {marking.feedback}
+          {unreadGroups(unread, state.circleNames).map(([key, group]) => <Section key={key} title={group.title}><div>
+            {group.items.map(({ channel, count }) => <Row key={channel.id} className="sp-channel-item" label={channel.is_direct ? nameOf(channel) : channel.name}
+              aria-label={`${nameOf(channel)}, ${count} ${count === 1 ? "ulesen melding" : "uleste meldingar"}`} detail={channel.latest_excerpt ? messageExcerpt(channel.latest_excerpt) : undefined}
+              leading={<Icon name={channel.is_direct ? channel.direct_user_id ? "user" : "users" : channel.kind === "private" ? "lock" : "hash"} />}
+              trailing={<span className="sp-badge" aria-hidden="true">{approximateCount(count)}</span>}
+              onClick={() => openSource(() => host.openChannel(channel.id))} />)}</div></Section>)}
+        </>}
       </section>}
       {!waiting && !visibleError && ready && kind === "mentions" && <section aria-label="Omtalar">
-        {state.mentions.length === 0 ? <><h3>Ingen omtalar</h3><p>Når nokon skriv @namnet-ditt, kjem meldinga hit.</p></>
+        {state.mentions.length === 0 ? <div className="sp-inbox-empty"><h3>Ingen omtalar</h3><p>Når nokon skriv @ og namnet ditt, kjem meldinga hit.</p></div>
           : state.mentions.map(mention => <MentionRow key={mention.message.id} mention={mention} host={host} context={contextFor(mention.message.channel_id, mention.channel_name)}
             onOpenSource={() => openSource(() => host.openMentionSource(mention))}
             onTaskCreated={() => { if (currentScope.current.generation === generation) select("tasks"); }} />)}
       </section>}
       {!waiting && !visibleError && ready && kind === "tasks" && <section aria-label="Oppgåver">
-        {state.tasks.length === 0 ? <><h3>Ingen oppgåver</h3><p>Du kan gjere ei @omtale om til ei oppgåve.</p></>
+        {state.tasks.length === 0 ? <div className="sp-inbox-empty"><h3>Ingen oppgåver</h3><p>Du kan lage ei oppgåve av ei melding der nokon har nemnt deg.</p></div>
           : state.tasks.map(task => <TaskRow key={task.id} task={task} host={host} context={contextFor(task.channel_id, task.channel_name)}
             onOpenSource={() => openSource(() => host.openTaskSource(task))} />)}
       </section>}

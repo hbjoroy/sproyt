@@ -120,7 +120,7 @@ test("task inbox stays in React and preserves the active channel draft", async (
   const preview = await openPreview(page, "preview-management-tasks");
   await preview.getByRole("textbox", { name: "Skriv melding" }).fill("oppgåveutkast");
   await preview.getByRole("button", { name: /^Innboks,/ }).click();
-  await preview.getByRole("button", { name: "Personlege oppgåver", exact: true }).click();
+  await preview.getByRole("button", { name: "Oppgåver", exact: true }).click();
   await expect(destinationSurface(preview, "Innboks", false)).toBeVisible();
   await preview.getByRole("button", { name: "Tilbake til samtalen" }).click();
   await expect(destinationSurface(preview, "Innboks", false)).toBeVisible();

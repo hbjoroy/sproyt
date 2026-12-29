@@ -89,7 +89,7 @@ test("a failed WebSocket candidate preserves healthy SSE inbox cache and its pen
   await inbox.click();
   const region = page.locator(".sp-main [data-workspace-page]");
   await expect.poll(() => mentionReads).toBe(2);
-  await expect(region.getByText("Lastar omtalar.", { exact: true })).toBeVisible();
+  await expect(region.getByText("Hentar omtalane …", { exact: true })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => page.evaluate(() => (window as unknown as { sseProbeFixture: ProbeHarness }).sseProbeFixture.attempts)).toBe(3);
   await expect(inbox.locator(".sp-badge")).toHaveText("2");
@@ -104,7 +104,7 @@ test("a failed WebSocket candidate preserves healthy SSE inbox cache and its pen
   expect(heldRead).toBeDefined();
   await reply(heldRead!.route, "mentions_listed", heldRead!.requestId, { mentions });
   await expect(region.locator(".sp-inbox-entry")).toHaveCount(2);
-  await expect(region.getByText("Lastar omtalar.", { exact: true })).toHaveCount(0);
+  await expect(region.getByText("Hentar omtalane …", { exact: true })).toHaveCount(0);
   await expect(region.getByRole("heading", { name: "Ingen omtalar", exact: true })).toHaveCount(0);
   await expect(app.locator(".sp-connection-logo-mark")).toHaveCount(0);
 });
