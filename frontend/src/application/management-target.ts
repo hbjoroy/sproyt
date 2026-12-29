@@ -27,7 +27,7 @@ export function validAgentSettingsRoute(agentId: unknown, panel: unknown, channe
 
 export type ManagementTarget =
   | { kind: "overview" | "profile" | "notifications" | "welcome" | "appearance" | "help" }
-  | { kind: "circle" | "memory"; circleId: string }
+  | { kind: "circle" | "memory" | "emojis"; circleId: string }
   | { kind: "chat-agents"; circleId: string; agentId?: string; panel?: AgentSettingsPanel; channelId?: string }
   | { kind: "community"; destination: CommunityDestination }
   | { kind: "advanced"; feature: "agent" | "heart"; channelId?: string };
@@ -45,7 +45,7 @@ export function managementParent(target: ManagementTarget, snapshot: Pick<Conver
       ...(target.channelId ? { channelId: target.channelId } : {}) };
     return { kind: "circle", circleId: target.circleId };
   }
-  if (target.kind === "memory") return { kind: "circle", circleId: target.circleId };
+  if (target.kind === "memory" || target.kind === "emojis") return { kind: "circle", circleId: target.circleId };
   if (target.kind === "community") {
     const destination = target.destination;
     if (destination.kind === "channel-threads") return null;

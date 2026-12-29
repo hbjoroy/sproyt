@@ -15,6 +15,7 @@
       import { devicePushStatus } from "./device-push";
       import { SavedEmojiApi } from "./saved-emojis";
       import { PersonalEmoji } from "./personal-emoji";
+      import { CircleEmojiStore } from "./circle-emojis";
       import { CircleFavorites, ProfileCircleFavoritesApi } from "./circle-favorites";
       import { SavedStatusApi } from "./saved-statuses";
       import { CircleChatAgentApi } from "./chat-agents";
@@ -920,6 +921,7 @@
       const agentPlaceLookup = new AgentPlaceLookupApi(http);
       const agentGeoapifyRoll = new AgentGeoapifyRollApi(http);
       const personalEmoji = new PersonalEmoji(http, new SavedEmojiApi(http), () => currentParticipantId);
+      const circleEmojis = new CircleEmojiStore(http, () => currentParticipantId, () => accountGeneration);
       const savedStatusesApi = new SavedStatusApi(http);
       const notificationsApi = new NotificationApi(http);
       imageGeneration.subscribe(() => refreshDevelopmentPreview());
@@ -6695,7 +6697,7 @@
               },
               selfId: () => currentParticipantId, channels: () => knownChannels, circles: () => knownCircles,
               slugify, channelSlug: scopedCircleChannelSlug, invitationToken: invitationValueToToken,
-              enrollment: enrollmentApi, chatAgents: circleChatAgentsApi, agentMemory: agentMemoryApi,
+              enrollment: enrollmentApi, chatAgents: circleChatAgentsApi, agentMemory: agentMemoryApi, circleEmojis,
               circleProcesses: new CircleProcessApi(http)
             }),
             inboxState: () => ({
@@ -6786,6 +6788,7 @@
               names: reaction.userIds.map(userId => userId === currentParticipantId ? "Du" : activeProfile(userId)?.display_name || "Ein ven")
             })),
             emoji: personalEmoji,
+            circleEmojis,
             reactionError: (messageId) => developmentReactionErrors.get(messageId),
             toggleReaction: (messageId, emoji) => {
               developmentReactionErrors.delete(messageId);

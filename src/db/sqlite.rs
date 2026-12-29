@@ -1072,6 +1072,8 @@ impl ChatRepository for SqliteChatRepository {
             Ok(items)
         })
     }
+    super::circle_emojis::circle_emoji_repository!(false);
+
     fn count_emoji_use<'a>(
         &'a self,
         actor: UserId,
@@ -2669,7 +2671,9 @@ impl ChatRepository for SqliteChatRepository {
                 .map_err(storage)?;
             let inserted = sqlx::query("insert into message_reactions(message_id,user_id,emoji,created_at) values(?,?,?,?) on conflict(message_id,user_id,emoji) do nothing")
                 .bind(message_id.as_uuid().to_string()).bind(actor.to_string()).bind(&emoji).bind(chrono::Utc::now()).execute(&mut *tx).await.map_err(sql_error)?.rows_affected() == 1;
-            if !inserted {
+            if inserted {
+                super::circle_emojis::require_circle_emoji!(tx, false, channel_id, &emoji);
+            } else {
                 sqlx::query(
                     "delete from message_reactions where message_id=? and user_id=? and emoji=?",
                 )

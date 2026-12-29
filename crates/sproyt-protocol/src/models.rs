@@ -451,6 +451,9 @@ pub struct PortableUserExport {
     /// Most used first.
     #[serde(default)]
     pub emoji_use: Vec<EmojiUse>,
+    /// Emojis the account has made for a circle, with their drawings.
+    #[serde(default)]
+    pub emojis_created: Vec<serde_json::Value>,
     #[serde(default)]
     pub saved_statuses: Vec<SavedStatus>,
     /// Private account preference; membership deletion removes the favorite.

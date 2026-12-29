@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import { Button, Dialog, Status } from "@sproyt/ui/react";
 import type { ChannelReference } from "../../channel-references";
 import { eventReferencePlugin, useEventReferences } from "./event-references";
+import { circleEmojiPlugin, EmojiGlyph, useCircleEmoji } from "./circle-emoji";
 
 const mediaToken = /\[\[media:[0-9a-f-]{36}\|[^|\]]+\|[^\]]*\]\]/giu;
 const invitationToken = /\[\[invite:[A-Za-z0-9_-]{32,128}\]\]/gu;
@@ -87,7 +88,8 @@ const components: Components = {
     if (language === "mermaid") return <MermaidDiagram source={String(children).replace(/\n$/u, "")} />;
     return <code {...props} className={className}>{children}</code>;
   },
-  img: ({ alt }) => <span className="sp-markdown-image-placeholder">{alt ? `Bilete: ${alt}` : "Eksternt bilete"}</span>
+  img: ({ alt }) => <span className="sp-markdown-image-placeholder">{alt ? `Bilete: ${alt}` : "Eksternt bilete"}</span>,
+  ...({ "sproyt-emoji": ({ name }: { name: string }) => <EmojiGlyph emoji={`:${name}:`} /> } as Components)
 };
 
 export type MessageChannelReferences = Readonly<{
@@ -201,6 +203,7 @@ export function MarkdownContent({ source, className, channelReferences }: {
   readonly source: string; readonly className?: string; readonly channelReferences?: MessageChannelReferences;
 }) {
   const events = useEventReferences();
+  const drawn = Boolean(useCircleEmoji());
   const candidates = new Set<string>();
   const eventCandidates = new Set<string>();
   const viewport = useRef<HTMLDivElement>(null);
@@ -221,7 +224,8 @@ export function MarkdownContent({ source, className, channelReferences }: {
   }, [source, events?.collect]);
   const render = (value: string) => <Markdown remarkPlugins={[
     remarkGfm, ...(events ? [eventReferencePlugin(value, events, eventCandidates)] : []),
-    ...(channelReferences ? [channelReferencePlugin(value, channelReferences, candidates)] : [])
+    ...(channelReferences ? [channelReferencePlugin(value, channelReferences, candidates)] : []),
+    ...(drawn ? [circleEmojiPlugin(value)] : [])
   ]} components={components}>{value}</Markdown>;
   if (!source.trim()) return null;
   // New shared place answers stay ordinary Markdown for other clients. Keep

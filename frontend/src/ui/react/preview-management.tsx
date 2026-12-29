@@ -18,6 +18,7 @@ import { GettingStarted } from "./getting-started";
 import { ThreadDirectory } from "./thread-directory";
 import type { ThreadPreviewApi } from "../../thread-previews";
 import { CircleProcesses } from "./circle-processes";
+import { CircleEmojisPage } from "./circle-emojis-page";
 
 export type { ManagementTarget } from "../../application/management-target";
 type SettingsRow = { label: string; detail: string; target: ManagementTarget; aliases?: string };
@@ -140,7 +141,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
   const row = ({ label, detail, target: destination }: SettingsRow, scope = "content") => {
     const key = JSON.stringify(destination);
     const entryKey = `${scope}:${key}:${label}`;
-    const circleAdministration = active?.kind === "circle" || active?.kind === "memory" || active?.kind === "chat-agents"
+    const circleAdministration = active?.kind === "circle" || active?.kind === "memory" || active?.kind === "emojis" || active?.kind === "chat-agents"
       || (active?.kind === "community" && (active.destination.kind === "circles" || "circleId" in active.destination && Boolean(active.destination.circleId)));
     const selected = label === "Administrer krets" ? circleAdministration
       : JSON.stringify(destination) === JSON.stringify(directory) ? false : JSON.stringify(active) === key;
@@ -166,7 +167,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
   let available = true;
   if (active && "circleId" in active) {
     available = Boolean(circle) && (active.kind !== "chat-agents" || administrator(circle!.role))
-      && (active.kind !== "memory" || Boolean(community.agentMemory));
+      && (active.kind !== "memory" || Boolean(community.agentMemory)) && (active.kind !== "emojis" || Boolean(community.circleEmojis));
   } else if (active?.kind === "community") {
     const destination = active.destination;
     if ("circleId" in destination && destination.circleId) {
@@ -221,6 +222,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
     { label: circle.name, detail: `Krets · ${roleName(circle.role)}`, target: { kind: "circle", circleId: circle.id } } as SettingsRow,
     ...(administrator(circle.role) ? [{ label: `Agentar i ${circle.name}`, detail: `Krets · ${roleName(circle.role)}`, target: { kind: "chat-agents", circleId: circle.id }, aliases: "bot agent" } as SettingsRow,
       { label: `Inviter til ${circle.name}`, detail: "Inviter personar og nye brukarar", target: { kind: "community", destination: { kind: "invite", circleId: circle.id } }, aliases: "invitere" } as SettingsRow] : []),
+    ...(community.circleEmojis ? [{ label: `Emojiar i ${circle.name}`, detail: "Lag og sjå emojiane til kretsen", target: { kind: "emojis", circleId: circle.id }, aliases: "emoji smie logo reaksjon" } as SettingsRow] : []),
     ...(community.agentMemory ? [{ label: `Mitt agentminne i ${circle.name}`, detail: "Personleg · berre ditt eige minne", target: { kind: "memory", circleId: circle.id }, aliases: "minne personvern samtykke" } as SettingsRow] : [])
   ]) : [];
   const matches = (item: SettingsRow) => `${item.label} ${item.detail} ${item.aliases ?? ""}`.toLocaleLowerCase().includes(normalizedQuery);
@@ -268,6 +270,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
           {row({ label: "Kanalar og medlemskap", detail: "Finn, opprett og administrer kanalar", target: { kind: "community", destination: { kind: "channels", circleId: circle.id } } })}
           {administrator(circle.role) && row({ label: "Inviter personar og nye brukarar", detail: "Invitasjonar til denne kretsen", target: { kind: "community", destination: { kind: "invite", circleId: circle.id } } })}
           {administrator(circle.role) && row({ label: "Agentar", detail: "Samtaleagentar og kanaltilgang i kretsen", target: { kind: "chat-agents", circleId: circle.id } })}
+          {community.circleEmojis && row({ label: "Emojiar", detail: "Lag og sjå emojiane til kretsen", target: { kind: "emojis", circleId: circle.id } })}
           {community.agentMemory && row({ label: "Mitt agentminne", detail: "Sjå, rett og slett ditt eige minne", target: { kind: "memory", circleId: circle.id } })}
           {circle.role === "owner" && row({ label: "Endre kretsnamn", detail: "Namnet alle medlemmene ser", target: { kind: "community", destination: { kind: "rename-circle", circleId: circle.id } } })}
         </section>
@@ -312,6 +315,8 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
         circles: active.feature === "agent" ? snapshot.circles : snapshot.circles.filter(circle => circle.id === snapshot.channels.find(channel => channel.id === active.channelId)?.circle_id) }} onClose={close} />}
     {active?.kind === "memory" && available && circle && community.agentMemory && <AgentMemoryDialog key={`${selfId}:${circle.id}`} api={community.agentMemory} circleId={circle.id} circleName={circle.name}
       channels={snapshot.channels.filter(channel => channel.circle_id === circle.id)} onClose={close} />}
+    {active?.kind === "emojis" && available && circle && community.circleEmojis && selfId && <CircleEmojisPage key={`${selfId}:${circle.id}`} store={community.circleEmojis}
+      circleId={circle.id} circleName={circle.name} selfId={selfId} moderator={administrator(circle.role)} onClose={close} />}
     {active?.kind === "chat-agents" && available && circle && <CircleChatAgentsDialog key={`${selfId}:${circle.id}:${accessEpoch}`} api={chatAgents} circleId={circle.id} circleName={circle.name}
       channels={snapshot.channels.filter(channel => channel.circle_id === circle.id)} preferredChannelId={snapshot.activeChannel?.id}
       target={active} onNavigate={navigate} ownerId={selfId!} role={circle.role} drafts={agentDrafts}

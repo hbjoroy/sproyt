@@ -8,11 +8,11 @@ use std::{fmt, future::Future, pin::Pin, time::Duration as StdDuration};
 use super::{
     AcceptCircleInvitation, AcceptEnrollmentInvitation, ActivateEnrollmentInvitation,
     AddChannelMember, Channel, ChannelId, ChannelSequence, ChannelSummary, ChatEvent, ChatMessage,
-    Circle, CircleId, CircleMembership, CircleRole, CreateChannel, CreateCircle,
-    CreateCircleInvitation, DeleteCircle, DeleteMessage, DiscoverableChannel, DisplayName,
-    EditMessage, EmojiUse, EnrollmentInvitation, InboxMention, IssuedEnrollmentInvitation,
-    IssuedInvitation, JoinChannel, LeaveChannel, LoadRecentMessages, MarkRead, MediaId,
-    MediaObject, MediaUpload, MediaVariant, Membership, MessageId, PersonalNote,
+    Circle, CircleEmoji, CircleId, CircleMembership, CircleRole, CreateChannel, CreateCircle,
+    CreateCircleEmoji, CreateCircleInvitation, DeleteCircle, DeleteMessage, DiscoverableChannel,
+    DisplayName, EditMessage, EmojiUse, EnrollmentInvitation, InboxMention,
+    IssuedEnrollmentInvitation, IssuedInvitation, JoinChannel, LeaveChannel, LoadRecentMessages,
+    MarkRead, MediaId, MediaObject, MediaUpload, MediaVariant, Membership, MessageId, PersonalNote,
     PrepareEnrollmentInvitation, RenameCircle, SavedStatus, SendMessage, SetCircleMemberRole,
     ThreadSummary, UpdateChannelDescription, User, UserId, UserProfile, UserTask,
 };
@@ -292,6 +292,21 @@ pub trait ChatRepository: ProfileRepository {
         actor: UserId,
         emoji: String,
     ) -> RepositoryFuture<'a, Vec<EmojiUse>>;
+    /// The circle's own emojis by name, for its members only.
+    fn circle_emojis(
+        &self,
+        actor: UserId,
+        circle_id: CircleId,
+    ) -> RepositoryFuture<'_, Vec<CircleEmoji>>;
+    /// `Conflict` when the name is taken, `Quota` when the circle's set is full.
+    fn create_circle_emoji(&self, command: CreateCircleEmoji) -> RepositoryFuture<'_, CircleEmoji>;
+    /// Messages and reactions keep the name as text.
+    fn remove_circle_emoji(
+        &self,
+        actor: UserId,
+        circle_id: CircleId,
+        emoji_id: uuid::Uuid,
+    ) -> RepositoryFuture<'_, ()>;
     fn open_personal_space(&self, owner: UserId) -> RepositoryFuture<'_, Channel>;
     fn personal_note(&self, owner: UserId) -> RepositoryFuture<'_, PersonalNote>;
     fn save_personal_note(
@@ -776,6 +791,12 @@ impl AccountExportRepository for InMemoryChatRepository {
                 signup_ordinal: state.signup_ordinals.get(&actor).copied(),
                 saved_emojis: state.saved_emojis.get(&actor).cloned().unwrap_or_default(),
                 emoji_use: state.emoji_use.get(&actor).cloned().unwrap_or_default(),
+                emojis_created: state
+                    .circle_emojis
+                    .iter()
+                    .filter(|item| item.created_by.as_ref() == Some(&actor))
+                    .map(super::exported_circle_emoji)
+                    .collect(),
                 favorite_circles,
                 personal_note: state
                     .personal_spaces
@@ -1492,6 +1513,97 @@ impl ChatRepository for InMemoryChatRepository {
             Ok(items.clone())
         })
     }
+    fn circle_emojis(
+        &self,
+        actor: UserId,
+        circle_id: CircleId,
+    ) -> RepositoryFuture<'_, Vec<CircleEmoji>> {
+        Box::pin(async move {
+            let state = self.lock_state()?;
+            if !state
+                .circle_memberships
+                .contains_key(&(circle_id.clone(), actor))
+            {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            let mut items = state
+                .circle_emojis
+                .iter()
+                .filter(|item| item.circle_id == circle_id)
+                .cloned()
+                .collect::<Vec<_>>();
+            items.sort_by(|left, right| left.name.cmp(&right.name));
+            Ok(items)
+        })
+    }
+    fn create_circle_emoji(&self, command: CreateCircleEmoji) -> RepositoryFuture<'_, CircleEmoji> {
+        Box::pin(async move {
+            let mut state = self.lock_state()?;
+            let role = state
+                .circle_memberships
+                .get(&(command.circle_id.clone(), command.actor.clone()))
+                .map(|membership| &membership.role);
+            let author = state
+                .users
+                .get(&command.actor)
+                .filter(|user| user.kind == super::PrincipalKind::Human);
+            let Some(author) = author.filter(|_| Policy::can_create_circle_emoji(role)) else {
+                return Err(RepositoryError::PermissionDenied);
+            };
+            let author = author.display_name.to_string();
+            let taken = state
+                .circle_emojis
+                .iter()
+                .filter(|item| item.circle_id == command.circle_id)
+                .collect::<Vec<_>>();
+            if taken.iter().any(|item| item.name == command.name) {
+                return Err(RepositoryError::Conflict);
+            }
+            if taken.len() >= super::CIRCLE_EMOJI_MAX {
+                return Err(RepositoryError::Quota);
+            }
+            let item = CircleEmoji {
+                id: uuid::Uuid::now_v7(),
+                circle_id: command.circle_id,
+                name: command.name,
+                words: command.words,
+                svg: command.svg,
+                created_by: Some(command.actor),
+                created_by_name: Some(author),
+                created_at: Utc::now(),
+            };
+            state.circle_emojis.push(item.clone());
+            Ok(item)
+        })
+    }
+    fn remove_circle_emoji(
+        &self,
+        actor: UserId,
+        circle_id: CircleId,
+        emoji_id: uuid::Uuid,
+    ) -> RepositoryFuture<'_, ()> {
+        Box::pin(async move {
+            let mut state = self.lock_state()?;
+            let role = state
+                .circle_memberships
+                .get(&(circle_id.clone(), actor.clone()))
+                .map(|membership| &membership.role);
+            if role.is_none() {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            let index = state
+                .circle_emojis
+                .iter()
+                .position(|item| item.id == emoji_id && item.circle_id == circle_id)
+                .ok_or(RepositoryError::NotFound)?;
+            let own = state.circle_emojis[index].created_by.as_ref() == Some(&actor);
+            if !Policy::can_remove_circle_emoji(role, own) {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            state.circle_emojis.remove(index);
+            Ok(())
+        })
+    }
     fn favorite_circles<'a>(&'a self, actor: UserId) -> RepositoryFuture<'a, Vec<CircleId>> {
         Box::pin(async move {
             let state = self.lock_state()?;
@@ -1689,6 +1801,9 @@ impl ChatRepository for InMemoryChatRepository {
                 .remove(&command.circle_id)
                 .ok_or(RepositoryError::NotFound)?;
             state.circles_by_slug.remove(&circle.slug);
+            state
+                .circle_emojis
+                .retain(|item| item.circle_id != command.circle_id);
             state
                 .favorite_circles
                 .retain(|(circle_id, _)| circle_id != &command.circle_id);
@@ -3156,6 +3271,19 @@ impl ChatRepository for InMemoryChatRepository {
             let added = if state.message_reactions.remove(&key) {
                 false
             } else {
+                if let Some(name) = super::circle_emoji_name(&emoji) {
+                    let circle = state
+                        .channels
+                        .get(&channel_id)
+                        .and_then(|channel| channel.circle_id.as_ref());
+                    if !state
+                        .circle_emojis
+                        .iter()
+                        .any(|item| Some(&item.circle_id) == circle && item.name == name)
+                    {
+                        return Err(RepositoryError::NotFound);
+                    }
+                }
                 state.message_reactions.insert(key);
                 true
             };
@@ -3251,6 +3379,7 @@ struct RepositoryState {
     next_signup_ordinal: u64,
     saved_emojis: HashMap<UserId, Vec<String>>,
     emoji_use: HashMap<UserId, Vec<EmojiUse>>,
+    circle_emojis: Vec<CircleEmoji>,
     saved_statuses: HashMap<UserId, Vec<SavedStatus>>,
     user_statuses: HashMap<UserId, (String, String, Option<chrono::DateTime<chrono::Utc>>)>,
     media: HashMap<MediaId, (MediaObject, Vec<u8>)>,

@@ -21,6 +21,9 @@ import { PreviewManagement } from "./preview-management";
 import { InvitationCard } from "./invitation-card";
 import { invitationTokensFromMessage, type InvitationCards } from "../../application/invitation-cards";
 import type { ChatMessage } from "../../types";
+import type { CircleEmojiStore } from "../../circle-emojis";
+import { CircleEmojiProvider, circleEmojiTools } from "./circle-emoji";
+import { EmojiWorkshop } from "./emoji-workshop";
 import { MessageProfileStatus, type PreviewSettingsHost } from "./preview-settings";
 import { PreviewCommunity, type CommunityHost } from "./preview-community";
 import type { AdvancedHost } from "../../application/advanced-host";
@@ -77,6 +80,7 @@ const PLACE_LOOKUP_MARKER = "Opne stadssøket for ferske barforslag.";
 
 
 interface DevelopmentPreviewHost extends PreviewReactionHost, PreviewComposerHost, PreviewInboxHost {
+  readonly circleEmojis: CircleEmojiStore;
   readonly retryThreadSummaries: () => void;
   readonly threadPreviews: ThreadPreviewApi;
   readonly agentPlaceLookup: AgentPlaceLookupApi;
@@ -629,7 +633,19 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
   }
   let memberFocus: { owner: string; channelId: string; historyEntryId: string } | null = null;
   let threadFocus: { owner: string | null; messageId: string; element: HTMLElement } | null = null;
-  const reactionPicker = createPreviewReactionPicker(host);
+  let workshop: { owner: string; circleId: string; done(emoji: string): void } | null = null;
+  const openCircle = () => {
+    const channel = host.snapshot().activeChannel;
+    return channel && !channel.is_direct && !channel.is_personal ? channel.circle_id : null;
+  };
+  const createEmoji = (done: (emoji: string) => void) => {
+    const owner = host.community.selfId(), circleId = openCircle();
+    if (owner && circleId) { workshop = { owner, circleId, done }; update(); }
+  };
+  const reactionPicker = createPreviewReactionPicker(host, () => {
+    const circleId = openCircle();
+    return circleId ? circleEmojiTools(host.circleEmojis, circleId, createEmoji) : undefined;
+  });
   const placeDiscovery = new AgentPlaceDiscovery(host.agentPlaceLookup, () => update());
   const channelReferenceDiscovery = new ChannelReferenceDiscovery(host.channelReferences, () => update());
   const restorePosition = (key: string) => host.appUpdate.resumePosition(host.processPilotIdentity(), key);
@@ -1002,7 +1018,9 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       onScroll: channelScroll.onScroll
     },
     renderDiscussion: owner && source && !source.is_direct && !source.is_personal ? discussion => <ChannelEventBoundary
-      key={`${owner}:${accountEpoch}:${source.id}`} href={event => eventHref(source.id, event.id)}>{discussion}</ChannelEventBoundary> : undefined,
+      key={`${owner}:${accountEpoch}:${source.id}`} href={event => eventHref(source.id, event.id)}>{source.circle_id
+        ? <CircleEmojiProvider store={host.circleEmojis} circleId={source.circle_id} create={createEmoji}>{discussion}</CircleEmojiProvider>
+        : discussion}</ChannelEventBoundary> : undefined,
     renderChannel: owner && source && !source.is_direct && !source.is_personal ? (chat, timeline, composer) => <ChannelEventSpace
       key={`${owner}:${accountEpoch}:${source.id}`} api={host.channelEvents} owner={owner} channelId={source.id} enabled={source.events_enabled ?? false} work={work} chat={chat} composer={composer} timeline={timeline}
       uploadImage={(file, progress) => host.uploadEventImage(source.id, file, progress)}
@@ -1086,7 +1104,9 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
     renderComposer: target => <div className="sp-composer-dock" key={`${target.channelId}:${target.parentMessageId ?? ""}`}>
       {Boolean(target.parentMessageId) === Boolean(snapshot.thread) && <PreviewImageGeneration owner={host.imageGeneration} channelId={snapshot.selection.channelId} showResume={kretsrom} threadId={target.parentMessageId} />}
       <PreviewComposer host={host} target={target} /></div>,
-    overlays: null
+    overlays: workshop && workshop.owner === owner && <EmojiWorkshop key={`${owner}:${accountEpoch}:${workshop.circleId}`} store={host.circleEmojis}
+      circleId={workshop.circleId} circleName={snapshot.circles.find(circle => circle.id === workshop?.circleId)?.name ?? "kretsen"}
+      onDone={workshop.done} onClose={() => { workshop = null; update(); }} />
     });
   };
   function update() {

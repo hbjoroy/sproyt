@@ -24,6 +24,7 @@ export interface CommunityHost {
   channelMemberRole?(channelId: string, userId: string, role: "member" | "moderator"): Promise<import("../../channel-governance").ChannelGovernance>;
   chatAgents?: CircleChatAgentApi;
   agentMemory?: AgentMemoryApi;
+  circleEmojis?: import("../../circle-emojis").CircleEmojiStore;
   circleProcesses?: CircleProcessApi;
   selfId(): string | null;
   users(): Promise<UserProfile[]>;

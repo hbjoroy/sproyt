@@ -1,11 +1,15 @@
 import { catalogEmoji, searchEmoji, type CatalogEmoji } from "./emoji-catalog";
+import { emojiName } from "./circle-emojis";
 import type { PersonalEmoji } from "./personal-emoji";
 
 export type EmojiChoice = CatalogEmoji;
 
 /** A lone colon offers what the person uses most; after that the same search as the picker. */
-export function findEmoji(query: string, memory?: Pick<PersonalEmoji, "mostUsed" | "weight">): readonly EmojiChoice[] {
-  return query ? searchEmoji(query, emoji => memory?.weight(emoji) ?? 0).slice(0, 8) : (memory?.mostUsed(8) ?? []).map(catalogEmoji);
+export function findEmoji(query: string, memory?: Pick<PersonalEmoji, "mostUsed" | "weight">,
+  drawn: ReadonlyArray<EmojiChoice & { readonly words: string }> = []): readonly EmojiChoice[] {
+  if (query) return searchEmoji(query, emoji => memory?.weight(emoji) ?? 0, drawn).slice(0, 8);
+  const own = new Map<string, EmojiChoice>(drawn.map(item => [item.emoji, item]));
+  return (memory?.mostUsed(8, emoji => emojiName(emoji) === undefined || own.has(emoji)) ?? []).map(emoji => own.get(emoji) ?? catalogEmoji(emoji));
 }
 
 export interface EmojiToken { readonly start: number; readonly end: number; readonly query: string }

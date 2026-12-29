@@ -2,8 +2,13 @@ export const reactionEmoji = [
  ['👍','Tommel opp, ja, bra'],['❤️','Hjarte, glad i, love'],['😂','Latter, morsomt'],['🎉','Feiring, hurra'],['😮','Overraska, wow'],['🙏','Takk, please'],
  ['😊','Smil, glad'],['😍','Forelska'],['🤔','Tenker, spørsmål'],['😢','Trist'],['😎','Kul'],['🔥','Eld, fire'],['👏','Applaus'],['💯','Hundre, perfekt'],['✅','Ferdig, yes'],['👀','Ser, eyes'],['☕','Kaffi, coffee'],['🍰','Kake'],['🌊','Sjø, bølgje'],['🚶','Tur, gå'],['🌞','Sol'],['💪','Sterk'],['🤗','Klem'],['👋','Hei, ha det']
 ] as const;
-export type EmojiItem = readonly [emoji: string, label: string];
-export interface EmojiGroup { readonly label: string; readonly icon: string; readonly items: ReadonlyArray<EmojiItem> }
+/** `image` is for an emoji the host has drawn itself. `emoji` is then its name in text, such as `:logo:`. */
+export type EmojiItem = readonly [emoji: string, label: string, image?: string];
+export interface EmojiGroup {
+  readonly label: string; readonly icon: string; readonly items: ReadonlyArray<EmojiItem>;
+  /** A button beside the title. It closes the picker first. The group is shown even when it is empty. */
+  readonly action?: { readonly label: string; readonly run: () => void };
+}
 
 export interface ReactionPickerOptions {
   onSelect: (emoji: string) => void;
@@ -38,6 +43,11 @@ const control = (className: string, text: string, label: string) => {
   const node = element('button', className, text); node.type = 'button'; node.setAttribute('aria-label', label); node.title = label; return node;
 };
 
+/** A drawn emoji always has a size of its own, so a missing stylesheet can never show it large. */
+const emojiImage = (source: string) => {
+  const image = element('img', 'sp-emoji-image'); image.src = source; image.alt = ''; image.width = image.height = 24; image.draggable = false; return image;
+};
+
 /**
  * A shared picker for React, Vue and other DOM applications. It opens as one row that covers
  * nothing else, and the last button opens the whole set. Nothing in it moves while it is open:
@@ -68,8 +78,10 @@ export function openReactionPicker(anchor: HTMLElement, options: ReactionPickerO
     options.onClose?.();
   };
   const choose = (emoji: string) => { close(); options.onSelect(emoji); };
-  const choice = ([emoji, label]: EmojiItem) => {
-    const button = control('sp-emoji', emoji, label); button.setAttribute('aria-pressed', String(pressed(emoji))); return button;
+  const choice = ([emoji, label, image]: EmojiItem) => {
+    const button = control('sp-emoji', image ? '' : emoji, label); button.value = emoji; button.setAttribute('aria-pressed', String(pressed(emoji)));
+    if (image) button.append(emojiImage(image));
+    return button;
   };
   const mount = (view: 'row' | 'sheet') => {
     release(); current?.close(); current?.remove();
@@ -103,7 +115,7 @@ export function openReactionPicker(anchor: HTMLElement, options: ReactionPickerO
     };
     row.onclick = event => {
       const button = (event.target as Element).closest('button');
-      if (button === more) openSheet(); else if (button) choose(button.textContent!);
+      if (button === more) openSheet(); else if (button) choose(button.value);
     };
     const keys = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
@@ -142,15 +154,21 @@ export function openReactionPicker(anchor: HTMLElement, options: ReactionPickerO
     const list = element('div', 'sp-emoji-list'), results = element('div', 'sp-emoji-list'); results.hidden = true;
     const foot = element('footer', 'sp-emoji-foot'), note = element('span', 'sp-emoji-note'); note.setAttribute('role', 'status'); foot.append(note);
     const lines = new Map<HTMLElement, HTMLButtonElement[][]>([[list, []], [results, []]]);
-    const section = (label: string, items: ReadonlyArray<EmojiItem>, into: HTMLElement) => {
+    const section = (label: string, items: ReadonlyArray<EmojiItem>, into: HTMLElement, action?: EmojiGroup['action']) => {
       const part = element('section', 'sp-emoji-section'), grid = element('div', 'sp-emoji-grid');
       part.setAttribute('aria-label', label); part.style.setProperty('--sp-emoji-lines', String(Math.ceil(items.length / columns)));
       const buttons = items.map(choice); buttons.forEach(button => { button.tabIndex = -1; });
       for (let index = 0; index < buttons.length; index += columns) lines.get(into)!.push(buttons.slice(index, index + columns));
-      grid.append(...buttons); part.append(element('h3', 'sp-emoji-title', label), grid); into.append(part); return part;
+      const heading = element('div', 'sp-emoji-heading'); heading.append(element('h3', 'sp-emoji-title', label));
+      if (action) {
+        const button = element('button', 'sp-button', action.label); button.type = 'button'; button.dataset.variant = 'quiet';
+        button.onclick = () => { close(); action.run(); };
+        heading.append(button); part.style.setProperty('--sp-emoji-heading', '44px');
+      }
+      grid.append(...buttons); part.append(heading, grid); into.append(part); return part;
     };
-    const sections = groups.filter(group => group.items.length).map(group => {
-      const part = section(group.label, group.items, list), tab = control('sp-emoji-tab', group.icon, group.label);
+    const sections = groups.filter(group => group.items.length || group.action).map(group => {
+      const part = section(group.label, group.items, list, group.action), tab = control('sp-emoji-tab', group.icon, group.label);
       tab.onclick = () => { if (search.value) { search.value = ''; draw(); } list.scrollTop = part.offsetTop; mark(); };
       tabs.append(tab); return { part, tab };
     });
@@ -180,7 +198,7 @@ export function openReactionPicker(anchor: HTMLElement, options: ReactionPickerO
 
     let pinning = false, waiting = false;
     const showPins = () => dialog.querySelectorAll<HTMLButtonElement>('.sp-emoji').forEach(button =>
-      button.setAttribute('aria-pressed', String(pinning ? options.pins!.has(button.textContent!) : pressed(button.textContent!))));
+      button.setAttribute('aria-pressed', String(pinning ? options.pins!.has(button.value) : pressed(button.value))));
     const name = (target: EventTarget | null) => {
       const button = (target as Element | null)?.closest?.('.sp-emoji');
       if (button && !pinning) note.textContent = button.getAttribute('aria-label');
@@ -201,7 +219,7 @@ export function openReactionPicker(anchor: HTMLElement, options: ReactionPickerO
     };
     dialog.onclick = event => {
       const button = (event.target as Element).closest<HTMLButtonElement>('.sp-emoji');
-      if (button) { if (pinning) void pin(button.textContent!); else choose(button.textContent!); return; }
+      if (button) { if (pinning) void pin(button.value); else choose(button.value); return; }
       if (event.target !== dialog) return;
       const box = dialog.getBoundingClientRect();
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();

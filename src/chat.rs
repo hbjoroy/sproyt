@@ -31,6 +31,10 @@ const PUBLISHED_MESSAGE_CACHE: usize = 4096;
 const PRESENCE_LEASE_TTL: std::time::Duration = std::time::Duration::from_secs(75);
 fn is_reaction_emoji(value: &str) -> bool {
     let value = value.trim();
+    if crate::domain::circle_emoji_name(value).is_some() {
+        // Whether the circle has it is the repository's question.
+        return true;
+    }
     if value.is_empty() || value.len() > 32 || value.graphemes(true).count() != 1 {
         return false;
     }
@@ -639,6 +643,34 @@ impl ChatEngine {
             return Err(TextValidationError::InvalidReaction.into());
         }
         Ok(self.repository.count_emoji_use(actor, emoji).await?)
+    }
+
+    /// The circle's own emojis, for its members.
+    pub async fn circle_emojis(
+        &self,
+        actor: UserId,
+        circle_id: CircleId,
+    ) -> Result<Vec<crate::domain::CircleEmoji>, ChatError> {
+        Ok(self.repository.circle_emojis(actor, circle_id).await?)
+    }
+
+    pub async fn create_circle_emoji(
+        &self,
+        command: crate::domain::CreateCircleEmoji,
+    ) -> Result<crate::domain::CircleEmoji, ChatError> {
+        Ok(self.repository.create_circle_emoji(command).await?)
+    }
+
+    pub async fn remove_circle_emoji(
+        &self,
+        actor: UserId,
+        circle_id: CircleId,
+        emoji_id: uuid::Uuid,
+    ) -> Result<(), ChatError> {
+        Ok(self
+            .repository
+            .remove_circle_emoji(actor, circle_id, emoji_id)
+            .await?)
     }
 
     /// Create a deterministic development principal for repository tests.

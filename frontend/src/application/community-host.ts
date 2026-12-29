@@ -1,3 +1,4 @@
+import type { CircleEmojiStore } from "../circle-emojis";
 import type { CircleChatAgentApi } from "../chat-agents";
 import type { AgentMemoryApi } from "../agent-memory";
 import type { CircleProcessApi } from "../circle-processes";
@@ -25,6 +26,7 @@ export function createCommunityHost(deps: {
   enrollment: EnrollmentApi;
   chatAgents?: CircleChatAgentApi;
   agentMemory?: AgentMemoryApi;
+  circleEmojis?: CircleEmojiStore;
   circleProcesses?: CircleProcessApi;
 }): CommunityHost {
   const governance = deps.http ? new ChannelGovernanceApi(deps.http, deps.selfId, () => deps.requests.generation) : undefined;
@@ -86,6 +88,7 @@ export function createCommunityHost(deps: {
     } : undefined,
     chatAgents: deps.chatAgents,
     agentMemory: deps.agentMemory,
+    circleEmojis: deps.circleEmojis,
     circleProcesses: deps.circleProcesses,
     selfId: deps.selfId,
     users: async () => (await request("users_listed", () => deps.send("list_users"))).payload.users,

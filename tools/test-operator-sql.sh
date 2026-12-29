@@ -46,6 +46,8 @@ INSERT INTO personal_statuses(user_id,text,emoji,save_count,last_used_at)
 VALUES (:'alice','fixture A','',1,now()),(:'bob','fixture B','',1,now());
 INSERT INTO personal_emoji_use(user_id,emoji,points,used_at)
 VALUES (:'alice','👍',1000,now()),(:'bob','🔥',1000,now());
+INSERT INTO circle_emojis(id,circle_id,name,words,svg,created_by,created_at)
+VALUES (:'alice',:'alice','fixture-a','','<svg/>',:'alice',now()),(:'bob',:'alice','fixture-b','','<svg/>',:'bob',now());
 INSERT INTO native_families(family,user_id,epoch,generation,phase,access_hash,refresh_hash,revoke_hash,expires_at,secret,lease_id,lease_expires)
 SELECT label,usr,'1','1','active',label||'a',label||'r',label||'v','9999999999','fixture','','0'
 FROM (VALUES ('alice',:'alice'),('bob1',:'bob'),('bob2',:'bob')) f(label,usr);
@@ -68,6 +70,8 @@ SELECT (SELECT count(*) FROM personal_statuses)=1
    AND EXISTS(SELECT FROM personal_statuses WHERE user_id=:'alice')
    AND (SELECT count(*) FROM personal_emoji_use)=1
    AND EXISTS(SELECT FROM personal_emoji_use WHERE user_id=:'alice')
+   AND EXISTS(SELECT FROM circle_emojis WHERE name='fixture-a' AND created_by=:'alice')
+   AND EXISTS(SELECT FROM circle_emojis WHERE name='fixture-b' AND created_by IS NULL)
    AND (SELECT count(*) FROM native_families)=1
    AND EXISTS(SELECT FROM native_families WHERE user_id=:'alice')
    AND NOT EXISTS(SELECT FROM native_refresh_receipts)

@@ -1741,6 +1741,7 @@ pub(super) async fn start_test_server_with_state(
         notifications: NotificationService::test(),
         enrollment: None,
         websocket_idle_timeout,
+        emoji_smith: None,
         advanced_ui_enabled: false,
         agent_ui_enabled: false,
     };
@@ -1783,6 +1784,7 @@ async fn start_postgres_test_server(
         notifications: NotificationService::test(),
         enrollment: None,
         websocket_idle_timeout,
+        emoji_smith: None,
         advanced_ui_enabled: false,
         agent_ui_enabled: false,
     };
@@ -1825,6 +1827,7 @@ async fn start_test_server_with_gateway(
         notifications: NotificationService::test(),
         enrollment: None,
         websocket_idle_timeout: Duration::from_secs(60),
+        emoji_smith: None,
         advanced_ui_enabled: false,
         agent_ui_enabled: false,
     };
@@ -4992,6 +4995,133 @@ async fn emoji_use_http_contract_ranks_validates_and_stays_private() {
             .await
             .unwrap();
         assert_eq!(list, expected);
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn circle_emoji_http_contract_redraws_and_keeps_the_set_in_the_circle() {
+    let repository = std::sync::Arc::new(
+        SqliteChatRepository::connect("sqlite::memory:")
+            .await
+            .unwrap(),
+    );
+    repository.migrate().await.unwrap();
+    let (address, server, state) =
+        start_test_server_with_state(repository, Duration::from_secs(60)).await;
+    let client = reqwest::Client::new();
+    let account = |participant: &str| {
+        crate::auth::AuthService::development()
+            .authenticate_development(Some(participant.to_owned()))
+            .unwrap()
+            .user
+            .id
+    };
+    let owner = account("circle-emoji-owner");
+    state
+        .chat
+        .prepare_development_user(owner.clone(), "circle-emoji-owner")
+        .await
+        .unwrap();
+    let circle = state
+        .chat
+        .create_circle(
+            owner.clone(),
+            crate::domain::ChannelSlug::new("circle-emoji-http").unwrap(),
+            crate::domain::DisplayName::new("Emoji").unwrap(),
+        )
+        .await
+        .unwrap();
+    let address = |rest: &str, participant: &str| {
+        format!(
+            "http://{address}/api/v1/circles/{}/emojis{rest}?participant={participant}",
+            circle.id
+        )
+    };
+    let svg = r##"<svg viewBox="0 0 64 64" width="9000"><path id="a" fill="#112233" d="M0 0h9v9z"/></svg>"##;
+    let post = |participant: &str, body: serde_json::Value| {
+        client
+            .post(address("", participant))
+            .header("x-sproyt-account", account(participant).to_string())
+            .json(&body)
+            .send()
+    };
+    let created = post(
+        "circle-emoji-owner",
+        serde_json::json!({"name":"båten","words":"sjø","svg":svg}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(created.status(), reqwest::StatusCode::CREATED);
+    assert_eq!(created.headers()["cache-control"], "private, no-store");
+    let created: serde_json::Value = created.json().await.unwrap();
+    assert_eq!(
+        created["svg"],
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><path fill="#112233" d="M0 0h9v9z"/></svg>"##
+    );
+    for (body, status) in [
+        (serde_json::json!({"name":"båten","svg":svg}), 409),
+        (serde_json::json!({"name":"To Ord","svg":svg}), 400),
+        (
+            serde_json::json!({"name":"vond","svg":"<svg viewBox='0 0 1 1'><script/></svg>"}),
+            400,
+        ),
+        (
+            serde_json::json!({"name":"fisk","svg":svg,"created_by":"other"}),
+            422,
+        ),
+    ] {
+        let refused = post("circle-emoji-owner", body.clone()).await.unwrap();
+        assert_eq!(refused.status(), status, "{body}");
+    }
+    let outsider = post(
+        "circle-emoji-other",
+        serde_json::json!({"name":"fisk","svg":svg}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(outsider.status(), reqwest::StatusCode::FORBIDDEN);
+
+    let get = |participant: &str| {
+        client
+            .get(address("", participant))
+            .header("x-sproyt-account", account(participant).to_string())
+            .send()
+    };
+    let list: serde_json::Value = get("circle-emoji-owner")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    // Without a configured model the workshop still traces, and says so.
+    assert_eq!(
+        list,
+        serde_json::json!({"emojis":[created],"assistant":false})
+    );
+    assert_eq!(
+        get("circle-emoji-other").await.unwrap().status(),
+        reqwest::StatusCode::FORBIDDEN
+    );
+    for action in ["/drawing", "/suggestion"] {
+        let response = client
+            .post(address(action, "circle-emoji-owner"))
+            .header("x-sproyt-account", owner.to_string())
+            .body(vec![1, 2, 3])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let one = format!("/{}", created["id"].as_str().unwrap());
+    for status in [204, 404] {
+        let removed = client
+            .delete(address(&one, "circle-emoji-owner"))
+            .header("x-sproyt-account", owner.to_string())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(removed.status(), status);
     }
     server.abort();
 }

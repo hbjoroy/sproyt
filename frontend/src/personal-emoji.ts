@@ -59,8 +59,11 @@ export class PersonalEmoji {
     return use ? use.points / 1000 * 2 ** (-Math.max(0, this.now() - use.usedAt) / halfLife) : 0;
   }
 
-  /** Three places of their own. A favourite that stays keeps its place; only the one it replaces changes. */
-  own(): readonly string[] {
+  /**
+   * Three places of their own. A favourite that stays keeps its place; only the one it replaces changes.
+   * A favourite that cannot be used here, such as another circle's emoji, lends its place without losing it.
+   */
+  own(usable: (emoji: string) => boolean = () => true): readonly string[] {
     const owner = this.current();
     const free = (emoji: string) => !(steadyEmoji as readonly string[]).includes(emoji);
     const pins = this.memory.pins.filter(free).slice(0, 3);
@@ -82,11 +85,13 @@ export class PersonalEmoji {
       return before !== undefined && chosen.includes(before) ? before : waiting.shift()!;
     });
     if (owner && places.join() !== this.memory.places.join()) this.store(owner, { places });
-    return places;
+    const spare = [...new Set([...this.ranked(), ...starters])].filter(emoji => free(emoji) && usable(emoji) && !places.includes(emoji));
+    // The starters are always enough: a place needs a spare only when it does not hold one of them.
+    return places.map(emoji => usable(emoji) ? emoji : spare.shift()!);
   }
 
-  mostUsed(limit = 24): readonly string[] {
-    return [...new Set([...this.pins(), ...this.ranked(), ...steadyEmoji, ...starters])].slice(0, limit);
+  mostUsed(limit = 24, usable: (emoji: string) => boolean = () => true): readonly string[] {
+    return [...new Set([...this.pins(), ...this.ranked(), ...steadyEmoji, ...starters])].filter(usable).slice(0, limit);
   }
 
   pins(): readonly string[] { this.current(); return this.memory.pins; }

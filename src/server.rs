@@ -5,7 +5,7 @@ use axum::{
     extract::DefaultBodyLimit,
     http::HeaderName,
     middleware,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use tower_http::{
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
@@ -75,6 +75,7 @@ pub(super) struct AppState {
     pub(super) integrations: IntegrationService,
     pub(super) notifications: NotificationService,
     pub(super) imagegen: Option<crate::imagegen::ImageGeneration>,
+    pub(super) emoji_smith: Option<crate::emoji_smith::EmojiSmith>,
     pub(super) process_pilot: Option<crate::process_pilot::ProcessPilot>,
     pub(super) work_items: Option<crate::work_items::WorkItems>,
     pub(super) enrollment: Option<EnrollmentService>,
@@ -182,6 +183,7 @@ pub(super) async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>
         process_pilot,
         work_items: Some(work_items),
         imagegen,
+        emoji_smith: crate::emoji_smith::EmojiSmith::from_env()?,
         auth,
         chat,
         account_data: AccountDataService::new(repositories.profiles, repositories.account_exports),
@@ -692,6 +694,30 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
             "/api/v1/channels/{channel_id}/messages/{message_id}/geoapify-roll/origin",
             post(crate::web::agent_place_lookup::geoapify_origin)
                 .layer(crate::web::agent_place_lookup::body_limit()),
+        )
+        .route(
+            "/api/v1/circles/{id}/emojis",
+            get(crate::web::circle_emojis::list)
+                .post(crate::web::circle_emojis::create)
+                .layer(DefaultBodyLimit::max(
+                    crate::web::circle_emojis::CREATE_MAX_BYTES,
+                )),
+        )
+        .route(
+            "/api/v1/circles/{id}/emojis/drawing",
+            post(crate::web::circle_emojis::draw).layer(DefaultBodyLimit::max(
+                crate::web::circle_emojis::PICTURE_MAX_BYTES,
+            )),
+        )
+        .route(
+            "/api/v1/circles/{id}/emojis/suggestion",
+            post(crate::web::circle_emojis::suggest).layer(DefaultBodyLimit::max(
+                crate::web::circle_emojis::PICTURE_MAX_BYTES,
+            )),
+        )
+        .route(
+            "/api/v1/circles/{id}/emojis/{emoji_id}",
+            delete(crate::web::circle_emojis::remove),
         )
         .route(
             "/api/v1/circles/{id}/chat-agents",

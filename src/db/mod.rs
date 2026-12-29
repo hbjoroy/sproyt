@@ -1,5 +1,6 @@
 mod account_export;
 mod channel_references;
+mod circle_emojis;
 mod postgres;
 mod sqlite;
 
@@ -311,6 +312,7 @@ where
     verify_media_reads_contract(repository, suffix).await;
     verify_saved_emoji_contract(repository, suffix).await;
     verify_emoji_use_contract(repository, suffix).await;
+    verify_circle_emoji_contract(repository, suffix).await;
     verify_saved_status_history_contract(repository, suffix).await;
     verify_circle_favorites_contract(repository, suffix).await;
     verify_circle_moderator_contract(repository, suffix).await;
@@ -2158,6 +2160,265 @@ async fn verify_emoji_use_contract<R: ChatRepository + AccountExportRepository>(
             .await,
         Err(RepositoryError::PermissionDenied)
     ));
+}
+
+#[cfg(test)]
+async fn verify_circle_emoji_contract<R: ChatRepository + AccountExportRepository>(
+    repository: &R,
+    suffix: &str,
+) {
+    use crate::domain::{
+        AcceptCircleInvitation, CIRCLE_EMOJI_MAX, ChannelKind, ChannelSlug, CircleRole,
+        CreateChannel, CreateCircle, CreateCircleEmoji, CreateCircleInvitation, DeleteCircle,
+        DisplayName, MessageBody, PrincipalKind, SendMessage, SetCircleMemberRole, User, UserId,
+    };
+    let person = |name: &str| UserId::named(format!("circle-emoji-{name}-{suffix}"));
+    let [owner, member, other, moderator, outsider] =
+        ["owner", "member", "other", "moderator", "outsider"].map(person);
+    for id in [&owner, &member, &other, &moderator, &outsider] {
+        repository
+            .upsert_user(User {
+                id: id.clone(),
+                kind: PrincipalKind::Human,
+                display_name: DisplayName::new("Emoji maker").unwrap(),
+                handle: None,
+                external_provider: None,
+                external_subject: None,
+                created_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+    }
+    let circle = |index: u8| {
+        let (owner, suffix) = (owner.clone(), suffix.to_owned());
+        async move {
+            repository
+                .create_circle(CreateCircle {
+                    actor: owner,
+                    slug: ChannelSlug::new(format!("emoji-circle-{suffix}-{index}")).unwrap(),
+                    name: DisplayName::new("Emoji circle").unwrap(),
+                })
+                .await
+                .unwrap()
+        }
+    };
+    let (home, neighbour) = (circle(0).await, circle(1).await);
+    for id in [&member, &other, &moderator] {
+        let invitation = repository
+            .create_circle_invitation(CreateCircleInvitation {
+                actor: owner.clone(),
+                circle_id: home.id.clone(),
+            })
+            .await
+            .unwrap();
+        repository
+            .accept_circle_invitation(AcceptCircleInvitation {
+                actor: id.clone(),
+                token: invitation.token,
+            })
+            .await
+            .unwrap();
+    }
+    repository
+        .set_circle_member_role(SetCircleMemberRole {
+            actor: owner.clone(),
+            circle_id: home.id.clone(),
+            user_id: moderator.clone(),
+            role: CircleRole::Moderator,
+        })
+        .await
+        .unwrap();
+    let new = |actor: &UserId, circle: &crate::domain::CircleId, name: &str| {
+        CreateCircleEmoji::checked(
+            actor.clone(),
+            circle.clone(),
+            name,
+            "sjø",
+            r##"<svg viewBox="0 0 64 64"><path fill="#123456" d="M0 0h9v9z"/></svg>"##,
+        )
+        .unwrap()
+    };
+
+    // Any member adds to the set; the name is one per circle.
+    let made = repository
+        .create_circle_emoji(new(&member, &home.id, "båten"))
+        .await
+        .unwrap();
+    assert_eq!(made.created_by, Some(member.clone()));
+    assert_eq!(made.created_by_name.as_deref(), Some("Emoji maker"));
+    assert_eq!(
+        repository
+            .create_circle_emoji(new(&owner, &home.id, "båten"))
+            .await,
+        Err(RepositoryError::Conflict)
+    );
+    let anchor = repository
+        .create_circle_emoji(new(&owner, &home.id, "anker"))
+        .await
+        .unwrap();
+    assert_eq!(
+        repository
+            .circle_emojis(other.clone(), home.id.clone())
+            .await
+            .unwrap(),
+        [anchor.clone(), made.clone()]
+    );
+    // The set belongs to the circle's members.
+    assert_eq!(
+        repository
+            .circle_emojis(outsider.clone(), home.id.clone())
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    assert_eq!(
+        repository
+            .create_circle_emoji(new(&outsider, &home.id, "framand"))
+            .await,
+        Err(RepositoryError::PermissionDenied)
+    );
+    assert_eq!(
+        repository
+            .create_circle_emoji(new(&owner, &neighbour.id, "båten"))
+            .await
+            .unwrap()
+            .circle_id,
+        neighbour.id
+    );
+
+    // A reaction can use it in the circle's own channels and nowhere else.
+    let mut messages = Vec::new();
+    for (index, circle_id) in [Some(&home.id), Some(&neighbour.id), None]
+        .into_iter()
+        .enumerate()
+    {
+        let channel = repository
+            .create_channel(CreateChannel {
+                actor: owner.clone(),
+                slug: ChannelSlug::new(format!("emoji-channel-{suffix}-{index}")).unwrap(),
+                name: DisplayName::new("Emoji channel").unwrap(),
+                kind: ChannelKind::Public,
+                circle_id: circle_id.cloned(),
+            })
+            .await
+            .unwrap();
+        messages.push(
+            repository
+                .append_message(SendMessage {
+                    actor: owner.clone(),
+                    channel_id: channel.id,
+                    body: MessageBody::new("Sjå :anker:").unwrap(),
+                    parent_message_id: None,
+                })
+                .await
+                .unwrap()
+                .id,
+        );
+    }
+    let react = |message: &crate::domain::MessageId, emoji: &str| {
+        repository.toggle_message_reaction(owner.clone(), *message, emoji.to_owned())
+    };
+    let change = react(&messages[0], ":anker:").await.unwrap();
+    assert!(change.added);
+    assert_eq!((change.emoji.as_str(), change.count), (":anker:", 1));
+    for (message, emoji) in [
+        (&messages[0], ":ukjend:"),
+        (&messages[1], ":anker:"),
+        (&messages[2], ":anker:"),
+    ] {
+        assert_eq!(
+            react(message, emoji).await,
+            Err(RepositoryError::NotFound),
+            "{emoji}"
+        );
+    }
+
+    // Members take back their own, moderators tidy the rest.
+    let remove =
+        |actor: &UserId, id| repository.remove_circle_emoji(actor.clone(), home.id.clone(), id);
+    for actor in [&other, &outsider] {
+        assert_eq!(
+            remove(actor, made.id).await,
+            Err(RepositoryError::PermissionDenied)
+        );
+    }
+    remove(&member, made.id).await.unwrap();
+    assert_eq!(
+        remove(&moderator, made.id).await,
+        Err(RepositoryError::NotFound)
+    );
+    assert_eq!(
+        repository
+            .remove_circle_emoji(owner.clone(), neighbour.id.clone(), anchor.id)
+            .await,
+        Err(RepositoryError::NotFound)
+    );
+    remove(&moderator, anchor.id).await.unwrap();
+    // The reaction stays as text, and its owner can still take it off.
+    let change = react(&messages[0], ":anker:").await.unwrap();
+    assert!(!change.added);
+    assert_eq!(change.count, 0);
+
+    // An account's export holds what it has made and still exists.
+    let made = repository
+        .create_circle_emoji(new(&member, &home.id, "fisk"))
+        .await
+        .unwrap();
+    assert_eq!(
+        repository
+            .export_user_data(member.clone())
+            .await
+            .unwrap()
+            .emojis_created,
+        [crate::domain::exported_circle_emoji(&made)]
+    );
+    assert!(
+        repository
+            .export_user_data(other.clone())
+            .await
+            .unwrap()
+            .emojis_created
+            .is_empty()
+    );
+
+    // Two people adding at once cannot exceed the limit or share a name.
+    for index in 1..CIRCLE_EMOJI_MAX - 1 {
+        repository
+            .create_circle_emoji(new(&owner, &home.id, &format!("nr-{index}")))
+            .await
+            .unwrap();
+    }
+    let (left, right) = tokio::join!(
+        repository.create_circle_emoji(new(&owner, &home.id, "siste-a")),
+        repository.create_circle_emoji(new(&member, &home.id, "siste-b"))
+    );
+    assert!(left.is_ok() != right.is_ok(), "{left:?} {right:?}");
+    assert_eq!(left.and(right).unwrap_err(), RepositoryError::Quota);
+    assert_eq!(
+        repository
+            .circle_emojis(owner.clone(), home.id.clone())
+            .await
+            .unwrap()
+            .len(),
+        CIRCLE_EMOJI_MAX
+    );
+    // A deleted circle takes its emojis along.
+    let created = || async {
+        repository
+            .export_user_data(owner.clone())
+            .await
+            .unwrap()
+            .emojis_created
+            .len()
+    };
+    let before = created().await;
+    repository
+        .delete_circle(DeleteCircle {
+            actor: owner.clone(),
+            circle_id: neighbour.id,
+        })
+        .await
+        .unwrap();
+    assert_eq!(created().await, before - 1);
 }
 
 #[cfg(test)]

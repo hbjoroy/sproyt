@@ -12,6 +12,7 @@ pub(crate) mod browser;
 pub(crate) mod channel_references;
 pub(crate) mod channel_typing;
 pub(crate) mod chatbot;
+pub(crate) mod circle_emojis;
 pub(crate) mod enrollment;
 pub(crate) mod http;
 pub(crate) mod image_review;

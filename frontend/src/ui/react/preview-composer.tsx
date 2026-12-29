@@ -4,6 +4,8 @@ import type { ComposerSnapshot } from "../../application/composer-controller";
 import type { ChannelTyping } from "../../channel-typing";
 import type { ComposerTarget } from "./host-adapter";
 import { openEmojiPicker } from "./emoji-picker";
+import { drawnEmoji, EmojiImage, usableEmoji, useCircleEmoji } from "./circle-emoji";
+import { emojiName } from "../../circle-emojis";
 import { pastedEmoji } from "../../saved-emojis";
 import type { PersonalEmoji } from "../../personal-emoji";
 import { useDraftReviews } from "./draft-review";
@@ -47,6 +49,7 @@ export function PreviewComposer({ host, target }: {
   host: PreviewComposerHost; target: ComposerTarget;
 }) {
   const eventReferences = useEventReferences();
+  const circleEmoji = useCircleEmoji();
   const [writers, setWriters] = useState(0);
   useLayoutEffect(() => {
     setWriters(0);
@@ -124,8 +127,11 @@ export function PreviewComposer({ host, target }: {
   const match = !dismissed && !composing.current && caret !== null
     ? state.value.slice(0, caret).match(/(?:^|\s)@([\p{L}\p{N}_.-]*)$/u) : null;
   const query = match?.[1]?.toLocaleLowerCase();
-  const emojiMatch = !dismissed && !composing.current ? emojiToken(state.value, caret) : null;
-  const emojiMatches = state.disabled || state.busy || !emojiMatch ? [] : findEmoji(emojiMatch.query, host.emoji);
+  const emojiFound = !dismissed && !composing.current ? emojiToken(state.value, caret) : null;
+  // A name written in full is already the circle's emoji, so Enter sends it.
+  const emojiWritten = emojiFound && state.value.slice(emojiFound.start, emojiFound.end);
+  const emojiMatch = emojiWritten && emojiName(emojiWritten) && usableEmoji(circleEmoji)(emojiWritten) ? null : emojiFound;
+  const emojiMatches = state.disabled || state.busy || !emojiMatch ? [] : findEmoji(emojiMatch.query, host.emoji, circleEmoji?.set.emojis.map(drawnEmoji));
   const eventMatch = eventReferences?.suggest && !dismissed && !composing.current && caret !== null
     ? state.value.slice(0, caret).match(/(?:^|\s)#arr:([a-z0-9-]*)$/iu) : null;
   const eventQuery = eventMatch?.[1]?.toLowerCase();
@@ -181,11 +187,13 @@ export function PreviewComposer({ host, target }: {
       replaceSelection(`@${person.handle} `, caret - query.length - 1, caret);
     }
   };
-  const selectEmoji = (choice: EmojiChoice) => {
-    if (!emojiMatch) return;
-    host.emoji.remember(choice.emoji);
-    replaceSelection(choice.emoji, emojiMatch.start, emojiMatch.end);
+  /** The circle's own emojis are words in the text, so they need space around them. */
+  const insertEmoji = (emoji: string, start = selection.current.start, end = selection.current.end) => {
+    host.emoji.remember(emoji);
+    const value = host.composer(target).value, drawn = emojiName(emoji) !== undefined;
+    replaceSelection(drawn ? `${/[\p{L}\p{N}_/:]$/u.test(value.slice(0, start)) ? " " : ""}${emoji}${/^\s/u.test(value.slice(end)) ? "" : " "}` : emoji, start, end);
   };
+  const selectEmoji = (choice: EmojiChoice) => { if (emojiMatch) insertEmoji(choice.emoji, emojiMatch.start, emojiMatch.end); };
   useEffect(() => () => closeEmoji.current?.(), []);
   useLayoutEffect(() => {
     const element = input();
@@ -310,7 +318,7 @@ export function PreviewComposer({ host, target }: {
           {emojiMatches.map((choice, index) => <Button key={choice.emoji} id={`${listId}-${index}`} role="option"
             aria-selected={index === selectedIndex} onPointerDown={event => event.preventDefault()}
             onClick={() => selectEmoji(choice)}>
-            <span aria-hidden="true">{choice.emoji}</span> {choice.label} <span className="sp-muted">:{choice.name}:</span>
+            <span aria-hidden="true">{choice.image ? <EmojiImage image={choice.image} name={choice.name} /> : choice.emoji}</span> {choice.label} <span className="sp-muted">:{choice.name}:</span>
           </Button>)}
         </div>}
         {matches.length > 0 && <div id={listId} role="listbox" aria-label={eventQuery !== undefined ? "Arrangementsforslag" : "Omtaleforslag"}>
@@ -331,9 +339,9 @@ export function PreviewComposer({ host, target }: {
           const field = input();
           if (field) updateSelection(field);
           closeEmoji.current?.();
-          closeEmoji.current = openEmojiPicker(event.currentTarget, host.emoji, {
+          closeEmoji.current = openEmojiPicker(event.currentTarget, host.emoji, circleEmoji, {
             title: "Set inn emoji", closeLabel: "Lukk emojiveljaren", view: "sheet",
-            onSelect: emoji => { host.emoji.remember(emoji); replaceSelection(emoji); }
+            onSelect: emoji => insertEmoji(emoji)
           });
         }}><span aria-hidden="true">☺</span></Button>
         <Button className="sp-composer-symbol" variant="quiet" aria-label="Omtal ein person" title="Omtal ein person" disabled={state.disabled || state.busy} onClick={() => {

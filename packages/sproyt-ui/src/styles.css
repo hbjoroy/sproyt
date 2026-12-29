@@ -101,9 +101,14 @@
 .sp-emoji-tab[aria-current=true]{border-block-end-color:var(--sp-text)}
 .sp-emoji-list{position:relative;flex:1;min-block-size:0;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:thin;padding-inline:var(--sp-space-2)}
 .sp-emoji-list[hidden]{display:none}
-.sp-emoji-section{content-visibility:auto;contain-intrinsic-block-size:calc(var(--sp-emoji-lines)*44px + 32px)}
+.sp-emoji-section{content-visibility:auto;contain-intrinsic-block-size:calc(var(--sp-emoji-lines)*44px + var(--sp-emoji-heading,32px))}
 .sp-emoji-section:last-child{padding-block-end:var(--sp-space-2)}
 .sp-reaction-picker .sp-emoji-title{box-sizing:border-box;block-size:32px;margin:0;padding:10px 4px 0;font-size:var(--sp-type-help);line-height:1.35;font-weight:600;color:var(--sp-muted)}
+.sp-emoji-heading{display:flex;align-items:center;justify-content:space-between;min-block-size:var(--sp-emoji-heading,32px)}
+.sp-emoji-heading .sp-button{border-color:transparent;font-size:var(--sp-type-help);color:var(--sp-link)}
+.sp-emoji-heading:has(.sp-button) .sp-emoji-title{padding-block-start:0;block-size:auto}
+.sp-emoji-image{display:inline-block;inline-size:1.35em;block-size:1.35em;object-fit:contain;vertical-align:-.3em}
+.sp-emoji>.sp-emoji-image{display:block;inline-size:1.625rem;block-size:1.625rem;margin:auto;pointer-events:none}
 .sp-emoji-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr))}
 .sp-emoji-list .sp-help{margin:var(--sp-space-4) var(--sp-space-1)}
 .sp-emoji-foot{flex:none;display:flex;align-items:center;gap:var(--sp-space-2);min-block-size:44px;padding-inline:var(--sp-space-3) var(--sp-space-1);border-block-start:1px solid var(--sp-line);font-size:var(--sp-type-help);line-height:1.3;color:var(--sp-muted)}

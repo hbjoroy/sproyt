@@ -44,6 +44,21 @@ describe('picker row',()=>{
  });
 });
 describe('picker sheet',()=>{
+ it('shows a drawn emoji as a small image and returns its name',()=>{
+  const logo:EmojiItem=[':logo:','Logo','data:image/svg+xml,x'];
+  const {dialog,button,onSelect}=open({own:[logo],selected:emoji=>emoji===':logo:'});
+  const image=button('Logo').querySelector('img')!;
+  expect([image.width,image.height,image.alt,image.getAttribute('src')]).toEqual([24,24,'','data:image/svg+xml,x']);
+  expect(button('Logo').textContent).toBe('');expect(button('Logo').getAttribute('aria-pressed')).toBe('true');
+  button('Logo').click();expect(onSelect).toHaveBeenCalledWith(':logo:');expect(dialog()).toBeNull();
+ });
+ it('offers a group action, also when the group is empty, and closes before it runs',()=>{
+  const seen:unknown[]=[];const run=()=>seen.push(document.querySelector('.sp-reaction-picker'));
+  const {dialog,onSelect,onClose}=open({view:'sheet',groups:[{label:'Ours',icon:'⭐',items:[],action:{label:'Make one',run}},{label:'Food',icon:'🍔',items:items('🍔')}]});
+  expect(Array.from(dialog()!.querySelectorAll('.sp-emoji-tab')).map(tab=>tab.getAttribute('aria-label'))).toEqual(['Ours','Food']);
+  Array.from(dialog()!.querySelectorAll('button')).find(item=>item.textContent==='Make one')!.click();
+  expect(seen).toEqual([null]);expect(onClose).toHaveBeenCalledTimes(1);expect(onSelect).not.toHaveBeenCalled();
+ });
  it('opens from the row with one tab per group and searches every group once',()=>{
   const {dialog,button,onSelect}=open();button('Fleire emoji').click();
   expect(document.querySelectorAll('.sp-reaction-picker')).toHaveLength(1);expect(dialog()!.dataset.view).toBe('sheet');

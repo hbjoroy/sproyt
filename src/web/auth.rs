@@ -881,6 +881,7 @@ mod tests {
             notifications: NotificationService::test(),
             enrollment: None,
             websocket_idle_timeout: std::time::Duration::from_secs(60),
+            emoji_smith: None,
             advanced_ui_enabled: false,
             agent_ui_enabled: false,
         };

@@ -109,14 +109,16 @@ Both framework entry points export `openReactionPicker(anchor, options)` and `re
 | Option | Use |
 | --- | --- |
 | `selected` | One emoji, or a function that tells if an emoji is chosen. Sets `aria-pressed`. |
-| `steady`, `own` | `EmojiItem` tuples: emoji and accessible label. Defaults to six starters without `own`. Keep `steady` the same for everyone, and keep each place in `own` unless its emoji is replaced. |
-| `groups` | `EmojiGroup` list: `label`, `icon` and `items`. Put the most used first. Without it, `items` or the 24 starters are one group. |
+| `steady`, `own` | `EmojiItem` tuples: emoji, accessible label and an optional `image` address. Defaults to six starters without `own`. Keep `steady` the same for everyone, and keep each place in `own` unless its emoji is replaced. |
+| `groups` | `EmojiGroup` list: `label`, `icon`, `items` and an optional `action`. Put the most used first. Without it, `items` or the 24 starters are one group. An `action` is a button beside the title, such as one that creates an emoji; it closes the picker first and keeps an empty group visible. |
 | `find(query)` | Returns the matches in order. The default compares text with the labels. |
 | `pins` | `has`, async `toggle` and the labels for choosing what stays in the row. A rejected `toggle` shows its message. |
 | `onClose` | Called once for every way of closing. |
 | `title`, `searchLabel`, `searchPlaceholder`, `moreLabel`, `closeLabel`, `emptyLabel`, `resultsLabel` | Localized text. |
 
 Have the emoji data ready before opening. Content that arrives late moves the targets under a finger. The host owns toggling, use counts and persistence. Use one memory for reactions and for writing.
+
+An emoji the host has drawn itself has an `image` address in its tuple, and its text name, such as `:logo:`, as the emoji. The picker shows the image and returns the name. Show it elsewhere with `<img class="sp-emoji-image" width="20" height="20" alt=":logo:">`: the class follows the text size, and the attributes keep the image small without a stylesheet. Never insert a drawing's markup into the page.
 
 Arrow keys move in the row and the grid, Enter in the search field takes the first match, and Escape closes. Focus returns to the anchor after a choice or Escape. Opening with a keyboard focuses the first emoji. After a press the first emoji has no focus ring, because a ring looks like a choice.
 

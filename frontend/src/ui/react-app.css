@@ -682,3 +682,31 @@
   #sproyt-react-preview [data-message-id] .sp-message[data-continuation] .sp-message-body { grid-column: 1/-1; }
   #sproyt-react-preview [data-message-id] .sp-message[data-continuation] .sp-message-actions { grid-column: 1/-1; grid-row: 3; }
 }
+
+/* Emoji workshop and the circle's own emojis */
+.sp-emoji-workshop { display: grid; gap: var(--sp-space-3); }
+.sp-emoji-drop { display: grid; justify-items: center; gap: var(--sp-space-3); padding: var(--sp-space-6, 2rem) var(--sp-space-4); border: 2px dashed var(--sp-line); border-radius: var(--sp-radius-control); text-align: center; }
+.sp-emoji-drop[data-over] { border-color: var(--sp-text); background: var(--sp-wash); }
+.sp-emoji-drop p { margin: 0; }
+@media (hover: none) { .sp-emoji-drop-hint { display: none; } }
+.sp-emoji-preview { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--sp-line); border-radius: var(--sp-radius-control); overflow: hidden; }
+.sp-emoji-preview[aria-busy] { opacity: .6; }
+.sp-emoji-preview > div { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: var(--sp-space-3); padding: var(--sp-space-3); }
+/* Both surfaces are shown whatever the reader's own theme is. */
+.sp-emoji-preview > [data-tone=light] { background: #fffdf8; color: #1f2420; }
+.sp-emoji-preview > [data-tone=dark] { background: #181d1a; color: #e9ebe2; }
+.sp-emoji-preview > div > img { grid-column: 1 / -1; justify-self: center; }
+.sp-emoji-preview-line, .sp-emoji-preview-reaction { display: inline-flex; align-items: center; gap: .3em; }
+.sp-emoji-preview-reaction { padding: .15rem .5rem; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 999px; font-size: .875rem; }
+.sp-emoji-settings { display: grid; gap: var(--sp-space-1); }
+.sp-emoji-slider { display: grid; grid-template-columns: 5.5rem 1fr 4rem; align-items: center; gap: var(--sp-space-3); min-height: 44px; }
+.sp-emoji-slider .sp-label { margin: 0; }
+.sp-emoji-slider output { grid-column: 3; grid-row: 1; text-align: end; color: var(--sp-muted); font-variant-numeric: tabular-nums; }
+.sp-emoji-slider input { grid-column: 2; grid-row: 1; width: 100%; height: 44px; margin: 0; accent-color: var(--sp-primary); }
+.sp-emoji-versions { display: flex; flex-wrap: wrap; gap: 0 var(--sp-space-4); }
+.sp-reaction-count > .sp-emoji-image { margin-inline-end: .25em; }
+.sp-circle-emoji { flex-wrap: wrap; }
+.sp-circle-emoji > .sp-emoji-image { flex: none; width: 36px; height: 36px; }
+.sp-circle-emoji-ask { flex-basis: 100%; padding-block: 0 var(--sp-space-3); }
+.sp-circle-emoji-ask p { margin: 0 0 var(--sp-space-2); }
+.sp-settings-page > .sp-button + .sp-person-list { margin-block-start: var(--sp-space-3); }

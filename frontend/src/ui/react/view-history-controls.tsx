@@ -22,7 +22,7 @@ export function viewTargetLabel(target: ViewTarget, snapshot: ConversationSnapsh
   if (page.kind === "help") return "Hjelp og om Sprøyt";
   if (page.kind === "profile") return "Profil og status";
   if (page.kind === "notifications") return "Varslingsinnstillingar";
-  if (page.kind === "circle" || page.kind === "chat-agents" || page.kind === "memory") {
+  if (page.kind === "circle" || page.kind === "chat-agents" || page.kind === "memory" || page.kind === "emojis") {
     const circle = snapshot.circles.find(c => c.id === page.circleId)!;
     if (page.kind === "chat-agents" && !["owner", "moderator"].includes(circle.role)) return null;
     if (page.kind === "chat-agents") {
@@ -32,7 +32,7 @@ export function viewTargetLabel(target: ViewTarget, snapshot: ConversationSnapsh
         handoff: "Samarbeid", channels: "Kanalar og tilgang" }[page.panel] : null;
       return [circle.name, "Agentar", page.agentId === "new" ? "Ny agent" : page.agentId ? "Agent" : null, panel].filter(Boolean).join(" · ");
     }
-    return `${circle.name} · ${page.kind === "circle" ? "Kretsinnstillingar" : page.kind === "memory" ? "Mitt minne" : "Agentar"}`;
+    return `${circle.name} · ${page.kind === "circle" ? "Kretsinnstillingar" : page.kind === "memory" ? "Mitt minne" : page.kind === "emojis" ? "Emojiar" : "Agentar"}`;
   }
   if (page.kind === "advanced") return "Integrasjonar";
   if (page.kind === "community") {

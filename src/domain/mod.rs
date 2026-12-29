@@ -1,8 +1,13 @@
+mod circle_emoji;
 pub(crate) mod direct_activity;
 mod emoji_use;
 mod onboarding;
 mod policy;
 mod repository;
+pub use circle_emoji::{
+    CIRCLE_EMOJI_MAX, CircleEmoji, CreateCircleEmoji, circle_emoji_name, exported_circle_emoji,
+    valid_circle_emoji_name,
+};
 #[cfg(test)]
 pub use emoji_use::EMOJI_USE_MAX;
 pub use emoji_use::{count_emoji_use, rank_emoji_use};

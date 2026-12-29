@@ -95,6 +95,7 @@ async fn mcp_uses_agent_scope_idempotency_and_immediate_revocation() {
         notifications: NotificationService::test(),
         enrollment: None,
         websocket_idle_timeout: Duration::from_secs(60),
+        emoji_smith: None,
         advanced_ui_enabled: false,
         agent_ui_enabled: false,
     };
@@ -342,6 +343,7 @@ async fn mcp_process_tools_enforce_separate_scopes_and_idempotency() {
         notifications: NotificationService::test(),
         enrollment: None,
         websocket_idle_timeout: Duration::from_secs(60),
+        emoji_smith: None,
         advanced_ui_enabled: false,
         agent_ui_enabled: false,
     };
@@ -579,6 +581,7 @@ async fn mcp_rejects_incompatible_transport_requests_before_dispatch() {
         notifications: NotificationService::test(),
         enrollment: None,
         websocket_idle_timeout: Duration::from_secs(60),
+        emoji_smith: None,
         advanced_ui_enabled: false,
         agent_ui_enabled: false,
     };

@@ -1311,6 +1311,8 @@ impl ChatRepository for PostgresChatRepository {
             Ok(items)
         })
     }
+    super::circle_emojis::circle_emoji_repository!(true);
+
     fn count_emoji_use<'a>(
         &'a self,
         actor: UserId,
@@ -2932,7 +2934,9 @@ impl ChatRepository for PostgresChatRepository {
                 ChannelId::from_uuid(channel.ok_or(RepositoryError::PermissionDenied)?);
             let inserted = sqlx::query("insert into message_reactions(message_id,user_id,emoji,created_at) values($1,$2,$3,$4) on conflict(message_id,user_id,emoji) do nothing")
                 .bind(*message_id.as_uuid()).bind(*actor.as_uuid()).bind(&emoji).bind(chrono::Utc::now()).execute(&mut *tx).await.map_err(sql_error)?.rows_affected() == 1;
-            if !inserted {
+            if inserted {
+                super::circle_emojis::require_circle_emoji!(tx, true, channel_id, &emoji);
+            } else {
                 sqlx::query(
                     "delete from message_reactions where message_id=$1 and user_id=$2 and emoji=$3",
                 )

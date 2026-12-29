@@ -26,6 +26,20 @@ impl Policy {
         )
     }
 
+    /// Everyone in the circle can add to the shared set.
+    pub fn can_create_circle_emoji(role: Option<&CircleRole>) -> bool {
+        role.is_some()
+    }
+
+    /// Moderators tidy the set; anyone can take back their own.
+    pub fn can_remove_circle_emoji(role: Option<&CircleRole>, own: bool) -> bool {
+        match role {
+            Some(CircleRole::Owner | CircleRole::Moderator) => true,
+            Some(CircleRole::Member) => own,
+            None => false,
+        }
+    }
+
     pub fn can_read_channel(role: Option<&MembershipRole>) -> bool {
         role.is_some()
     }

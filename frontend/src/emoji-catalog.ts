@@ -6,7 +6,7 @@ import rows from "./emoji-catalog.json";
  * Both notices in full: frontend/licenses/emoji-catalog.txt
  */
 
-export interface CatalogEmoji { readonly emoji: string; readonly label: string; readonly name: string }
+export interface CatalogEmoji { readonly emoji: string; readonly label: string; readonly name: string; readonly image?: string }
 
 // CLDR describes the picture. These are the words people actually look for, best match first.
 const everyday: Readonly<Record<string, string>> = {
@@ -44,9 +44,11 @@ export const emojiGroups = titles.map(([id, label, icon]) => ({
   label, icon, items: entries.filter(entry => entry.group === id).map(entry => [entry.emoji, entry.label] as const)
 }));
 
-interface Indexed { readonly entry: Entry; readonly codes: readonly string[]; readonly first: readonly string[]; readonly name: readonly string[]; readonly words: readonly string[]; readonly codeWords: readonly string[] }
+interface Indexed { readonly entry: CatalogEmoji; readonly codes: readonly string[]; readonly first: readonly string[]; readonly name: readonly string[]; readonly words: readonly string[]; readonly codeWords: readonly string[] }
 let index: readonly Indexed[] | undefined;
 const split = (text: string) => plain(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const indexed = (entry: CatalogEmoji & { readonly words: string }, codes: string, first = ""): Indexed =>
+  ({ entry, codes: plain(codes).split(" "), first: split(first), name: split(entry.label), words: split(entry.words), codeWords: split(codes) });
 
 /** Exact words first, then the start of a word, then a part of one: "fjell" also finds "snøfjell". */
 function rank(item: Indexed, word: string): number {
@@ -62,13 +64,14 @@ function rank(item: Indexed, word: string): number {
   return word.length > 2 && [...item.name, ...item.words].some(text => text.includes(word)) ? 5 : Infinity;
 }
 
-/** `weight` lifts the person's own emojis among equally good matches. */
-export function searchEmoji(query: string, weight: (emoji: string) => number = () => 0): readonly CatalogEmoji[] {
+/** `weight` lifts the person's own emojis among equally good matches. `drawn` are the circle's own, and come first among them. */
+export function searchEmoji(query: string, weight: (emoji: string) => number = () => 0,
+  drawn: ReadonlyArray<CatalogEmoji & { readonly words: string }> = []): readonly CatalogEmoji[] {
   const words = plain(query).split(/[\s:_]+/u).filter(Boolean);
   if (!words.length) return [];
-  index ??= entries.map(entry => ({ entry, codes: entry.codes.split(" "), first: split(everyday[entry.emoji] ?? ""), name: split(entry.label), words: split(entry.words), codeWords: split(entry.codes) }));
+  index ??= entries.map(entry => indexed(entry, entry.codes, everyday[entry.emoji]));
   const code = plain(query).trim().replace(/^:|:$/gu, "");
-  return index.map((item, order) => ({
+  return [...drawn.map(entry => indexed(entry, entry.name)), ...index].map((item, order) => ({
     entry: item.entry, order,
     score: item.codes.includes(code) ? -1 : Math.max(...words.map(word => rank(item, word)))
   })).filter(item => item.score < Infinity)

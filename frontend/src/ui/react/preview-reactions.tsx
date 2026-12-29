@@ -2,6 +2,7 @@ import { Button, Dialog, Status } from "@sproyt/ui/react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { openEmojiPicker } from "./emoji-picker";
+import { EmojiGlyph, emojiText, type CircleEmojiTools } from "./circle-emoji";
 import type { PersonalEmoji } from "../../personal-emoji";
 import type { ChatMessage } from "../../types";
 
@@ -53,11 +54,11 @@ function ReactionBadge({ reaction, onToggle, onPointerDown }: {
       setTipOpen(true);
     }}>
     <Button aria-pressed={reaction.reactedByMe} aria-describedby={tipOpen ? tipId : undefined}
-      onPointerDown={onPointerDown} aria-label={`${reaction.emoji}: ${reaction.count} reaksjonar`}
+      onPointerDown={onPointerDown} aria-label={`${emojiText(reaction.emoji)}: ${reaction.count} reaksjonar`}
       onFocus={() => setTipOpen(true)} onBlur={() => setTipOpen(false)}
-      onClick={() => { if (!suppressClick.current) onToggle(); }}><span className="sp-reaction-count">{reaction.emoji} {reaction.count}</span></Button>
+      onClick={() => { if (!suppressClick.current) onToggle(); }}><span className="sp-reaction-count"><EmojiGlyph emoji={reaction.emoji} /> {reaction.count}</span></Button>
     {tipOpen && <span id={tipId} role="tooltip" className="sp-reaction-tooltip">
-      <strong aria-hidden="true">{reaction.emoji}</strong> {names}
+      <strong aria-hidden="true"><EmojiGlyph emoji={reaction.emoji} /></strong> {names}
     </span>}
   </span>;
 }
@@ -110,7 +111,7 @@ export function PreviewMessageReactions({ message, host }: { message: ChatMessag
   </div>;
 }
 
-export function createPreviewReactionPicker(host: PreviewReactionHost) {
+export function createPreviewReactionPicker(host: PreviewReactionHost, circle: () => CircleEmojiTools | undefined = () => undefined) {
   let open: { readonly message: string; readonly close: () => void } | undefined;
   const mine = (message: ChatMessage, emoji: string) => host.reactions(message.id).some(item => item.emoji === emoji && item.reactedByMe);
   return {
@@ -128,7 +129,7 @@ export function createPreviewReactionPicker(host: PreviewReactionHost) {
       // Beside a long message the row would open far from the press.
       const row = anchor.closest<HTMLElement>("[data-message-id]");
       const beside = phone ? actions : row && row.getBoundingClientRect().height < 180 ? row : null;
-      open = { message: message.id, close: openEmojiPicker(anchor, host.emoji, {
+      open = { message: message.id, close: openEmojiPicker(anchor, host.emoji, circle(), {
         title: "Reager på meldinga", closeLabel: "Lukk reaksjonsveljaren",
         ...(beside && { beside }), ...(phone && actions && { keep: actions }),
         selected: emoji => mine(message, emoji),

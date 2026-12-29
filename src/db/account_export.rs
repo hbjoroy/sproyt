@@ -85,7 +85,12 @@ macro_rules! write_account_export {
             .into_iter().map(emoji_use_from_row).collect::<Result<Vec<_>, RepositoryError>>()?;
         crate::domain::rank_emoji_use(&mut emoji_use, Utc::now());
         $writer.value(b"", &emoji_use).await?;
-        $writer.token(b",\"saved_statuses\":[").await?;
+        $writer.token(b",\"emojis_created\":[").await?;
+        let query = sql(&format!("{} where e.created_by=?uuid order by e.created_at,e.id", super::circle_emojis::SELECT), $pg);
+        export_rows!($writer, $tx, sqlx::query(&query).bind(&actor_id), |row| {
+            super::circle_emojis::from_row(row).map(|item| crate::domain::exported_circle_emoji(&item))
+        });
+        $writer.token(b"],\"saved_statuses\":[").await?;
         let status_order = if $pg { r#"text collate "C",emoji collate "C""# } else { "text,emoji" };
         let query = sql(&format!("select text,emoji,save_count,last_used_at from personal_statuses where user_id=?uuid order by save_count desc,last_used_at desc,{status_order}"), $pg);
         export_rows!($writer, $tx, sqlx::query(&query).bind(&actor_id), saved_status_from_row);

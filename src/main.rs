@@ -7,6 +7,8 @@ mod chatbot;
 mod config;
 mod db;
 mod domain;
+mod emoji_smith;
+mod emoji_svg;
 mod enrollment;
 mod events;
 #[allow(
