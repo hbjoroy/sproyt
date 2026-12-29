@@ -1,4 +1,4 @@
-import { Button, Dialog, Status, TextField } from "@sproyt/ui/react";
+import { Button, CheckField, Dialog, Form, SelectField, Status, TextField } from "@sproyt/ui/react";
 import { AvatarEditor, type AvatarActions } from "./avatar-editor";
 import { DestinationPage } from "./workspace-page";
 import { useEffect, useId, useRef, useState } from "react";
@@ -99,22 +99,22 @@ export function PreviewProfile({ host, focusStatus = false }: { host: PreviewSet
       <span aria-hidden="true">✨</span> Første 50 på Sprøyt
     </p>}
     {profile.handle && <p>Offentleg brukarnamn: @{profile.handle}</p>}
-    <form onSubmit={event => { event.preventDefault(); void save(() => host.saveName(name.trim()), "Namnet er lagra."); }}>
+    <Form onSubmit={event => { event.preventDefault(); void save(() => host.saveName(name.trim()), "Namnet er lagra."); }}>
       <TextField label="Visningsnamn" value={name} onChange={event => setName(event.target.value)} required disabled={busy} autoFocus={!focusStatus} />
-      <Button type="submit" busy={busy} disabled={!name.trim()}>Lagre namn</Button>
-    </form>
-    <form onSubmit={event => { event.preventDefault(); void save(async () => {
+      <Button type="submit" variant="primary" busy={busy} disabled={!name.trim()}>Lagre namn</Button>
+    </Form>
+    <Form onSubmit={event => { event.preventDefault(); void save(async () => {
       await host.saveStatus(text, emoji); setStatusRevision(value => value + 1);
     }, "Statusen er lagra."); }}>
       <SavedStatusChoices key={profile.id} host={host} ownerId={profile.id} busy={busy} revision={statusRevision}
         onChoose={status => { setText(status.text); setEmoji(status.emoji); setNotice(""); setError(""); statusField.current?.focus({ preventScroll: true }); }} />
       <TextField label="Statusemoji" value={emoji} onChange={event => setEmoji(event.target.value)} disabled={busy} />
       <TextField ref={statusField} label="Statusmelding" value={text} onChange={event => setText(event.target.value)} disabled={busy} />
-      <Button type="submit" busy={busy}>Lagre status</Button>
-      <Button disabled={busy} onClick={() => void save(async () => {
+      <div className="sp-form-actions"><Button type="submit" variant="primary" busy={busy}>Lagre status</Button>
+      <Button variant="quiet" disabled={busy} onClick={() => void save(async () => {
         await host.saveStatus("", ""); setText(""); setEmoji("");
-      }, "Statusen er tømd.")}>Tøm status</Button>
-    </form>
+      }, "Statusen er tømd.")}>Tøm status</Button></div>
+    </Form>
     {error && <Status tone="error">{error}</Status>}
     {notice && <Status>{notice}</Status>}
   </div>;
@@ -147,22 +147,23 @@ export function PreviewNotifications({ host }: { host: PreviewSettingsHost }) {
   const permission = supported ? Notification.permission : "unsupported";
   return <div style={{ display: "grid", gap: 16 }}>
     {!settings && busy && <Status>Lastar varslingsinnstillingar …</Status>}
-    {preferences && <form onSubmit={event => {
+    {preferences && <Form onSubmit={event => {
       event.preventDefault(); void run(() => host.saveNotifications(preferences), "Varslingsinnstillingane er lagra.");
     }}>
-      <label htmlFor="preview-notification-mode">Varslingsmodus</label>
-      <select id="preview-notification-mode" value={preferences.mode} disabled={busy} onChange={event => {
+      <SelectField label="Varslingsmodus" id="preview-notification-mode" value={preferences.mode} disabled={busy} onChange={event => {
         const mode = event.target.value;
         if (mode === "instant" || mode === "weekly" || mode === "muted") setPreferences({ ...preferences, mode });
       }}>
         <option value="instant">Direkte</option><option value="weekly">Kvar veke</option><option value="muted">Ingen varsel</option>
-      </select>
-      <label style={{ display: "block", paddingBlock: 8 }}><input type="checkbox" checked={preferences.directMessages} disabled={busy}
-        onChange={event => setPreferences({ ...preferences, directMessages: event.target.checked })} /> Direktemeldingar</label>
-      <label style={{ display: "block", paddingBlock: 8 }}><input type="checkbox" checked={preferences.mentions} disabled={busy}
-        onChange={event => setPreferences({ ...preferences, mentions: event.target.checked })} /> Omtalar</label>
-      <Button type="submit" busy={busy}>Lagre varslingsinnstillingar</Button>
-    </form>}
+      </SelectField>
+      <div>
+        <CheckField label="Direktemeldingar" checked={preferences.directMessages} disabled={busy}
+          onChange={event => setPreferences({ ...preferences, directMessages: event.target.checked })} />
+        <CheckField label="Omtalar" checked={preferences.mentions} disabled={busy}
+          onChange={event => setPreferences({ ...preferences, mentions: event.target.checked })} />
+      </div>
+      <Button type="submit" variant="primary" busy={busy}>Lagre varslingsinnstillingar</Button>
+    </Form>}
     {settings && <section aria-label="Nettlesarvarsling">
       <p>{!settings.enabled ? "Push er ikkje konfigurert på serveren enno."
         : `${settings.subscriptions} eining(ar) tek imot varsel.`}</p>

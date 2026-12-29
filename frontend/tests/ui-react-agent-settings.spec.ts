@@ -294,6 +294,23 @@ test("dark settings remain inside the viewport at 320px, phone and desktop width
 });
 
 
+test("the save bar never covers a field when an agent is written on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await fixture(page);
+  const dialog = await openList(page);
+  await dialog.getByRole("button", { name: "Ny agent", exact: true }).click();
+  const save = dialog.getByRole("button", { name: "Opprett agent", exact: true });
+  await expect(save).toBeVisible();
+  for (const field of await dialog.locator("textarea, input:not([type=checkbox])").all()) {
+    await field.focus(); await field.scrollIntoViewIfNeeded();
+    const [input, bar] = [(await field.boundingBox())!, (await save.boundingBox())!];
+    expect(input.y + input.height <= bar.y || bar.y + bar.height <= input.y).toBe(true);
+    expect(await field.evaluate(element => { const box = element.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + box.width / 2, Math.min(box.bottom, innerHeight) - 4);
+      return element === top || element.contains(top); })).toBe(true);
+  }
+});
+
 test("the channel-menu entry fences pending reads across two administrators and role A-B-A without requiring circle administration", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const server = await fixture(page, { circleRole: "member" });

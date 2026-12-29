@@ -1,4 +1,4 @@
-import { Button, Status } from "@sproyt/ui/react";
+import { Button, CheckField, Status, TextAreaField } from "@sproyt/ui/react";
 import { useEffect, useRef, useState } from "react";
 import type { CircleChatAgent, CircleChatAgentApi } from "../../chat-agents";
 
@@ -114,18 +114,13 @@ export function AgentHandoff({ api, circleId, source, agents, onClose, onSaved, 
         <fieldset disabled={saving || loading || !policy.available || conflict} style={{ minWidth: 0 }}>
           <legend>Mottakarar, opptil fire</legend>
           {eligible.length === 0 && <p>Ingen andre aktive agentar i kretsen enno.</p>}
-          {eligible.map(agent => <label className="sp-circle-agent-enabled" key={agent.agentId}>
-            <input type="checkbox" checked={targets.includes(agent.agentId)}
+          {eligible.map(agent => <CheckField key={agent.agentId} label={agent.displayName} checked={targets.includes(agent.agentId)}
               disabled={!targets.includes(agent.agentId) && targets.length >= 4}
-              onChange={event => edit({ targets: event.target.checked ? [...targets, agent.agentId] : targets.filter(id => id !== agent.agentId) })} />{agent.displayName}
-          </label>)}
-          {unavailable.map(id => <label className="sp-circle-agent-enabled" key={id}>
-            <input type="checkbox" checked onChange={() => edit({ targets: targets.filter(target => target !== id) })} />
-            {agents.find(agent => agent.agentId === id)?.displayName ?? "Tidlegare mottakar"} (ikkje tilgjengeleg; fjern frå utvalet)
-          </label>)}
+              onChange={event => edit({ targets: event.target.checked ? [...targets, agent.agentId] : targets.filter(id => id !== agent.agentId) })} />)}
+          {unavailable.map(id => <CheckField key={id} label={`${agents.find(agent => agent.agentId === id)?.displayName ?? "Tidlegare mottakar"} (ikkje tilgjengeleg; fjern frå utvalet)`}
+            checked onChange={() => edit({ targets: targets.filter(target => target !== id) })} />)}
           {unavailable.length > 0 && <Status tone="error">Fjern mottakarar som ikkje lenger er tilgjengelege før du lagrar.</Status>}
-          <label htmlFor="circle-agent-handoff-guidance">Når bør agenten sende vidare? (valfritt)</label>
-          <textarea id="circle-agent-handoff-guidance" rows={3} maxLength={1000} value={guidance}
+          <TextAreaField label="Når bør agenten sende vidare? (valfritt)" id="circle-agent-handoff-guidance" rows={3} maxLength={1000} value={guidance}
             onChange={event => edit({ guidance: event.target.value })} />
         </fieldset>
         <p>Fjern alle mottakarane for å stoppe nye videresendingar. Førespurnader som alt er sende, kan bli fullførte dersom mottakaren framleis har tilgang.</p>

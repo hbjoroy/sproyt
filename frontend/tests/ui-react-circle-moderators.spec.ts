@@ -68,6 +68,12 @@ for (const width of [1280,390]) {
     await expect(dialog).toContainText("Eigaren");
     await expect(dialog.getByRole("button", { name: "Vis personkort for Eigaren", exact: true })).toBeVisible();
     await expect(dialog.getByRole("button", { name: /moderator.*Eigaren|Eigaren.*moderator/i })).toHaveCount(0);
+    // The role action belongs to Kari: same row, and never left of the name's own column.
+    const row=dialog.locator(".sp-person").filter({hasText:"Kari"}), role=row.getByRole("button",{name:"Gjer Kari til moderator",exact:true});
+    const rowBox=(await row.boundingBox())!, nameBox=(await row.locator(".sp-person-info").boundingBox())!, roleBox=(await role.boundingBox())!;
+    expect(roleBox.x).toBeGreaterThanOrEqual(nameBox.x-9);
+    expect(roleBox.x+roleBox.width).toBeLessThanOrEqual(rowBox.x+rowBox.width+9);
+    expect(roleBox.y+roleBox.height).toBeLessThanOrEqual(rowBox.y+rowBox.height+1);
     await dialog.getByRole("button",{name:"Gjer Kari til moderator",exact:true}).click();
     await expect(dialog.getByRole("button",{name:"Fjern moderatorrolla frå Kari",exact:true})).toBeEnabled();
     await dialog.getByRole("button",{name:"Fjern moderatorrolla frå Kari",exact:true}).click();

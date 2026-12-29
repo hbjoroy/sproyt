@@ -1,7 +1,7 @@
 import { FactoryMessageMenuAction } from "./factory-message-action";
 import { existingDirectChannel } from "../../direct-conversation";
 import type { LoadPersonCard } from "../../person-card";
-import { Button, Dialog, Status, TextField } from "@sproyt/ui/react";
+import { Button, CheckField, Dialog, MenuItem, Status, TextField } from "@sproyt/ui/react";
 import { createPortal } from "react-dom";
 import channelActionsCss from "../channel-actions-popover.css";
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
@@ -201,13 +201,13 @@ function ThreadDirectoryTrigger({ snapshot, onOpen, compact = false }: {
   const unread = snapshot.threadSummaryStatus.ready
     ? snapshot.threadSummaries.reduce((sum, item) => sum + item.unread_count, 0) : 0;
   const label = unread ? `Trådar i samtalen, ${unread} uleste svar` : "Trådar i samtalen";
-  return <Button variant="quiet" className={compact ? "sp-mobile-channel-menu-entry" : "sp-context-menu-trigger sp-message-symbol"}
-    aria-label={label} title={label} onClick={onOpen}>
-    <svg aria-hidden="true" viewBox="0 0 24 24" style={{ width: "1.2rem", height: "1.2rem", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" }}>
+  const count = unread > 0 && <span className="sp-thread-directory-count" aria-hidden="true">{unread > 99 ? "99+" : unread}</span>;
+  const icon = <svg aria-hidden="true" viewBox="0 0 24 24" style={{ width: "1.2rem", height: "1.2rem", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" }}>
       <path d="M4 4h13a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 1-2Z" />
       <path d="M8 9h7M8 12h5" />
-    </svg>{compact && <span>Trådar i samtalen</span>}{unread > 0 && <span aria-hidden="true">{unread > 99 ? "99+" : unread}</span>}
-  </Button>;
+    </svg>;
+  return compact ? <MenuItem icon={icon} aria-label={label} title={label} onClick={onOpen}>Trådar i samtalen{count}</MenuItem>
+    : <Button variant="quiet" className="sp-context-menu-trigger sp-message-symbol" aria-label={label} title={label} onClick={onOpen}>{icon}{count}</Button>;
 }
 
 function ThreadIcon() {
@@ -229,8 +229,8 @@ function ProcessPilotMenuEntry({ api, channelId, onOpen }: { api: ProcessPilotAp
     }).catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
   }, [api, channelId, attempt]);
-  return available ? <Button variant="quiet" onClick={onOpen}>Prosesspilot</Button>
-    : error ? <Button variant="quiet" onClick={() => setAttempt(value => value + 1)}>Prøv å hente prosessval igjen</Button> : null;
+  return available ? <MenuItem onClick={onOpen}>Prosesspilot</MenuItem>
+    : error ? <MenuItem onClick={() => setAttempt(value => value + 1)}>Prøv å hente prosessval igjen</MenuItem> : null;
 }
 
 function ChannelActions({ snapshot, host, compact = false, inlineOpen, onInlineClose, onDetails }: { readonly inlineOpen?: boolean; readonly onInlineClose?: () => void; readonly snapshot: ConversationSnapshot; readonly host: DevelopmentPreviewHost; readonly compact?: boolean;
@@ -345,31 +345,31 @@ function ChannelActions({ snapshot, host, compact = false, inlineOpen, onInlineC
       aria-label={`Medlemmer i ${channel.name}`} title={`Medlemmer i ${channel.name}`} onClick={() => openDetails("members")}><ChannelMembersIcon /></Button>
     }{inlineOpen === undefined && <Button ref={trigger} className={compact ? "sp-mobile-channel-menu-entry" : "sp-context-menu-trigger sp-message-symbol"} variant="quiet"
       aria-label="Kanalval" title="Kanalval" aria-expanded={open} aria-controls={id} onClick={toggle}><span aria-hidden="true">⋮</span>{compact && <span>Kanalval</span>}</Button>}
-    <div ref={panel} id={id} popover={inlineOpen === undefined ? "auto" : undefined} className={inlineOpen === undefined ? "sp-channel-actions-popover" : "sp-channel-actions-inline"} role="group" aria-label={`Kanalval: ${channel.name}`}
+    <div ref={panel} id={id} popover={inlineOpen === undefined ? "auto" : undefined} className={inlineOpen === undefined ? "sp-menu sp-channel-actions-popover" : "sp-channel-actions-inline"} role="group" aria-label={`Kanalval: ${channel.name}`}
       onToggle={event => {
         const visible = event.newState === "open";
         setOpen(visible);
         if (!visible) { const more = panel.current?.querySelector("details"); if (more) more.open = false; }
       }}>
-      <Button variant="quiet" onClick={() => openDetails("about")}><ChannelMembersIcon /><span>Kanaldetaljar</span></Button>
-      {mayManageAgents && <Button variant="quiet" onClick={() => openDetails("agents")}>Agentar i kanalen</Button>}
-      {["owner", "moderator"].includes(channel.role) && <Button variant="quiet" onClick={() => openDetails("members", true)}>
-        <ChannelMembersIcon /><span>Legg til eller inviter kanalmedlem</span></Button>}
-      {conversation?.notifications && <Button variant="quiet" onClick={() => openDetails("notifications")}>
-        <BellIcon muted={!conversation.notifications.enabled} /><span>Kanalvarsling</span></Button>}
+      <MenuItem icon={<ChannelMembersIcon />} onClick={() => openDetails("about")}>Kanaldetaljar</MenuItem>
+      {mayManageAgents && <MenuItem onClick={() => openDetails("agents")}>Agentar i kanalen</MenuItem>}
+      {["owner", "moderator"].includes(channel.role) && <MenuItem icon={<ChannelMembersIcon />}
+        onClick={() => openDetails("members", true)}>Legg til eller inviter kanalmedlem</MenuItem>}
+      {conversation?.notifications && <MenuItem icon={<BellIcon muted={!conversation.notifications.enabled} />}
+        onClick={() => openDetails("notifications")}>Kanalvarsling</MenuItem>}
       <details className="sp-channel-actions-more"><summary>Fleire val</summary>
-      {snapshot.circles.some(circle => circle.id === channel.circle_id && circle.role === "owner") && <Button variant="quiet"
-        onClick={() => { dismiss(); setInviteOpen(true); }}>Inviter til kretsen</Button>}
+      {snapshot.circles.some(circle => circle.id === channel.circle_id && circle.role === "owner") && <MenuItem
+        onClick={() => { dismiss(); setInviteOpen(true); }}>Inviter til kretsen</MenuItem>}
       {(inlineOpen ?? open) && <ProcessPilotMenuEntry key={`${owner}:${channel.id}:${channel.role}:${snapshot.circles.find(circle => circle.id === channel.circle_id)?.role}`}
         api={host.processPilot} channelId={channel.id} onOpen={() => { dismiss(); setProcessOpen(true); }} />}
-      {host.managementCapabilities().agent && ["owner", "moderator"].includes(channel.role) && <Button variant="quiet" onClick={() => {
+      {host.managementCapabilities().agent && ["owner", "moderator"].includes(channel.role) && <MenuItem onClick={() => {
         dismiss(); host.navigateView({ kind: "management", page: { kind: "advanced", feature: "agent", channelId: channel.id } });
-      }}>Tilgang for eksterne agentar</Button>}
-      {host.managementCapabilities().heart && <Button variant="quiet" onClick={() => {
+      }}>Tilgang for eksterne agentar</MenuItem>}
+      {host.managementCapabilities().heart && <MenuItem onClick={() => {
         dismiss(); host.navigateView({ kind: "management", page: { kind: "advanced", feature: "heart", channelId: channel.id } });
-      }}>Prosessoppsett</Button>}
-      <Button variant="quiet" onClick={() => { dismiss(); setLocationOpen(true); }}>Del posisjon med agent</Button>
-      <Button variant="danger" onClick={() => { dismiss(); setLeaveError(""); setConfirmLeave(true); }}>Forlat kanalen</Button>
+      }}>Prosessoppsett</MenuItem>}
+      <MenuItem onClick={() => { dismiss(); setLocationOpen(true); }}>Del posisjon med agent</MenuItem>
+      <MenuItem tone="danger" onClick={() => { dismiss(); setLeaveError(""); setConfirmLeave(true); }}>Forlat kanalen</MenuItem>
       </details>
     </div>
     {dialogHost ? createPortal(dialogs, dialogHost) : dialogs}
@@ -839,15 +839,18 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
         host.setChannelNotifications(channelId, !current.enabled);
       } };
     };
-    const directMembers = (compact = false) => snapshot.activeChannel?.is_direct ? <Button variant="quiet"
-      className={compact ? "sp-mobile-channel-menu-entry" : "sp-context-menu-trigger sp-message-symbol"}
-      aria-label={`Medlemmer i ${snapshot.title}`} title="Om samtalen" onClick={() => openDetails(snapshot.activeChannel!.id, false, "members")}>
-      <ChannelMembersIcon />{compact && <span>Om samtalen</span>}</Button> : null;
-    const personalSettings = (compact = false, close?: () => void) => personal && snapshot.activeChannel && <Button variant="quiet"
-      className={compact ? "sp-mobile-channel-menu-entry" : undefined} onClick={() => {
-        close?.();
-        openDetails(snapshot.activeChannel!.id, false);
-      }}>Chatlogginnstillingar</Button>;
+    const directMembers = (compact = false) => {
+      if (!snapshot.activeChannel?.is_direct) return null;
+      const about = { "aria-label": `Medlemmer i ${snapshot.title}`, title: "Om samtalen", onClick: () => openDetails(snapshot.activeChannel!.id, false, "members") };
+      return compact ? <MenuItem icon={<ChannelMembersIcon />} {...about}>Om samtalen</MenuItem>
+        : <Button variant="quiet" className="sp-context-menu-trigger sp-message-symbol" {...about}><ChannelMembersIcon /></Button>;
+    };
+    const personalSettings = (compact = false, close?: () => void) => {
+      if (!personal || !snapshot.activeChannel) return null;
+      const openSettings = () => { close?.(); openDetails(snapshot.activeChannel!.id, false); };
+      return compact ? <MenuItem onClick={openSettings}>Chatlogginnstillingar</MenuItem>
+        : <Button variant="quiet" onClick={openSettings}>Chatlogginnstillingar</Button>;
+    };
     const showWelcome = !snapshot.activeChannel && !snapshot.channels.length && snapshot.directory.ready && !snapshot.directory.error
       && !new URL(window.location.href).searchParams.has("invite") && historyState.target?.kind !== "conversation";
     const work = owner && source && (personal || !source.is_direct) && <ChannelWork
@@ -929,8 +932,7 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
         appearanceContent={<><p className="sp-help">Desse visingsvala gjeld denne nettlesaren.</p>
           <section className="sp-settings-group"><h2>Tema</h2><p>Gjeldande tema: {host.theme() === "system" ? "Følg systemet" : host.theme() === "dark" ? "Mørkt" : "Lyst"}.</p><Button onClick={host.cycleTheme}>Byt tema</Button></section>
           <section className="sp-settings-group"><h2>Designspråk</h2>
-            <label><input type="checkbox" checked={kretsrom} onChange={event => changeDesign(event.currentTarget.checked)} /> Prøv Kretsrom</label>
-            <p className="sp-help">Ei tettare samtalevising med vennekretsen fremst.</p>
+            <CheckField label="Prøv Kretsrom" hint="Ei tettare samtalevising med vennekretsen fremst." checked={kretsrom} onChange={event => changeDesign(event.currentTarget.checked)} />
           </section>
           <section className="sp-settings-group"><h2>Meldingsvising</h2><Button onClick={() => host.setRenderMode(host.renderMode() === "raw" ? "view" : "raw")}>{host.renderMode() === "raw" ? "Vis formatert" : "Vis råtekst"}</Button></section></>}
         helpContent={<><ConnectionHealth key={owner ?? "signed-out"} details state={host.connectionHealth()} onRetry={host.retryConnection}

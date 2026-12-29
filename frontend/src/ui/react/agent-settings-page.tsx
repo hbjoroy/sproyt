@@ -1,5 +1,5 @@
 import { DestinationPage } from "./workspace-page";
-import { Button, Status } from "@sproyt/ui/react";
+import { Button, SelectField, Status } from "@sproyt/ui/react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CircleChatAgent, CircleChatAgentApi, ChannelChatAgents } from "../../chat-agents";
 import type { Channel } from "../../types";
@@ -113,10 +113,10 @@ export function CircleChatAgentsDialog({ api, circleId, circleName, channels = [
     }
   };
   const channelPicker = <div className="sp-agent-channel-picker">
-    <label htmlFor="agent-settings-channel">Kanal</label><select id="agent-settings-channel" value={selectedChannel?.id ?? ""} onChange={event => chooseChannel(event.target.value)}>
+    <SelectField label="Kanal" id="agent-settings-channel" value={selectedChannel?.id ?? ""} onChange={event => chooseChannel(event.target.value)}>
       <option value="">Vel kanal</option>
       {managedChannels.map(channel => <option key={channel.id} value={channel.id}>{channel.name}{channel.kind === "private" ? " (privat)" : ""}</option>)}
-    </select>
+    </SelectField>
     {!managedChannels.length && <p>Ingen kanalar du kan administrere. Private kanalar krev eiga kanalrolle.</p>}
     {view.channelId && !selectedChannel && <Status>Du kan ikkje vise eller endre agenttilgang til den valde kanalen.</Status>}
   </div>;

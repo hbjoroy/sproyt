@@ -10,5 +10,5 @@
 .sp-theme .sp-thread-directory-item:hover, .sp-theme .sp-thread-directory-item:focus-visible { background: var(--sp-wash); }
 .sp-theme .sp-thread-directory-author { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
 .sp-theme .sp-thread-directory-preview { grid-column: 1 / -1; overflow-wrap: anywhere; }
-.sp-theme .sp-thread-directory-meta { grid-column: 1 / -1; color: var(--sp-muted); font-size: .875rem; }
+.sp-theme .sp-thread-directory-meta { grid-column: 1 / -1; color: var(--sp-muted); font-size: var(--sp-type-label); }
 @media (pointer: coarse) { .sp-theme .sp-thread-directory-item { min-height: 48px; } }

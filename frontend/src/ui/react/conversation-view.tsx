@@ -465,7 +465,7 @@ export function ConversationView(props: ConversationViewProps) {
   const directory = <ConversationNavigation {...props.navigation} />;
   const view = props.pageKey ? "detail" : props.view;
   const room = <><WorkspacePageOutlet />{props.renderDiscussion?.(content) ?? content}</>;
-  return <Theme mode={props.theme} accent="citron" style={{ height: "100%", minHeight: 0 }}>
+  return <Theme mode={props.theme} accent="citron" design={props.kretsrom ? "kretsrom" : "editorial"} style={{ height: "100%", minHeight: 0 }}>
     <PersonCards scope={props.personCards}><WorkspacePageProvider pageKey={props.pageKey}>
     {props.kretsrom ? <KretsromLayout view={view} masthead={masthead} directory={directory}
       roomId={props.timeline.channelId} title={props.title} context={props.context} actions={props.contextActions}

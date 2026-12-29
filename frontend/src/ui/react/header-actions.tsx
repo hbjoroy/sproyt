@@ -1,4 +1,4 @@
-import { Button } from "@sproyt/ui/react";
+import { Button, MenuItem } from "@sproyt/ui/react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ConnectionLogoMark, type ConnectionHealthState } from "./connection-health";
 
@@ -28,8 +28,16 @@ export function HeaderActions({ children, primary, compactActions, compactConver
   const trigger = useRef<HTMLButtonElement>(null);
   const conversationTrigger = useRef<HTMLButtonElement>(null);
   const id = useId();
+  // Only focus that existed can be lost: opening Sprøyt must not mark a button.
+  const focused = useRef(false);
+  useEffect(() => {
+    const remember = () => { focused.current = true; };
+    document.addEventListener("focusin", remember, { once: true });
+    return () => document.removeEventListener("focusin", remember);
+  }, []);
   useEffect(() => {
     setConversationOpen(false);
+    if (!focused.current) return;
     const frame = requestAnimationFrame(() => {
       if (document.querySelector("dialog:modal, [data-workspace-page]")) return;
       const active = document.activeElement;
@@ -95,7 +103,7 @@ export function HeaderActions({ children, primary, compactActions, compactConver
       <div id={`${id}-conversation-name`} className="sp-mobile-conversation-name" role="group" aria-label="Samtaleinformasjon" hidden={!conversationOpen}>
         {compactConversation.context && <span>{compactConversation.context}</span>}
         <strong>{compactConversation.title}</strong>
-        <Button variant="quiet" onClick={() => { setConversationOpen(false); onLatest(); }}>Gå til siste</Button>
+        <MenuItem onClick={() => { setConversationOpen(false); onLatest(); }}>Gå til siste</MenuItem>
         {compactActions?.(conversationOpen, () => { setConversationOpen(false); conversationTrigger.current?.focus({ preventScroll: true }); })}
       </div>
     </div>}

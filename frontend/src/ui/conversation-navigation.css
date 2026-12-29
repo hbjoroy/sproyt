@@ -5,13 +5,13 @@
 .sp-theme .sp-product-nav-shortcut { padding: .25rem 1rem .5rem; border-top: 1px solid var(--sp-line); }
 .sp-theme .sp-product-navigation [hidden] { display: none; }
 .sp-theme .sp-product-nav-tabs { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); border-bottom: 1px solid var(--sp-line); }
-.sp-theme .sp-product-nav-tabs > button { min-width: 0; min-height: 44px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .3rem; padding: .45rem .2rem; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--sp-muted); font-size: .8125rem; cursor: pointer; overflow-wrap: anywhere; }
+.sp-theme .sp-product-nav-tabs > button { min-width: 0; min-height: 44px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .3rem; padding: .45rem .2rem; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--sp-muted); font-size: var(--sp-type-help); cursor: pointer; overflow-wrap: anywhere; }
 .sp-theme .sp-product-nav-tabs > button[aria-selected=true] { border-bottom-color: var(--sp-text); color: var(--sp-text); font-weight: 700; }
 .sp-theme .sp-product-nav-tabs > button:hover { background: var(--sp-wash); }
-.sp-theme .sp-product-nav-match-count { font-size: .75rem; color: var(--sp-muted); }
+.sp-theme .sp-product-nav-match-count { font-size: var(--sp-type-meta); color: var(--sp-muted); }
 .sp-theme .sp-product-nav-group { min-width: 0; border-bottom: 1px solid var(--sp-line); }
 .sp-theme .sp-product-nav-heading { min-width: 0; display: flex; align-items: center; }
-.sp-theme .sp-product-nav-heading > h2 { flex: 1; min-width: 0; font-size: .875rem; margin: 0; }
+.sp-theme .sp-product-nav-heading > h2 { flex: 1; min-width: 0; font-size: var(--sp-type-label); margin: 0; }
 .sp-theme .sp-product-nav-disclosure { width: 100%; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: .35rem; padding: .4rem .15rem; border: 0; background: transparent; color: var(--sp-text); text-align: left; cursor: pointer; }
 .sp-theme .sp-product-nav-disclosure:hover { background: var(--sp-wash); }
 .sp-theme .sp-product-nav-name { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
@@ -26,8 +26,8 @@
 .sp-theme .sp-product-navigation .sp-conversation-row { min-width: 0; }
 .sp-theme .sp-product-navigation .sp-conversation { min-height: 44px; }
 .sp-theme .sp-product-navigation .sp-conversation-actions > button { min-height: 44px; }
-.sp-theme .sp-product-nav-empty { padding: .5rem .4rem; margin: 0; font-size: .8125rem; color: var(--sp-muted); overflow-wrap: anywhere; }
-.sp-theme .sp-product-nav-others > .sp-product-nav-disclosure { color: var(--sp-muted); font-size: .8125rem; }
+.sp-theme .sp-product-nav-empty { padding: .5rem .4rem; margin: 0; font-size: var(--sp-type-help); color: var(--sp-muted); overflow-wrap: anywhere; }
+.sp-theme .sp-product-nav-others > .sp-product-nav-disclosure { color: var(--sp-muted); font-size: var(--sp-type-help); }
 .sp-theme .sp-product-nav-direct-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .5rem; }
 .sp-theme .sp-product-nav-direct-actions:empty { display: none; }
 /* Direct conversations are a compact contact list, without channel/group rules. */
@@ -35,15 +35,9 @@
 .sp-theme [data-conversation-group="scope:direct"] .sp-conversation-row { margin: 0; border: 0; }
 .sp-theme [data-conversation-group="scope:direct"] .sp-conversation { padding-block: .25rem; }
 .sp-theme [data-conversation-group="scope:direct"] .sp-conversation-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
-.sp-theme .sp-community-dialog .sp-direct-people .sp-person { grid-template-columns: 28px minmax(0, 1fr) auto; gap: .5rem; min-height: 44px; padding: 0; border: 0; }
-.sp-theme .sp-direct-people .sp-avatar { width: 28px; height: 28px; font-size: .75rem; }
-.sp-theme .sp-community-dialog .sp-direct-people .sp-person-info { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .875rem; }
-.sp-theme .sp-direct-people .sp-person-info small { display: inline; margin-inline-start: .5rem; font-size: .75rem; }
 @media (pointer: fine) {
   @container sp-app (min-width: 901px) {
     .sp-theme .sp-product-navigation > .sp-field > .sp-input { min-height: 36px; padding-block: .3125rem; }
   }
   .sp-theme [data-conversation-group="scope:direct"] .sp-conversation { min-height: 36px; }
-  .sp-theme .sp-community-dialog .sp-direct-people .sp-person { min-height: 36px; }
-  .sp-theme .sp-direct-people .sp-community-direct.sp-button { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
 }

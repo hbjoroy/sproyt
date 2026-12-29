@@ -1,5 +1,5 @@
 import settingsWorkspaceCss from "../settings-workspace.css";
-import { Button, Dialog } from "@sproyt/ui/react";
+import { Dialog, PageHeader } from "@sproyt/ui/react";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -76,13 +76,10 @@ export function DestinationPage({ open, title, closeLabel = "Tilbake", onClose, 
   if (!pageKey) return <Dialog open={open} title={title} closeLabel={closeLabel} onClose={onClose}>{navigation?.overview ? navigation.content : children}</Dialog>;
   if (!open || !outlet) return null;
   return createPortal(<section className={`sp-workspace-page${navigation ? ` sp-settings-workspace${navigation.overview ? " sp-settings-workspace-overview" : ""}` : ""}`} role="region" aria-labelledby={titleId} data-workspace-page={pageKey}>
-    <header className="sp-workspace-page-header">
-      <Button variant="quiet" aria-label={closeLabel} onClick={onClose}><span aria-hidden="true">←</span> Tilbake</Button>
-      <h1 ref={heading} id={titleId} tabIndex={-1}>{title}</h1>
-    </header>
+    <PageHeader ref={heading} className="sp-workspace-page-header" title={title} titleId={titleId} backLabel={closeLabel} onBack={onClose} />
     <div className="sp-settings-workspace-layout">
       {navigation && <nav className="sp-settings-workspace-navigation" aria-label="Innstillingskategoriar">{navigation.content}</nav>}
-      <div className="sp-workspace-page-body">{children}</div>
+      <div className="sp-workspace-page-body sp-content">{children}</div>
     </div>
   </section>, outlet);
 }

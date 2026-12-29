@@ -1,4 +1,4 @@
-import { Button, Status, TextField } from "@sproyt/ui/react";
+import { Button, CheckField, SelectField, Status, TextAreaField, TextField } from "@sproyt/ui/react";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import type { CircleChatAgent, CircleChatAgentApi } from "../../chat-agents";
 import { validAgentSeaTemperature, validAgentWeather } from "../../chat-agents";
@@ -52,8 +52,7 @@ export function AgentSettingsEditor({ api, circleId, agentId, agent, part, catal
     return value || "Tomt";
   };
   const checkbox = (label: string, checked: boolean, change: (value: boolean) => void, disabled = false) =>
-    <label className="sp-circle-agent-enabled"><input type="checkbox" checked={checked} disabled={disabled}
-      onChange={event => change(event.target.checked)} />{label}</label>;
+    <CheckField label={label} checked={checked} disabled={disabled} onChange={event => change(event.target.checked)} />;
   const unavailable = (available: boolean, text: string) => !available && <p className="sp-agent-status-explanation">{text}</p>;
   const save = async () => {
     if (!admitted() || pending || reading || draft.needsRead || conflict || !valid || !changed) return;
@@ -74,10 +73,8 @@ export function AgentSettingsEditor({ api, circleId, agentId, agent, part, catal
     case "behaviour": fields = <>
       {!baseline && <p>Agenten blir oppretta avslått. Etterpå vel du ferdigheiter, kanaltilgang og aktivering.</p>}
       <TextField label="Namn" value={v.name} maxLength={80} onChange={event => update({ name: event.target.value })} />
-      <label htmlFor="agent-behaviour-triggers">Triggerord eller -frasar, eitt per linje</label>
-      <textarea id="agent-behaviour-triggers" rows={3} value={v.triggers} onChange={event => update({ triggers: event.target.value })} />
-      <label htmlFor="agent-behaviour-phrases">Stikkord og svarføringar, eitt per linje</label>
-      <textarea id="agent-behaviour-phrases" rows={4} value={v.phrases} onChange={event => update({ phrases: event.target.value })} />
+      <TextAreaField label="Triggerord eller -frasar, eitt per linje" id="agent-behaviour-triggers" rows={3} value={v.triggers} onChange={event => update({ triggers: event.target.value })} />
+      <TextAreaField label="Stikkord og svarføringar, eitt per linje" id="agent-behaviour-phrases" rows={4} value={v.phrases} onChange={event => update({ phrases: event.target.value })} />
       <p>Føringane styrer innhald og tone. Dei blir ikkje brukte som eit ferdig svar. Omtale med @namn fungerer i tillegg til triggerfrasane.</p>
     </>; break;
     case "memory": fields = <>
@@ -92,12 +89,11 @@ export function AgentSettingsEditor({ api, circleId, agentId, agent, part, catal
     case "images": fields = <>
       {checkbox("Lag bilete av agenten", v.imagesEnabled, imagesEnabled => update({ imagesEnabled, ...(!imagesEnabled ? { imagesOccasional: false } : {}) }), !imagesAvailable && !v.imagesEnabled)}
       {v.imagesEnabled && <>
-        <label htmlFor="agent-image-identity">Visuell identitet</label>
-        <select id="agent-image-identity" value={v.imageIdentity} disabled={!imagesAvailable} onChange={event => update({ imageIdentity: event.target.value })}>
+        <SelectField label="Visuell identitet" id="agent-image-identity" value={v.imageIdentity} disabled={!imagesAvailable} onChange={event => update({ imageIdentity: event.target.value })}>
           <option value="">Vel identitet</option>
           {v.imageIdentity && !catalogue.imageIdentities.some(identity => identity.id === v.imageIdentity) && <option value={v.imageIdentity}>Tidlegare identitet (ikkje tilgjengeleg)</option>}
           {catalogue.imageIdentities.map(identity => <option key={identity.id} value={identity.id}>{identity.label}</option>)}
-        </select>
+        </SelectField>
         {checkbox("Del eit bilete av og til i samtalen", v.imagesOccasional, imagesOccasional => update({ imagesOccasional }), !imagesAvailable)}
         <p>Dette er valfritt og skjer høgst éin gong per døgn som del av ein aktiv samtale. Bilete på førespurnad er avgrensa til to per døgn.</p>
       </>}
@@ -123,14 +119,14 @@ export function AgentSettingsEditor({ api, circleId, agentId, agent, part, catal
           update({ seaLocations, seaDefault: seaLocations.includes(v.seaDefault) ? v.seaDefault : seaLocations[0] ?? "" });
         }, !v.seaLocations.includes(location.id) && v.seaLocations.length >= 8)}</div>)}
         {v.seaLocations.filter(id => !catalogue.seaTemperatureLocations.some(location => location.id === id)).map(id =>
-          <label className="sp-circle-agent-enabled" key={id}><input type="checkbox" checked onChange={() => {
+          <CheckField key={id} label="Tidlegare stad (ikkje tilgjengeleg)" checked onChange={() => {
             const seaLocations = v.seaLocations.filter(location => location !== id);
             update({ seaLocations, seaDefault: seaLocations.includes(v.seaDefault) ? v.seaDefault : seaLocations[0] ?? "" });
-          }} />Tidlegare stad (ikkje tilgjengeleg)</label>)}
-        <label htmlFor="agent-sea-default">Standardstad</label><select id="agent-sea-default" value={v.seaDefault} disabled={!v.seaLocations.length} onChange={event => update({ seaDefault: event.target.value })}>
+          }} />)}
+        <SelectField label="Standardstad" id="agent-sea-default" value={v.seaDefault} disabled={!v.seaLocations.length} onChange={event => update({ seaDefault: event.target.value })}>
           {!v.seaLocations.length && <option value="">Vel ein stad</option>}
           {v.seaLocations.map(id => <option value={id} key={id}>{catalogue.seaTemperatureLocations.find(location => location.id === id)?.name ?? "Tidlegare stad (ikkje tilgjengeleg)"}</option>)}
-        </select>
+        </SelectField>
         {!valid && <Status tone="error">Vel ein til åtte stader og ein standardstad frå utvalet.</Status>}
       </>}
       {unavailable(catalogue.seaTemperatureAvailable, "Sjøtemperatur er ikkje konfigurert i dette miljøet.")}
@@ -166,7 +162,7 @@ export function AgentSettingsEditor({ api, circleId, agentId, agent, part, catal
     <div className="sp-agent-editor-footer">
       <Button variant="quiet" onClick={onBack}>Tilbake</Button>
       <Button variant="quiet" disabled={pending} onClick={() => { if (!admitted()) return; if (baseline) drafts.acknowledge(circleId, agentId, part, true); else { drafts.remove(circleId, agentId); onBack(); } }}>Forkast endringar</Button>
-      <Button type="submit" busy={pending} disabled={pending || reading || draft.needsRead || conflict || !valid || !changed}>{baseline ? "Lagre endringar" : "Opprett agent"}</Button>
+      <Button type="submit" variant="primary" busy={pending} disabled={pending || reading || draft.needsRead || conflict || !valid || !changed}>{baseline ? "Lagre endringar" : "Opprett agent"}</Button>
     </div>
   </form>;
 }

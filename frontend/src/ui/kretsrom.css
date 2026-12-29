@@ -10,7 +10,7 @@
 .kr-room-options > summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; padding-block: 12px; list-style: none; }
 .kr-room-options > summary::-webkit-details-marker { display: none; }
 .kr-room-options > summary::after { content: "⌄"; font-size: 12px; color: var(--sp-muted); }
-.kr-room-menu { position: absolute; z-index: 8; inset-block-start: 100%; min-width: min(280px,85vw); padding: 8px; border: 1px solid var(--sp-line); border-radius: 12px; background: var(--sp-canvas); box-shadow: 0 8px 24px #14251d22; }
+.kr-room-menu { position: absolute; z-index: 8; inset-block-start: 100%; min-width: min(280px,85vw); padding: 4px; border: 1px solid var(--sp-line); border-radius: var(--sp-radius-panel); background: var(--sp-canvas); box-shadow: 0 8px 24px #14251d22; }
 .kr-reading-area { display: flex; flex: 1; min-height: 0; position: relative; }
 .kr-reading-column { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; container: sp-content / inline-size; }
 .kr-reading-column .sp-discussion[hidden] { display: none; }
@@ -20,11 +20,11 @@
 .kr-workshop-host .sp-imagegen-head { background: var(--sp-chrome); }
 .kr-directory .sp-product-navigation { padding: 12px 8px; gap: 6px; }
 .kr-directory .sp-product-nav-group { border-bottom: 1px solid var(--sp-line); padding: 3px 0; }
-.kr-directory .sp-product-nav-group > div[id] { margin: 0 0 6px 17px; border-inline-start: 1px solid var(--sp-line); padding-inline-start: 5px; }
+.kr-directory .sp-product-nav-group > div[id] { margin: 0 0 6px 17px; border-inline-start: 1px solid color-mix(in srgb, var(--kr-leaf) 38%, transparent); padding-inline-start: 5px; }
 .kr-directory .sp-product-nav-heading .sp-product-nav-chevron { order: 1; margin-inline-start: auto; }
-.kr-directory .sp-kretsrom-circle-mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--kr-leaf); color: var(--sp-canvas); font: 600 14px Georgia, serif; }
+.kr-directory .sp-kretsrom-circle-mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--sp-radius-mark); background: var(--kr-leaf); color: var(--sp-canvas); font: 600 14px Georgia, serif; }
 .kr-directory .sp-conversation[aria-current=page] { background: var(--sp-canvas); box-shadow: inset 3px 0 var(--kr-leaf); }
-#sproyt-react-preview .kr-room .sp-timeline { padding: 10px 14px; }
+#sproyt-react-preview .kr-room .sp-timeline { padding: 10px var(--sp-gutter); }
 .kr-shell [data-avatar-tone="0"] { --kr-avatar: light-dark(#dce7ce,#374831); }
 .kr-shell [data-avatar-tone="1"] { --kr-avatar: light-dark(#d7e6ea,#32474a); }
 .kr-shell [data-avatar-tone="2"] { --kr-avatar: light-dark(#f0d6bb,#514131); }
@@ -38,13 +38,14 @@
 .kr-room .sp-reading-boundary::after { content: ""; flex: 1; border-top: 1px solid var(--sp-line); }
 .kr-room .sp-reading-boundary :is(.sp-date,.sp-unread-boundary) { font: inherit; margin: 0; padding: 0; border: 0; letter-spacing: normal; text-transform: none; }
 .kr-room .sp-date::after { content: none; }
-#sproyt-react-preview .kr-room .sp-draft-composer { display: block; margin: 0; padding: 6px 12px max(6px,env(safe-area-inset-bottom)); background: var(--sp-canvas); border: 0; border-top: 1px solid var(--sp-line); }
+#sproyt-react-preview .kr-room .sp-draft-composer { display: block; margin: 0; padding: 6px var(--sp-gutter) max(6px,env(safe-area-inset-bottom)); background: var(--sp-canvas); border: 0; border-top: 1px solid var(--sp-line); }
 .kr-room .sp-writing-tools { display: flex; flex-wrap: wrap; gap: 4px; }
 .kr-room .sp-writing-tools .sp-composer-symbol { width: auto; gap: 6px; }
 .kr-room .sp-writing-tools .sp-composer-symbol::after { content: attr(title); font-size: 13px; }
 .kr-room .sp-kretsrom-workshop { min-height: 44px; color: var(--kr-leaf); }
+/* The room name sits on the right only while the conversation is alone on the screen. */
+@container sp-app (max-width:600px) { .kr-room-menu { inset-inline-end: 0; } }
 @container sp-app (max-width:900px) {
-  .kr-room-menu { inset-inline-end: 0; }
   .kr-workshop-host { position: absolute; z-index: 4; inset: auto 0 0; width: 100%; max-height: 72%; border: 1px solid var(--sp-line); border-radius: 16px 16px 0 0; box-shadow: 0 -6px 24px #14251d22; }
 }
 
@@ -57,7 +58,7 @@
 /* Directory hierarchy and excerpts follow the archived Hyttegutta scene. */
 .kr-directory .kr-directory-heading {
   display: flex; align-items: center; justify-content: space-between;
-  padding-inline-start: 8px; color: var(--sp-muted); font-size: 14px;
+  padding-inline-start: 8px; color: var(--sp-muted); font-size: var(--sp-type-label);
 }
 .kr-directory-heading button { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; cursor: pointer; }
 /* Keep the scope switcher outside the scrolling conversation list. */
@@ -82,7 +83,7 @@
 .kr-directory .sp-conversation-row { display: flex; align-items: center; border: 0; }
 .kr-directory .sp-conversation-row .sp-conversation {
   flex: 1; min-width: 0; min-height: 44px; padding: 5px 8px 5px 16px;
-  border: 0; border-radius: 9px; font-size: 15px; font-weight: 600;
+  border: 0; border-radius: var(--sp-radius-control); font-size: 15px; font-weight: 600;
 }
 .kr-directory .sp-conversation-name { display: block; min-width: 0; text-align: start; }
 .kr-excerpt { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px/1.42 "Segoe UI",sans-serif; color: var(--sp-muted); }
@@ -101,7 +102,7 @@
 .kr-footer .kr-actions { align-items: center; }
 .kr-reaction-picker.sp-reaction-picker {
   left: var(--kr-picker-x) !important; top: var(--kr-picker-y) !important; box-sizing: border-box;
-  width: var(--kr-picker-width, min(420px, calc(100vw - 24px))); border: 1px solid var(--sp-line); border-radius: 16px;
+  width: var(--kr-picker-width, min(420px, calc(100vw - 24px))); border: 1px solid var(--sp-line); border-radius: var(--sp-radius-panel);
   background: var(--sp-canvas); box-shadow: 0 8px 28px #14251d24;
 }
 .kr-reaction-picker .sp-reaction-head .sp-kicker { font: 600 14px/1.4 "Segoe UI",sans-serif; letter-spacing: normal; text-transform: none; }
@@ -109,7 +110,7 @@
   width: auto; padding-inline: 8px; border: 0; background: transparent; font-size: 13px;
 }
 .kr-reaction-picker .sp-emoji-grid { display: flex; flex-wrap: wrap; }
-.kr-reaction-picker .sp-emoji { width: 44px; height: 44px; border-radius: 9px; }
+.kr-reaction-picker .sp-emoji { width: 44px; height: 44px; border-radius: var(--sp-radius-control); }
 .kr-reaction-picker .sp-saved-emojis { padding: 0; margin: 0; border: 0; }
 .kr-reaction-picker .sp-saved-emoji-head > strong, .kr-reaction-picker .sp-saved-emoji-grid,
 .kr-reaction-picker[data-expanded=false] .sp-custom-reaction, .kr-reaction-picker .sp-help:empty { display: none; }
@@ -145,7 +146,7 @@
 @container sp-app (max-width:600px) {
   .kr-mobile-menu-trigger {
     display: inline-grid; place-items: center; order: 1; margin-inline-start: auto;
-    min-width: 36px; min-height: 24px; padding: 0; border: 0; border-radius: 6px;
+    min-width: 36px; min-height: 24px; padding: 0; border: 0; border-radius: var(--sp-radius-control);
     background: transparent; color: var(--sp-muted); font: inherit; cursor: pointer;
   }
   .kr-mobile-menu-trigger[aria-expanded=true] { background: var(--sp-line); }
@@ -167,8 +168,8 @@
 }
 
 .kr-shell .kr-unread-dot { display: inline-block; flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--kr-leaf); }
-.kr-shell .sp-thread-unread { border-radius: 12px; padding: 2px 8px; background: var(--kr-leaf); color: var(--sp-canvas); font-weight: 650; }
-.kr-shell .sp-reading-boundary .sp-unread-boundary { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--kr-leaf); }
+.kr-shell .sp-thread-unread { border-radius: var(--sp-radius-panel); padding: 2px 8px; background: var(--kr-leaf); color: var(--sp-canvas); font-weight: 600; }
+.kr-shell .sp-reading-boundary .sp-unread-boundary { display: flex; align-items: center; gap: 8px; font-size: var(--sp-type-meta); font-weight: 600; color: var(--kr-leaf); }
 .kr-shell .sp-unread-boundary::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: .5; }
 .kr-shell .sp-thread-unread::before { content: none; }
 .kr-shell .sp-reading-boundary:has(.sp-unread-boundary)::after { content: none; }

@@ -1,5 +1,5 @@
 import { DestinationNavigation, DestinationPage } from "./workspace-page";
-import { Button, Status, TextField } from "@sproyt/ui/react";
+import { Button, Row, Status, TextField } from "@sproyt/ui/react";
 import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ConversationSnapshot } from "../../application/conversation-snapshot";
@@ -140,13 +140,11 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
   const row = ({ label, detail, target: destination }: SettingsRow, scope = "content") => {
     const key = JSON.stringify(destination);
     const entryKey = `${scope}:${key}:${label}`;
-    const detailId = `${id}-${encodeURIComponent(entryKey)}`;
     const circleAdministration = active?.kind === "circle" || active?.kind === "memory" || active?.kind === "chat-agents"
       || (active?.kind === "community" && (active.destination.kind === "circles" || "circleId" in active.destination && Boolean(active.destination.circleId)));
     const selected = label === "Administrer krets" ? circleAdministration
       : JSON.stringify(destination) === JSON.stringify(directory) ? false : JSON.stringify(active) === key;
-    return <Button key={entryKey} variant="quiet" className="sp-settings-row"
-      aria-label={label} aria-describedby={detailId} aria-current={selected ? "page" : undefined}
+    return <Row key={entryKey} label={label} detail={detail} aria-current={selected ? "page" : undefined}
       ref={element => { if (element) rows.current.set(entryKey, element); else rows.current.delete(entryKey); }}
       onClick={event => {
         event.currentTarget.focus({ preventScroll: true }); entries.current.set(key, entryKey);
@@ -158,9 +156,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
         const replace = scope === "navigation" && active?.kind !== "overview"
           && !!navigation?.getClientRects().length && !!content?.getClientRects().length;
         navigate(destination, replace ? "replace" : "push");
-      }}>
-      <span><strong>{label}</strong><span id={detailId} className="sp-settings-detail">{detail}</span></span><span aria-hidden="true">›</span>
-    </Button>;
+      }} />;
   };
   const circle = active && "circleId" in active ? snapshot.circles.find(circle => circle.id === active.circleId) : undefined;
   const threadChannelId = active?.kind === "community" && active.destination.kind === "channel-threads"
@@ -235,7 +231,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
         <TextField label="Søk i innstillingar" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Til dømes varsel, tema eller hjelp" />
         {matchedGroups.map(group => <section className="sp-settings-group" aria-label={group.title} key={group.title}><h3>{group.title}</h3>{group.rows.map(item => row(item, "navigation"))}</section>)}
         {!matchedGroups.length && <p role="status">Ingen innstillingar passar søket.</p>}
-        {!normalizedQuery && <section className="sp-settings-group" aria-label="Konto"><h3>Konto</h3><a href="/auth/logout">Logg ut</a></section>}
+        {!normalizedQuery && <section className="sp-settings-group" aria-label="Konto"><h3>Konto</h3><a className="sp-settings-link" href="/auth/logout">Logg ut</a></section>}
       </div>
   );
   return <>

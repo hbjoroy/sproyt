@@ -1,5 +1,5 @@
 import { DestinationPage } from "./workspace-page";
-import { Button, Status, TextField } from "@sproyt/ui/react";
+import { Button, Form, SelectField, Status, TextField } from "@sproyt/ui/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AdvancedHost } from "../../application/advanced-host";
 import type { ConversationSnapshot } from "../../application/conversation-snapshot";
@@ -55,7 +55,7 @@ function Agent({ host, snapshot }: { host: AdvancedHost; snapshot: ConversationS
     return () => { current = false; };
   }, [host, revision, refresh]);
   return <div className="sp-settings-page">
-    {channels.length > 0 && <form className="sp-agent-access-form" onSubmit={event => {
+    {channels.length > 0 && <Form onSubmit={event => {
       event.preventDefault();
       void op.run(async () => {
         const result = await host.createAgent(channelId, name, scheduled, send);
@@ -63,22 +63,22 @@ function Agent({ host, snapshot }: { host: AdvancedHost; snapshot: ConversationS
       }, "Tilgangen er klar.");
     }}>
       <h3>Ny agenttilgang</h3>
-      <label>Kanal <select value={channelId} onChange={event => setChannelId(event.target.value)} required>
+      <SelectField label="Kanal" value={channelId} onChange={event => setChannelId(event.target.value)} required>
         <option value="">Vel kanal</option>
         {channels.map(item => <option key={item.id} value={item.id}>{item.name} · {snapshot.circles.find(circle => circle.id === item.circle_id)?.name ?? item.slug}</option>)}
-      </select></label>
+      </SelectField>
       <TextField label="Namn på agenten" value={name} required onChange={event => setName(event.target.value)} />
-      <label>Kanalrettar <select value={send ? "send" : "read"} onChange={event => setSend(event.target.value === "send")}>
+      <SelectField label="Kanalrettar" value={send ? "send" : "read"} onChange={event => setSend(event.target.value === "send")}>
         <option value="read">Les historikk</option><option value="send">Les historikk og send meldingar</option>
-      </select></label>
-      <label>Varigheit <select value={scheduled ? "scheduled" : "short"} onChange={event => setScheduled(event.target.value === "scheduled")}>
+      </SelectField>
+      <SelectField label="Varigheit" value={scheduled ? "scheduled" : "short"} onChange={event => setScheduled(event.target.value === "scheduled")}>
         <option value="short">30 minutt</option><option value="scheduled">180 dagar · planlagde jobbar</option>
-      </select></label>
+      </SelectField>
       {scheduled && <p>Nøkkelen varer i 90 dagar. Roter han før utløp for å halde jobben i gang.</p>}
-      <Button type="submit" disabled={busy || !name.trim() || !channels.some(item => item.id === channelId)}>
+      <Button type="submit" variant="primary" disabled={busy || !name.trim() || !channels.some(item => item.id === channelId)}>
         {scheduled ? "Lag tilgang for planlagd jobb" : "Lag kortliva tilgang"}
       </Button>
-    </form>}
+    </Form>}
     {op.feedback}
     {key && <section><h3>Nøkkel for {key.name}</h3><p>Kopier nøkkelen no. Han blir berre vist denne gongen.</p>
       <Secret label="Agentcredential" value={key.value} /></section>}
@@ -135,21 +135,20 @@ function Heart({ host, snapshot }: { host: AdvancedHost; snapshot: ConversationS
   const channel = snapshot.activeChannel;
   const load = async (value: string) => { const result = await host.getProcess(value); if (op.mounted.current) setView(result); };
   return <div style={{ display: "grid", gap: 12 }}>
-    <label htmlFor="heart-circle">Vennekrets</label>
-    <select id="heart-circle" value={circleId} onChange={event => setCircleId(event.target.value)}><option value="">Vel vennekrets</option>{snapshot.circles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-    {circle?.role === "owner" && <div>
+    <SelectField label="Vennekrets" id="heart-circle" value={circleId} onChange={event => setCircleId(event.target.value)}><option value="">Vel vennekrets</option>{snapshot.circles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField>
+    {circle?.role === "owner" && <div className="sp-form-actions">
       <Button disabled={op.busy} onClick={() => void op.run(() => host.setHeart(circleId, true), "Event-planlegging er slått på for kretsen.")}>Slå på event-planlegging</Button>
       <Button disabled={op.busy} onClick={() => void op.run(() => host.setHeart(circleId, false), "Event-planlegging er slått av for kretsen.")}>Slå av event-planlegging</Button>
     </div>}
-    <form onSubmit={event => { event.preventDefault(); void op.run(async () => {
+    <Form onSubmit={event => { event.preventDefault(); void op.run(async () => {
       const created = await host.startProcess(channel!.id, title); if (op.mounted.current) setId(created); await load(created);
     }); }}>
       <p>Ny planlegging blir starta i {channel?.name ?? "vald kanal"}.</p>
       <TextField label="Tittel på planlegging" value={title} onChange={event => setTitle(event.target.value)} />
-      <Button type="submit" busy={op.busy} disabled={!channel?.circle_id || channel.is_direct}>Start planlegging</Button>
-    </form>
+      <Button type="submit" variant="primary" busy={op.busy} disabled={!channel?.circle_id || channel.is_direct}>Start planlegging</Button>
+    </Form>
     <TextField label="Prosess-ID" value={id} onChange={event => { setId(event.target.value); setView(null); }} />
-    <div>
+    <div className="sp-form-actions">
       <Button disabled={!id.trim() || op.busy} onClick={() => void op.run(() => load(id.trim()))}>Oppdater status</Button>
       <Button disabled={!id.trim() || op.busy} onClick={() => void op.run(() => host.inspectProcess(id.trim()), "Heart-status er lagd i den varige køen. Oppdater status om litt.")}>Inspiser Heart</Button>
       <Button disabled={!id.trim() || op.busy} onClick={() => void op.run(() => host.answerProcess(id.trim(), "yes"), "Svaret «ja» er lagd i den varige køen.")}>Svar ja</Button>

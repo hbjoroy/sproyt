@@ -2,7 +2,7 @@ import { PersonCardButton } from "./person-card";
 import { DestinationPage } from "./workspace-page";
 import { ChannelChatAgentsPanel } from "./channel-chat-agents";
 import channelSettingsCss from "./channel-settings.css";
-import { Button, PersonList, Status, TextField } from "@sproyt/ui/react";
+import { Button, CheckField, Form, PersonList, SelectField, Status, TextAreaField, TextField } from "@sproyt/ui/react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CircleChatAgentApi } from "../../chat-agents";
 import type { AgentMemoryApi } from "../../agent-memory";
@@ -146,6 +146,10 @@ function ChannelPeople({ host, channel, snapshot, onClose, onSelectChannel, focu
   const direct = !!channel.is_direct;
   const manager = !direct && ["owner", "moderator"].includes(channel.role);
   const currentRole = governance?.members.find(member => member.user_id === scope.owner)?.role;
+  const roleLabel = (id: string) => {
+    const role = direct ? undefined : governance?.members.find(member => member.user_id === id)?.role;
+    return role === "owner" ? "Eigar" : role === "moderator" ? "Moderator" : "";
+  };
   const governanceManager = !direct && (currentRole === "owner" || currentRole === "moderator");
   useEffect(() => {
     let disposed = false, generation = 0;
@@ -227,21 +231,19 @@ function ChannelPeople({ host, channel, snapshot, onClose, onSelectChannel, focu
       {governanceError && <Status tone="error">{governanceError}</Status>}
       {governanceManager && !channel.is_personal && host.setEventsEnabled && <section className="sp-settings-group" aria-label="Arrangement i kanalen">
         <h3>Arrangement</h3>
-        <label className="sp-topic-setting"><input type="checkbox" role="switch" checked={governance!.events_enabled ?? false} disabled={op.busy} onChange={event => {
+        <CheckField toggle label="Arrangement" hint="Vis arrangementsoversikt og filter i denne kanalen. Når du slår av, blir arrangement, bilete og svar bevarte som eit lesbart arkiv." checked={governance!.events_enabled ?? false} disabled={op.busy} onChange={event => {
           const enabled = event.currentTarget.checked;
           void op.run(async admitted => {
             const result = await host.setEventsEnabled!(channel.id, enabled);
             if (admitted()) setGovernance(result);
           }, enabled ? "Arrangement er slått på." : "Arrangement er slått av. Tidlegare arrangement og svar er bevarte.");
-        }} /> Arrangement</label>
-        <p>Vis arrangementsoversikt og filter i denne kanalen. Når du slår av, blir arrangement, bilete og svar bevarte som eit lesbart arkiv.</p>
+        }} />
       </section>}
       {channel.description ? <Markdown text={channel.description} /> : <p>Ingen kanalomtale enno.</p>}
-      {channel.role === "owner" && <form onSubmit={event => { event.preventDefault(); void op.run(() => host.description(channel.id, description), "Omtalen er lagra."); }}>
-        <label htmlFor="community-description">Kanalomtale (Markdown)</label>
-        <textarea id="community-description" value={description} onChange={event => setDescription(event.target.value)} rows={4} />
-        <Button type="submit" busy={op.busy}>Lagre omtale</Button>
-      </form>}
+      {channel.role === "owner" && <Form onSubmit={event => { event.preventDefault(); void op.run(() => host.description(channel.id, description), "Omtalen er lagra."); }}>
+        <TextAreaField label="Kanalomtale (Markdown)" id="community-description" value={description} onChange={event => setDescription(event.target.value)} rows={4} />
+        <Button type="submit" variant="primary" busy={op.busy}>Lagre omtale</Button>
+      </Form>}
       {section === "about" && host.renderTopicSetting?.(channel.id)}
       {section === "about" && circle?.role === "owner" && <FactorySetup
         key={JSON.stringify([scope.owner, channel.id, circle.role])} host={host} circle={circle} channel={channel} />}
@@ -251,7 +253,7 @@ function ChannelPeople({ host, channel, snapshot, onClose, onSelectChannel, focu
     <TextField label={direct ? "Finn medlem" : "Finn kanalmedlem"} type="search" value={query} onChange={event => setQuery(event.target.value)} />
     {(!direct || op.error) && <Button variant="quiet" onClick={() => void load()} busy={op.busy}>{direct ? "Prøv igjen" : "Last personlista på nytt"}</Button>}
     {!loaded && !op.error && <Status>Hentar medlemmer …</Status>}
-    {loaded && <PersonList people={visible.map(person => ({ id: person.id, name: person.display_name, detail: [person.handle ? `@${person.handle}` : "", person.status_emoji, person.status_text].filter(Boolean).join(" · ") }))}
+    {loaded && <PersonList people={visible.map(person => ({ id: person.id, name: person.display_name, detail: [roleLabel(person.id), person.handle ? `@${person.handle}` : "", person.status_emoji, person.status_text].filter(Boolean).join(" · ") }))}
       emptyLabel="Ingen personar passar søket." actions={person => <>
         <PersonCardButton id={person.id} name={person.name} />
         {person.id !== scope.owner && <Button className="sp-community-direct" variant="quiet" aria-label={`${existingDirectChannel(snapshot.channels, person.id) ? "Opne" : "Start"} samtale med ${person.name}`} title={`${existingDirectChannel(snapshot.channels, person.id) ? "Opne" : "Start"} samtale med ${person.name}`} disabled={op.busy} onClick={() => void openPerson(person.id)}>↗</Button>}
@@ -260,27 +262,26 @@ function ChannelPeople({ host, channel, snapshot, onClose, onSelectChannel, focu
           if (!role || direct) return null;
           const grant = governanceManager && role !== "owner" && role !== "moderator";
           const revoke = role === "moderator" && (currentRole === "owner" || (person.id === scope.owner && currentRole === "moderator"));
-          return <><span>{role === "owner" ? "Eigar" : role === "moderator" ? "Moderator" : ""}</span>
-            {(grant || revoke) && host.channelMemberRole && <Button variant="quiet" disabled={op.busy} onClick={() => void op.run(async admitted => {
+          return <>{(grant || revoke) && host.channelMemberRole && <Button variant="quiet" disabled={op.busy}
+              aria-label={grant ? `Gjer ${person.name} til moderator` : person.id === scope.owner ? "Tre ut som moderator" : `Fjern moderatorrettar for ${person.name}`} onClick={() => void op.run(async admitted => {
               setGovernance(undefined);
               const result = await host.channelMemberRole!(channel.id, person.id, grant ? "moderator" : "member");
               if (admitted()) setGovernance(result);
-            }, grant ? "Moderatorrettane er tildelte." : "Moderatorrettane er fjerna.")}>{grant ? `Gjer ${person.name} til moderator` : person.id === scope.owner ? "Tre ut som moderator" : `Fjern moderatorrettar for ${person.name}`}</Button>}</>;
+            }, grant ? "Moderatorrettane er tildelte." : "Moderatorrettane er fjerna.")}>{grant ? "Gjer til moderator" : person.id === scope.owner ? "Tre ut som moderator" : "Fjern moderator"}</Button>}</>;
         })()}
       </>} />}
 
-    {manager && <section aria-label="Legg til kanalmedlem">
+    {manager && <section className="sp-form" aria-label="Legg til kanalmedlem">
       <h3>Legg til kanalmedlem</h3>
-      <label htmlFor="community-member">Vel person</label>
-      <select ref={memberField} id="community-member" value={selected} onChange={event => setSelected(event.target.value)}><option value="">Vel person</option>{eligible.map(person => <option key={person.id} value={person.id}>{person.display_name}</option>)}</select>
-      <Button disabled={!selected || op.busy} onClick={() => void op.run(async admitted => {
+      <SelectField label="Vel person" ref={memberField} id="community-member" value={selected} onChange={event => setSelected(event.target.value)}><option value="">Vel person</option>{eligible.map(person => <option key={person.id} value={person.id}>{person.display_name}</option>)}</SelectField>
+      <div className="sp-form-actions"><Button variant="primary" disabled={!selected || op.busy} onClick={() => void op.run(async admitted => {
         await host.addMember(channel.id, selected);
         if (!admitted()) return;
         const members = await host.members(channel.id);
         if (!admitted()) return;
         setPeople(members); setEligible(eligible.filter(person => person.id !== selected)); setSelected("");
       }, "Personen er lagd til.")}>Legg til</Button>
-      {channel.circle_id && <Button disabled={!selected || op.busy} onClick={() => void op.run(() => host.invite(channel.circle_id!, channel.id, selected), "Invitasjonen er sendt i direktemelding.")}>Inviter i direktemelding</Button>}
+      {channel.circle_id && <Button disabled={!selected || op.busy} onClick={() => void op.run(() => host.invite(channel.circle_id!, channel.id, selected), "Invitasjonen er sendt i direktemelding.")}>Inviter i direktemelding</Button>}</div>
     </section>}
     </section>
     {!direct && <section hidden={section !== "about"}>
@@ -310,11 +311,11 @@ function ChannelPeople({ host, channel, snapshot, onClose, onSelectChannel, focu
 
 function CreateCircle({ host, onClose }: { host: CommunityHost; onClose(): void }) {
   const [name, setName] = useState(""); const op = useOperation();
-  return <form onSubmit={event => { event.preventDefault(); void op.run(async () => { await host.createCircle(name.trim()); onClose(); }); }}>
+  return <Form onSubmit={event => { event.preventDefault(); void op.run(async () => { await host.createCircle(name.trim()); onClose(); }); }}>
     <p>Prat blir laga automatisk.</p>
     <TextField label="Namn på vennekrets" value={name} required minLength={2} onChange={event => setName(event.target.value)} />
-    <Button type="submit" busy={op.busy} disabled={name.trim().length < 2}>Opprett vennekrets</Button>{op.feedback}
-  </form>;
+    <Button type="submit" variant="primary" busy={op.busy} disabled={name.trim().length < 2}>Opprett vennekrets</Button>{op.feedback}
+  </Form>;
 }
 
 function CirclePeople({ host, circle }: { host: CommunityHost; circle: Readonly<Circle> }) {
@@ -340,11 +341,11 @@ function RenameCircle({ host, circle, onClose }: { host: CommunityHost; circle: 
   useEffect(() => { const frame = requestAnimationFrame(() => { field.current?.focus(); field.current?.select(); }); return () => cancelAnimationFrame(frame); }, []);
   if (circle.role !== "owner") return <Status>Berre eigaren kan endre kretsnamnet.</Status>;
   const valid = name.trim().length > 0 && [...name.trim()].length <= 120;
-  return <form onSubmit={event => { event.preventDefault(); void op.run(async () => { await host.renameCircle(circle.id, name); onClose(); }); }}>
+  return <Form onSubmit={event => { event.preventDefault(); void op.run(async () => { await host.renameCircle(circle.id, name); onClose(); }); }}>
     <TextField ref={field} label="Kretsnamn" hint="1–120 teikn" value={name} required disabled={op.busy} onChange={event => setName(event.target.value)} />
-    <Button type="submit" busy={op.busy} disabled={!valid}>Lagre namn</Button>
-    <Button variant="quiet" onClick={onClose}>Avbryt</Button>{op.feedback}
-  </form>;
+    <div className="sp-form-actions"><Button type="submit" variant="primary" busy={op.busy} disabled={!valid}>Lagre namn</Button>
+      <Button variant="quiet" onClick={onClose}>Avbryt</Button></div>{op.feedback}
+  </Form>;
 }
 
 function ScopeChannels({ host, circle, channels, onClose, onNavigate, onSelectChannel, createOnly = false }: {
@@ -388,11 +389,11 @@ function ScopeChannels({ host, circle, channels, onClose, onNavigate, onSelectCh
         })}>Bli med i {channel.name}</Button>
       </section>)}
     </section>}
-    {onSelectChannel && !createOnly ? <Button variant="quiet" onClick={() => onNavigate({ kind: "create-channel", circleId: circle?.id ?? null })}>Ny kanal i {scopeName}</Button> : <section aria-label="Ny kanal"><h3>Ny kanal i {scopeName}</h3><form onSubmit={event => { event.preventDefault(); void op.run(async () => { await host.createChannel(circle?.id ?? null, name.trim(), kind); onClose(); }); }}>
+    {onSelectChannel && !createOnly ? <Button variant="quiet" onClick={() => onNavigate({ kind: "create-channel", circleId: circle?.id ?? null })}>Ny kanal i {scopeName}</Button> : <section aria-label="Ny kanal">{!createOnly && <h3>Ny kanal i {scopeName}</h3>}<Form onSubmit={event => { event.preventDefault(); void op.run(async () => { await host.createChannel(circle?.id ?? null, name.trim(), kind); onClose(); }); }}>
       <TextField ref={nameField} label="Kanalnamn" value={name} required onChange={event => setName(event.target.value)} />
-      <label htmlFor="community-kind">Kanaltype</label><select id="community-kind" value={kind} onChange={event => setKind(event.target.value as typeof kind)}><option value="private">Privat</option><option value="public">Open</option><option value="local">Lokal</option></select>
-      <Button type="submit" busy={op.busy} disabled={!name.trim()}>Opprett kanal</Button>
-    </form></section>}
+      <SelectField label="Kanaltype" id="community-kind" value={kind} onChange={event => setKind(event.target.value as typeof kind)}><option value="private">Privat</option><option value="public">Open</option><option value="local">Lokal</option></SelectField>
+      <Button type="submit" variant="primary" busy={op.busy} disabled={!name.trim()}>Opprett kanal</Button>
+    </Form></section>}
     {!createOnly && !circle && <section aria-label="Registreringsinvitasjon til Sprøyt"><h3>Inviter ny brukar til Sprøyt</h3>
       <Button onClick={() => onNavigate({ kind: "global-invite" })}>Lag registreringsinvitasjon</Button>
     </section>}
@@ -405,10 +406,10 @@ function ScopeChannels({ host, circle, channels, onClose, onNavigate, onSelectCh
 
 function CircleAdmin({ host, circles, onSelect }: { host: CommunityHost; circles: readonly Readonly<Circle>[]; onSelect(circleId: string): void }) {
   const [token, setToken] = useState(""); const op = useOperation();
-  return <><form onSubmit={event => { event.preventDefault(); void op.run(async () => { await host.accept(token); setToken(""); }, "Invitasjonen er godteken. Samtalane blir lasta inn."); }}>
+  return <><Form onSubmit={event => { event.preventDefault(); void op.run(async () => { await host.accept(token); setToken(""); }, "Invitasjonen er godteken. Samtalane blir lasta inn."); }}>
     <TextField label="Invitasjonskode eller lenkje" value={token} onChange={event => setToken(event.target.value)} required />
-    <Button type="submit" busy={op.busy} disabled={!token.trim()}>Godta invitasjon</Button>
-  </form>{circles.map(circle => <section key={circle.id}><h3>{circle.name}</h3><Button onClick={() => onSelect(circle.id)}>Administrer {circle.name}</Button></section>)}{op.feedback}</>;
+    <Button type="submit" variant="primary" busy={op.busy} disabled={!token.trim()}>Godta invitasjon</Button>
+  </Form>{circles.map(circle => <section key={circle.id}><h3>{circle.name}</h3><Button onClick={() => onSelect(circle.id)}>Administrer {circle.name}</Button></section>)}{op.feedback}</>;
 }
 
 function Invite({ host, circle }: { host: CommunityHost; circle: Readonly<Circle> }) {
@@ -427,11 +428,11 @@ function Invite({ host, circle }: { host: CommunityHost; circle: Readonly<Circle
     <Button busy={op.busy} onClick={() => void load()}>Last personlista på nytt</Button>
     <PersonList people={people.filter(person => `${person.display_name} ${person.handle ?? ""}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(person => ({ id: person.id, name: person.display_name }))} emptyLabel="Ingen nye personar passar søket." actions={person => <Button disabled={op.busy} onClick={() => void op.run(() => host.invite(circle.id, undefined, person.id), `Invitasjonen til ${person.name} er sendt i direktemelding.`)}>Inviter {person.name}</Button>} />
     <h3>Del invitasjonslenkje</h3><Button busy={op.busy} onClick={() => void op.run(async () => { setUrl(await host.invite(circle.id)); setExpires(""); }, "Invitasjonslenkja er klar.")}>Lag kretslenkje</Button>
-    <h3>Inviter på e-post</h3><p>For både nye og eksisterande brukarar. Invitasjonen gjev medlemskap i denne kretsen.</p><form onSubmit={event => { event.preventDefault(); void op.run(async () => { const result = await host.enroll(circle.id, email.trim(), name.trim()); setUrl(result.url); setExpires(result.expiresAt); }, "Invitasjonen er sendt på e-post."); }}>
+    <h3>Inviter på e-post</h3><p>For både nye og eksisterande brukarar. Invitasjonen gjev medlemskap i denne kretsen.</p><Form onSubmit={event => { event.preventDefault(); void op.run(async () => { const result = await host.enroll(circle.id, email.trim(), name.trim()); setUrl(result.url); setExpires(result.expiresAt); }, "Invitasjonen er sendt på e-post."); }}>
       <TextField label="E-postadresse" type="email" required value={email} onChange={event => setEmail(event.target.value)} />
       <TextField label="Namn (valfritt for nye brukarar)" value={name} onChange={event => setName(event.target.value)} />
-      <Button type="submit" busy={op.busy}>Send invitasjon</Button>
-    </form>
+      <Button type="submit" variant="primary" busy={op.busy}>Send invitasjon</Button>
+    </Form>
     {url && <section aria-label="Invitasjonslenkje"><TextField label="Invitasjonslenkje" readOnly value={url} onFocus={event => event.target.select()} />{expires && <p>Gyldig til {new Date(expires).toLocaleString("nn-NO")}</p>}
       <Button onClick={() => void op.run(() => navigator.clipboard.writeText(url), "Lenkja er kopiert.")}>Kopier lenkje</Button>
       {typeof navigator.share === "function" && <Button onClick={() => void op.run(async () => { try { await navigator.share({ title: `Invitasjon til ${circle.name}`, url }); } catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) throw error; } })}>Del lenkje</Button>}
@@ -444,11 +445,11 @@ function GlobalInvite({ host }: { host: CommunityHost }) {
   const op = useOperation();
   return <>
     <p>Invitasjonen gjev tilgang til Sprøyt og Felles.</p>
-    <form onSubmit={event => { event.preventDefault(); void op.run(async () => { const result = await host.enrollGlobal(email.trim(), name.trim()); setUrl(result.url); setExpires(result.expiresAt); }, "Registreringsinvitasjonen er sendt på e-post."); }}>
+    <Form onSubmit={event => { event.preventDefault(); void op.run(async () => { const result = await host.enrollGlobal(email.trim(), name.trim()); setUrl(result.url); setExpires(result.expiresAt); }, "Registreringsinvitasjonen er sendt på e-post."); }}>
       <TextField label="E-postadresse" type="email" required value={email} onChange={event => setEmail(event.target.value)} />
       <TextField label="Namn på ny brukar" value={name} onChange={event => setName(event.target.value)} />
-      <Button type="submit" busy={op.busy}>Send registreringsinvitasjon</Button>
-    </form>
+      <Button type="submit" variant="primary" busy={op.busy}>Send registreringsinvitasjon</Button>
+    </Form>
     {url && <section aria-label="Invitasjonslenkje"><TextField label="Invitasjonslenkje" readOnly value={url} onFocus={event => event.target.select()} />{expires && <p>Gyldig til {new Date(expires).toLocaleString("nn-NO")}</p>}
       <Button onClick={() => void op.run(() => navigator.clipboard.writeText(url), "Lenkja er kopiert.")}>Kopier lenkje</Button>
       {typeof navigator.share === "function" && <Button onClick={() => void op.run(async () => { try { await navigator.share({ title: "Invitasjon til Sprøyt", url }); } catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) throw error; } })}>Del lenkje</Button>}

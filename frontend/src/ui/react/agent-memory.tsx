@@ -1,5 +1,5 @@
 import { DestinationPage } from "./workspace-page";
-import { Button, Status } from "@sproyt/ui/react";
+import { Button, CheckField, SelectField, Status } from "@sproyt/ui/react";
 import { useEffect, useRef, useState } from "react";
 import { HttpError } from "../../api";
 import { memoryTextBytes, validMemoryText, type AgentMemory, type AgentMemoryApi, type MemoryAction, type MemoryAgent } from "../../agent-memory";
@@ -66,8 +66,8 @@ function MemoryPanel({ api, circleId, agent, channels }: { api: AgentMemoryApi; 
     {notice && <Status>{notice}</Status>}
     <Button variant="quiet" disabled={busy || loading} onClick={() => void load()}>Hent minnet på nytt</Button>
     {view && <>
-      <label className="sp-circle-agent-enabled"><input type="checkbox" checked={view.enabled} disabled={disabled}
-        onChange={event => void mutate(event.target.checked)} />Tillat minne om meg</label>
+      <CheckField label="Tillat minne om meg" checked={view.enabled} disabled={disabled}
+        onChange={event => void mutate(event.target.checked)} />
       {!view.collectionAvailable ? <Status>Læring er ikkje aktivert enno. Valet blir lagra, men ingen meldingar blir samla inn eller brukte som minne.</Status>
         : !view.enabled ? <Status>Minne er av for deg. Lagrede notat kan framleis lesast og slettast.</Status>
         : !view.agentEnabled ? <Status>Minne er sett på pause for denne agenten.</Status>
@@ -131,8 +131,8 @@ export function AgentMemoryDialog({ api, circleId, circleName, channels, onClose
     {loading && <Status>Hentar agentar …</Status>}
     {error && <><Status tone="error">{error}</Status><Button onClick={() => setAttempt(value => value + 1)}>Prøv igjen</Button></>}
     {!loading && !error && !agents.length && <Status>Ingen agentar i denne kretsen enno.</Status>}
-    {agents.length > 0 && <div className="sp-agent-memory"><label htmlFor="memory-agent">Agent</label>
-      <select id="memory-agent" value={selected} onChange={event => setSelected(event.target.value)}>{agents.map(item => <option key={item.agentId} value={item.agentId}>{item.displayName}</option>)}</select>
+    {agents.length > 0 && <div className="sp-agent-memory">
+      <SelectField label="Agent" id="memory-agent" value={selected} onChange={event => setSelected(event.target.value)}>{agents.map(item => <option key={item.agentId} value={item.agentId}>{item.displayName}</option>)}</SelectField>
       {agent && <MemoryPanel key={agent.agentId} api={api} circleId={circleId} agent={agent} channels={channels} />}
     </div>}
   </DestinationPage>;

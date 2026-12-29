@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Button, Status } from "@sproyt/ui/react";
+import { Button, CheckField, Status } from "@sproyt/ui/react";
 import { HttpError } from "../../api";
 import type { ChannelTopic, ChannelTopicMatch, ChannelTopicPage, ChannelTopicSummary, ChannelTopicsApi } from "../../channel-topics";
 import type { ChatMessage } from "../../types";
@@ -48,13 +48,12 @@ export function ChannelTopicSetting({ api, owner, channelId }: TopicScope) {
   return <section className="sp-settings-group" aria-label="Automatiske emne">
     <h3>Automatiske emne</h3>
     {summary?.can_manage && <>
-      <p>Vis emne som går att i meldingane i denne samtalen.</p>
-      <label className="sp-topic-setting"><input type="checkbox" role="switch" checked={summary.enabled} disabled={saving} onChange={event => {
+      <CheckField toggle label="Vis automatiske emne" hint="Vis emne som går att i meldingane i denne samtalen." checked={summary.enabled} disabled={saving} onChange={event => {
         const next = event.currentTarget.checked;
         setSaving(true);
         setSaveError(false);
         void api.save(owner, channelId, next).then(setSummary, () => setSaveError(true)).finally(() => setSaving(false));
-      }} /> Vis automatiske emne</label>
+      }} />
     </>}
     {error && <Status tone="error">Emneinnstillinga kunne ikkje lastast. <Button onClick={reload}>Prøv igjen</Button></Status>}
     {saveError && <Status tone="error">Emneinnstillinga kunne ikkje lagrast. Prøv igjen.</Status>}

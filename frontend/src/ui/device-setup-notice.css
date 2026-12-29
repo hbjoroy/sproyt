@@ -5,7 +5,7 @@
   color: var(--sp-text);
   background: var(--sp-surface);
   border-bottom: 1px solid var(--sp-line);
-  font-size: .875rem;
+  font-size: var(--sp-type-label);
 }
 /* Compact mastheads normally do not wrap. The notice needs its own row,
    otherwise its full-width flex basis pushes the navigation off-screen. */
@@ -28,7 +28,7 @@
 .sp-theme .sp-device-notice-action.sp-button {
   padding-inline: 6px;
   min-height: 44px;
-  font-size: .875rem;
+  font-size: var(--sp-type-label);
 }
 .sp-theme .sp-device-notice-dismiss.sp-button {
   min-width: 44px;

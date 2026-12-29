@@ -1,4 +1,4 @@
-import { Button, Dialog, Status } from "@sproyt/ui/react";
+import { Button, Dialog, SelectField, Status } from "@sproyt/ui/react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentLocation, AgentLocationApi, LocationAgent } from "../../agent-locations";
 
@@ -126,10 +126,9 @@ export function AgentLocationSharingDialog({ api, channelId, channelName, onClos
       <p>Agenten kan bruke posisjonen i svar her. Andre i kanalen kan då forstå kvar du er.</p>
       <p className="sp-help">Sprøyt hentar posisjonen éin gong når du trykkjer på knappen. Delinga gjeld berre deg, agenten og denne kanalen, går ut etter 30 minutt og sporar deg ikkje vidare.</p>
       {agents ? agents.length > 0 ? <>
-        <label htmlFor="agent-location-agent">Agent</label>
-        <select id="agent-location-agent" value={selected} disabled={Boolean(pending)} onChange={event => {
+        <SelectField label="Agent" id="agent-location-agent" value={selected} disabled={Boolean(pending)} onChange={event => {
           generation.current++; mutation.current?.abort(); setPending(""); setError(""); setSuccess(""); setSelected(event.currentTarget.value);
-        }}>{agents.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+        }}>{agents.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField>
         {agent?.location ? <section aria-label={`Delt posisjon for ${agent.name}`}>
           <h3>Posisjonen er delt med {agent.name}</h3>
           <LocationDetails location={agent.location} />

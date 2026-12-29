@@ -1,4 +1,4 @@
-import { Avatar, Button, Status } from "@sproyt/ui/react";
+import { Avatar, Button, FileField, Form, SelectField, Status } from "@sproyt/ui/react";
 import { useEffect, useState } from "react";
 import { avatarChanged, ProfileAvatar } from "./profile-avatar";
 
@@ -83,19 +83,19 @@ export function AvatarEditor({ owner, name, actions }: { owner: string; name: st
   return <section className="sp-avatar-editor" aria-label="Profilavatar">
     <h3>Profilavatar</h3>
     <ProfileAvatar person={owner} fallback={<Avatar name={name} />} />
-    {!draft && <form onSubmit={event => { event.preventDefault(); void generate(); }}>
+    {!draft && <Form onSubmit={event => { event.preventDefault(); void generate(); }}>
       <p>Vel eit tydeleg portrett teke framanfrå. Når du lagar ei førehandsvising, blir portrettet stilisert på Santorini.</p>
-      <label>Vel eit foto av deg sjølv<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy || checking}
-        onChange={event => { setFile(event.target.files?.[0] ?? null); setRequest(crypto.randomUUID()); setError(""); setNotice(""); }} /></label>
-      <label>Stil<select value={style} disabled={busy} onChange={event => { setStyle(event.target.value as AvatarStyle); setRequest(crypto.randomUUID()); }}>
+      <FileField label="Vel eit foto av deg sjølv" accept="image/jpeg,image/png,image/webp" disabled={busy || checking}
+        onChange={event => { setFile(event.target.files?.[0] ?? null); setRequest(crypto.randomUUID()); setError(""); setNotice(""); }} />
+      <SelectField label="Stil" value={style} disabled={busy} onChange={event => { setStyle(event.target.value as AvatarStyle); setRequest(crypto.randomUUID()); }}>
         <option value="pencil">Fargeblyant</option><option value="comic">Teikneserie</option><option value="oil">Oljemåleri</option>
-      </select></label>
+      </SelectField>
       <Button type="submit" busy={busy} disabled={!file || busy || checking}>Lag førehandsvising</Button>
-    </form>}
+    </Form>}
     {draft?.state === "ready" && draft.preview && <>
       <img key={draft.id + ":" + refresh} className="sp-avatar-preview" src={draft.preview} alt="Førehandsvising av den nye avataren"
         onLoad={() => setPreviewLoaded(draft.id)} onError={() => { setPreviewLoaded(""); setError("Kunne ikkje vise førehandsvisinga."); }} />
-      <Button disabled={busy || previewLoaded !== draft.id} onClick={() => void review(true)}>Bruk denne avataren</Button>
+      <Button variant="primary" disabled={busy || previewLoaded !== draft.id} onClick={() => void review(true)}>Bruk denne avataren</Button>
     </>}
     {draft?.state === "failed" && <Status tone="error">Avataren kunne ikkje lagast. Prøv igjen med same foto og stil.</Status>}
     {draft && !["ready", "failed"].includes(draft.state) && <Status>Lagar avataren …</Status>}
