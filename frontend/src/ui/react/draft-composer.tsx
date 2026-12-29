@@ -21,20 +21,35 @@ export function DraftComposer({ value, onChange, onSend, label, leading, tools,
     const fourLines = 4 * parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
     const maxHeight = Math.min(fourLines, Math.max(76, available * .32));
     element.style.height = "0px";
-    element.style.height = `${Math.max(minHeight, Math.min(element.scrollHeight, maxHeight))}px`;
+    const height = Math.max(minHeight, Math.min(element.scrollHeight, maxHeight));
+    element.style.height = `${height}px`;
+    // On a very short screen the rows above can leave less than that. Send
+    // must stay on the screen, so the field gives up the difference.
+    const screen = element.closest(".sp-theme")?.getBoundingClientRect();
+    const hidden = screen && element.form
+      ? element.getBoundingClientRect().bottom + parseFloat(getComputedStyle(element.form).paddingBottom) + 5 - screen.bottom : 0;
+    if (hidden > 0) element.style.height = `${Math.max(minHeight, height - hidden)}px`;
   };
   useLayoutEffect(resize, [value]);
   useLayoutEffect(() => {
     const element = field.current;
     if (!element) return;
     let width = -1;
+    let room = -1;
+    const pane = element.closest(".sp-channel-pane, .sp-thread-pane");
     let frame = 0;
     const scheduleResize = () => {
       if (frame) return;
       frame = requestAnimationFrame(() => { frame = 0; resize(); });
     };
     const observer = new ResizeObserver(entries => {
-      const next = entries[0]?.contentRect.width ?? 0;
+      const paneEntry = entries.find(entry => entry.target === pane);
+      if (paneEntry && paneEntry.contentRect.height !== room) {
+        room = paneEntry.contentRect.height;
+        if (room > 0) scheduleResize();
+      }
+      const own = entries.find(entry => entry.target === element);
+      const next = own ? own.contentRect.width : width;
       if (next !== width) {
         width = next;
         // Do not change the observed textarea in its notification callback.
@@ -43,6 +58,7 @@ export function DraftComposer({ value, onChange, onSend, label, leading, tools,
       }
     });
     observer.observe(element);
+    if (pane) observer.observe(pane);
     window.visualViewport?.addEventListener("resize", scheduleResize);
     return () => {
       observer.disconnect();

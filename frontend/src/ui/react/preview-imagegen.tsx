@@ -40,6 +40,8 @@ export function PreviewImageGeneration({ owner, channelId, showResume, threadId 
       }
     };
   };
+  const ready = state.jobs.some(job => job.state === "ready" || job.state === "accepted");
+  const summary = ready ? "Bilete klart" : state.jobs.some(job => labels[job.state]) ? "Lagar bilete …" : "Berre synleg for deg";
   const workshop = <section className="sp-imagegen" aria-label="Private biletmeldingar"
     onPointerDown={event => {
       // Blurring an empty composer collapses its tools and moves this panel.
@@ -47,11 +49,15 @@ export function PreviewImageGeneration({ owner, channelId, showResume, threadId 
       if (event.pointerType === "mouse" && event.button === 0 && event.target instanceof Element && event.target.closest("button, summary")) event.preventDefault();
     }}>
     <header className="sp-imagegen-head">
-      <div><h2>Biletverkstad</h2><p>Berre synleg for deg · ikkje sendt</p></div>
-      <Button variant="secondary" onClick={event => {
+      <div data-summary={summary}><h2>Biletverkstad</h2><p>Berre synleg for deg · ikkje sendt</p></div>
+      <Button variant="secondary" className="sp-imagegen-hide" onClick={event => {
         restoreFocus.current = returnToComposer(event.currentTarget);
         owner.hide();
       }}>Skjul</Button>
+      {/* Shown only while the on-screen keyboard folds this panel to one line. */}
+      <Button variant="secondary" className="sp-imagegen-expand" onClick={() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      }}>Vis</Button>
     </header>
     <div className="sp-imagegen-body">
       {state.status && <Status>{state.status}</Status>}

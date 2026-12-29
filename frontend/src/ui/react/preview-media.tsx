@@ -89,7 +89,7 @@ export function PreviewAttachments({ media, status, busy, onRemove, reviews }: {
   const [expanded, setExpanded] = useState<string | null>(null);
   const expandedItem = media.find(item => item.id === expanded);
   return <section aria-label="Valde vedlegg" className="sp-draft-attachments">
-    {media.map(item => <div className="sp-draft-attachment" key={item.id}>
+    {media.map(item => <div className="sp-draft-attachment" data-image={item.content_type.startsWith("image/") || undefined} key={item.id}>
       <button className="sp-draft-thumbnail" type="button" title={`Vis ${item.original_filename}`}
         aria-label={`Vis ${item.original_filename}`} onClick={() => setExpanded(item.id)}>
         {item.content_type.startsWith("image/") ? <PreviewImage id={item.id} name="" /> : <span aria-hidden="true">▶</span>}

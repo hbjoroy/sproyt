@@ -140,6 +140,21 @@
 .sp-conversation-title { min-width: 0; }
 .sp-conversation-title .sp-kicker { margin: 0 0 .15rem; }
 .sp-composer-dock { flex-shrink: 0; min-width: 0; }
+/* The draft, its context and the private workshop share the height the
+   conversation can spare. The text field and Send never give way: attachments,
+   suggestions and tools scroll inside instead. --app-height is the visible
+   screen; dvh still counts the area behind an iPhone keyboard. */
+.sp-composer-dock, .sp-composer-area { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; min-width: 0; }
+:is(.sp-channel-pane, .sp-thread-pane, .sp-event-results) > .sp-timeline { min-height: min(96px, calc(var(--app-height, 100dvh) * .12)); }
+.sp-composer-area > .sp-typing { flex: none; }
+.sp-composer-area > .sp-draft-composer { flex: 0 1 auto; min-height: 0; grid-template-rows: minmax(0, auto) auto auto minmax(0, auto); }
+.sp-draft-composer > .sp-draft-context { grid-row: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.sp-draft-composer > :is(.sp-textarea, .sp-composer-footer, .kr-compose) { grid-row: 2; flex: none; }
+.sp-draft-composer > .sp-draft-help { grid-row: 3; flex: none; }
+.sp-draft-composer > .sp-composer-tools { grid-row: 4; min-height: 0; overflow-y: auto; }
+/* The workshop gives way before anything belonging to the draft does. */
+.sp-composer-dock > .sp-imagegen { flex: 0 1000 auto; min-height: 60px; }
+@media (min-height: 380px) { .sp-composer-dock > .sp-imagegen { min-height: min(9rem, calc(var(--app-height, 100dvh) * .34)); } }
 .sp-typing { margin: .15rem .75rem; color: var(--sp-muted); font-size: .8rem; line-height: 1.4; }
 .sp-draft-context { grid-column: 1 / -1; order: 0; min-width: 0; }
 .sp-draft-context:empty { display: none; }
@@ -148,19 +163,23 @@
 .sp-draft-composer:has(.sp-error) .sp-composer-footer { grid-column: 2; order: 1; }
 .sp-draft-composer .sp-error { grid-column: 1 / -1; order: 4; }
 .sp-draft-help:not(.sp-error) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.sp-draft-context [role="listbox"] { max-height: min(30dvh, 12rem); overflow: auto; }
+.sp-draft-context [role="listbox"] { max-height: min(calc(var(--app-height, 100dvh) * .3), 12rem); overflow: auto; }
 .sp-draft-context [role="option"] { width: 100%; justify-content: flex-start; text-align: left; }
 .sp-draft-context [role="option"][aria-selected="true"] { background: var(--sp-wash); }
 .sp-emoji-suggestions [role="option"] { min-height: 44px; white-space: normal; overflow-wrap: anywhere; flex-wrap: wrap; }
-.sp-draft-attachments { display: flex; flex-wrap: wrap; gap: .4rem; max-height: min(25dvh, 10rem); overflow: auto; padding-block: .25rem; }
-.sp-draft-attachment { display: flex; align-items: center; gap: .35rem; min-width: 0; max-width: 100%; flex: 0 1 15rem; background: var(--sp-wash); }
-.sp-draft-thumbnail { width: 44px; height: 44px; padding: 0; border: 0; background: transparent; cursor: zoom-in; flex-shrink: 0; }
-.sp-draft-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
+/* One row you can drag sideways, so files never push the draft down. */
+.sp-draft-attachments { display: flex; gap: .4rem; overflow: auto hidden; overscroll-behavior-x: contain; padding-block: .25rem; }
+.sp-draft-attachments > .sp-status { flex: none; align-self: center; max-width: 100%; }
+.sp-draft-attachment { display: flex; align-items: center; gap: .35rem; flex: 0 0 auto; max-width: min(15rem, 100%); background: var(--sp-wash); border-radius: var(--sp-radius-control); overflow: hidden; }
+.sp-draft-attachment[data-image] { gap: 0; }
+.sp-draft-attachment[data-image] .sp-draft-filename { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+.sp-draft-thumbnail { width: 52px; height: 52px; padding: 0; border: 0; background: transparent; cursor: zoom-in; flex-shrink: 0; }
+.sp-draft-thumbnail img { width: 100%; height: 100%; object-fit: cover; }
 .sp-draft-filename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--sp-type-help); flex: 1; }
 .sp-image-warning { flex: 0 0 44px; min-height: 44px; border: 0; background: transparent; color: inherit; cursor: pointer; }
 .sp-image-warning span { display: inline-grid; place-items: center; font: bold 1.15rem/1 system-ui; color: #382200; background: #ffcf53; width: 28px; height: 28px; border-radius: 50%; }
 .sp-image-warning[data-unknown="true"] span { background: transparent; color: inherit; border: 1px solid currentColor; }
-.sp-review-wait { font-size: var(--sp-type-meta); }
+.sp-review-wait { padding-inline-start: .5rem; font-size: var(--sp-type-meta); white-space: nowrap; }
 .sp-review-file { overflow-wrap: anywhere; }
 .sp-draft-attachment > .sp-button { flex-shrink: 0; padding: .3rem; min-width: 44px; }
 .sp-media-figure { margin: .5rem 0; min-width: 0; max-width: 100%; }
@@ -221,7 +240,7 @@
 .sp-image-viewer-control:disabled, .sp-image-viewer-control[aria-disabled="true"] { opacity: .35; cursor: default; }
 /* Private image work belongs with the draft, in a distinct bounded panel. */
 .sp-imagegen {
-  display: flex; flex-direction: column; min-width: 0; min-height: 0; max-height: 45dvh;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; max-height: calc(var(--app-height, 100dvh) * .5);
   margin: .5rem .65rem; border: 1px solid var(--sp-rule); border-radius: var(--sp-radius-control);
   background: var(--sp-surface); color: var(--sp-text); box-sizing: border-box;
 }
@@ -233,11 +252,34 @@
 .sp-imagegen-head h2 { margin: 0; font-size: var(--sp-type-body); line-height: 1.35; }
 .sp-imagegen-head p { margin: .2rem 0 0; color: var(--sp-muted); font-size: var(--sp-type-help); line-height: 1.35; }
 .sp-imagegen-head > .sp-button { flex: none; }
+.sp-imagegen-expand.sp-button { display: none; }
+/* The answer to "do you want this picture?" stays in view below a tall one. */
+.sp-composer-dock .sp-imagegen-actions { position: sticky; bottom: -.65rem; padding-block: .5rem; background: inherit; }
+.sp-composer-dock :is(.sp-imagegen-body, .sp-imagegen-job) { background: inherit; }
+/* While the on-screen keyboard is up, writing comes first: rows that only
+   navigate step aside, and the workshop is one line above the draft. */
+:root[data-app-keyboard] .sp-composer-dock > .sp-imagegen { flex: none; min-height: 44px; }
+:root[data-app-keyboard] .sp-writing-tools { flex-wrap: nowrap; overflow: auto hidden; }
+:root[data-app-keyboard] .sp-writing-tools > .sp-button { flex: none; }
+:root[data-app-keyboard] .sp-composer-dock .sp-imagegen-head { padding-block: 0; min-height: 44px; border: 0; }
+:root[data-app-keyboard] .sp-composer-dock .sp-imagegen-head > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; }
+:root[data-app-keyboard] .sp-composer-dock .sp-imagegen-head > div::after { content: attr(data-summary); color: var(--sp-muted); font-size: var(--sp-type-help); }
+:root[data-app-keyboard] .sp-composer-dock :is(.sp-imagegen-body, .sp-imagegen-head p, .sp-imagegen-hide.sp-button) { display: none; }
+:root[data-app-keyboard] .sp-composer-dock .sp-imagegen-expand.sp-button { display: inline-flex; min-height: 44px; border-color: transparent; background: transparent; color: var(--sp-link); }
+@container sp-app (max-width: 900px) {
+  :root[data-app-keyboard] :is(.kr-mast, .sp-channel-navigation),
+  :root[data-app-keyboard] .sp-topic-pills:has(> [aria-pressed=true]:first-child) { display: none; }
+  .kr-shell > .kr-layout { grid-row: 2; }
+}
+@container sp-app (max-width: 600px) {
+  :root[data-app-keyboard] .kr-shell[data-view=detail] .kr-directory { display: none; }
+  .kr-shell[data-view=detail] .kr-layout > .kr-room { grid-row: 2; }
+}
 .sp-imagegen-body { min-height: 0; padding: .65rem .75rem; overflow-y: auto; overflow-wrap: anywhere; overscroll-behavior: contain; }
 .sp-imagegen-job { padding-block: .75rem; border-bottom: 1px solid var(--sp-line); }
 .sp-imagegen-job:last-child { border-bottom: 0; padding-bottom: 0; }
 .sp-imagegen-job > p:first-child { margin-top: 0; }
-.sp-imagegen-job img { display: block; max-width: 100%; max-height: 30dvh; object-fit: contain; }
+.sp-imagegen-job img { display: block; max-width: 100%; max-height: calc(var(--app-height, 100dvh) * .3); object-fit: contain; }
 .sp-imagegen-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .sp-imagegen-actions > p { flex-basis: 100%; margin-block: 0 .25rem; }
 

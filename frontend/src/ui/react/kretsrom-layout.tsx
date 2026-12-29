@@ -1,4 +1,4 @@
-import { createContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { KretsromShell } from "@sproyt/ui/react";
 
 export const KretsromContext = createContext<{ title: string; tabs: HTMLDivElement | null; workshop: HTMLDivElement | null } | null>(null);
@@ -20,6 +20,18 @@ interface Props {
 export function KretsromLayout(props: Props) {
   const [tabs, setTabs] = useState<HTMLDivElement | null>(null);
   const [workshop, setWorkshop] = useState<HTMLDivElement | null>(null);
+  // The workshop has a column of its own only when there is room beside the
+  // conversation. Otherwise it stands above the draft and shares its height.
+  const [beside, setBeside] = useState(true);
+  useLayoutEffect(() => {
+    const app = workshop?.closest(".sp-theme");
+    if (!app) return;
+    const measure = () => setBeside(app.getBoundingClientRect().width > 900);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(app);
+    return () => observer.disconnect();
+  }, [workshop]);
   useEffect(() => {
     if (!tabs) return;
     const closeAfterSelection = (event: MouseEvent) => {
@@ -34,7 +46,7 @@ export function KretsromLayout(props: Props) {
     return () => tabs.removeEventListener("click", closeAfterSelection);
   }, [tabs]);
   const title = props.title.replace(/^# /, "#");
-  return <KretsromContext.Provider value={{ title, tabs, workshop }}>
+  return <KretsromContext.Provider value={{ title, tabs, workshop: beside ? workshop : null }}>
     <KretsromShell view={props.view} masthead={props.masthead} directory={props.directory}
       roomHeader={props.showRoom && <header className="kr-room-header">
         <button type="button" className="kr-back" onClick={props.onBack}>‹ {props.backLabel}</button>

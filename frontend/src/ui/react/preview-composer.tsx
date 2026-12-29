@@ -219,7 +219,7 @@ export function PreviewComposer({ host, target }: {
   useLayoutEffect(() => {
     if (!state.busy && !state.disabled && restoreFocus.current) input()?.focus({ preventScroll: true });
   }, [state.busy, state.disabled]);
-  return <div ref={container}
+  return <div className="sp-composer-area" ref={container}
     onSelectCapture={event => {
       if (event.target instanceof HTMLTextAreaElement) updateSelection(event.target);
     }}

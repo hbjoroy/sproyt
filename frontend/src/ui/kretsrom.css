@@ -38,20 +38,22 @@
 .kr-room .sp-reading-boundary::after { content: ""; flex: 1; border-top: 1px solid var(--sp-line); }
 .kr-room .sp-reading-boundary :is(.sp-date,.sp-unread-boundary) { font: inherit; margin: 0; padding: 0; border: 0; letter-spacing: normal; text-transform: none; }
 .kr-room .sp-date::after { content: none; }
-#sproyt-react-preview .kr-room .sp-draft-composer { display: block; margin: 0; padding: 6px var(--sp-gutter) max(6px,env(safe-area-inset-bottom)); background: var(--sp-canvas); border: 0; border-top: 1px solid var(--sp-line); }
+#sproyt-react-preview .kr-room .sp-draft-composer { display: flex; flex-direction: column; align-items: stretch; margin: 0; padding: 6px var(--sp-gutter) max(6px,env(safe-area-inset-bottom)); background: var(--sp-canvas); border: 0; border-top: 1px solid var(--sp-line); }
 .kr-room .sp-writing-tools { display: flex; flex-wrap: wrap; gap: 4px; }
 .kr-room .sp-writing-tools .sp-composer-symbol { width: auto; gap: 6px; }
 .kr-room .sp-writing-tools .sp-composer-symbol::after { content: attr(title); font-size: 13px; }
 .kr-room .sp-kretsrom-workshop { min-height: 44px; color: var(--kr-leaf); }
 /* The room name sits on the right only while the conversation is alone on the screen. */
 @container sp-app (max-width:600px) { .kr-room-menu { inset-inline-end: 0; } }
-@container sp-app (max-width:900px) {
-  .kr-workshop-host { position: absolute; z-index: 4; inset: auto 0 0; width: 100%; max-height: 72%; border: 1px solid var(--sp-line); border-radius: 16px 16px 0 0; box-shadow: 0 -6px 24px #14251d22; }
-}
+.kr-room .sp-composer-dock .sp-imagegen { margin: 0; border-width: 1px 0 0; border-color: var(--sp-line); border-radius: var(--sp-radius-panel) var(--sp-radius-panel) 0 0; background: var(--sp-canvas); }
 
 .kr-mast .sp-header-actions { min-height: 44px; }
 
 #sproyt-react-preview .kr-compose > .sp-textarea { order: 0; }
+#sproyt-react-preview .sp-draft-composer .kr-compose > .sp-textarea { min-height: 44px; padding-block: 10px; }
+/* The rounded box is the field, so it carries the focus ring. */
+#sproyt-react-preview .kr-compose > .sp-textarea:focus-visible { outline: none; }
+.kr-compose:has(> .sp-textarea:focus-visible) { outline: 2px solid var(--sp-focus); outline-offset: -1px; }
 #sproyt-react-preview .kr-byline :is(.sp-time,.sp-message-early-adopter,.sp-message-status-edit) { min-height: 24px; min-width: 24px; }
 .kr-room-options .kr-room-menu { max-height: min(70dvh,32rem); overflow: auto; }
 

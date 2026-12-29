@@ -90,6 +90,8 @@
         return error instanceof Error ? error.message : "ukjend feil";
       }
 
+      // The tallest layout seen at this width is the screen without a keyboard.
+      let viewportBaseline = { width: 0, height: 0 };
       function syncAppViewportHeight() {
         const viewport = window.visualViewport;
         const layoutHeight = window.innerHeight;
@@ -119,11 +121,34 @@
         document.documentElement.style.setProperty("--app-height", `${height}px`);
         document.documentElement.style.setProperty("--app-offset-top", `${offsetTop}px`);
         document.documentElement.dataset.appViewport = layoutMatchesVisual ? "layout-match" : "visual";
+
+        const width = window.innerWidth;
+        viewportBaseline = { width, height: width === viewportBaseline.width ? Math.max(viewportBaseline.height, layoutHeight) : layoutHeight };
+        const covered = window.matchMedia("(pointer: coarse)").matches && (viewport?.scale ?? 1) === 1
+          && viewportBaseline.height - visualHeight > 140;
+        const focused = document.activeElement;
+        const writing = Boolean(focused?.matches(".sp-draft-composer textarea"));
+        const elsewhere = !writing && Boolean(focused?.matches("input, textarea, [contenteditable]"));
+        // Moving from the draft to its own buttons keeps the layout still. Only
+        // the keyboard closing, or another field, brings the rows above back.
+        const open = covered && (writing || (document.documentElement.dataset.appKeyboard === "composer" && !elsewhere));
+        if (open) document.documentElement.dataset.appKeyboard = "composer";
+        else delete document.documentElement.dataset.appKeyboard;
+      }
+      // A resumed app can report its previous height first and correct it
+      // without a resize event, so measure once more when it has settled.
+      let viewportSettle = 0;
+      function settleAppViewport() {
+        syncAppViewportHeight();
+        window.clearTimeout(viewportSettle);
+        viewportSettle = window.setTimeout(syncAppViewportHeight, 350);
       }
       syncAppViewportHeight();
       window.addEventListener("resize", syncAppViewportHeight, { passive: true });
       window.visualViewport?.addEventListener("resize", syncAppViewportHeight, { passive: true });
       window.visualViewport?.addEventListener("scroll", syncAppViewportHeight, { passive: true });
+      for (const name of ["pageshow", "orientationchange", "focusin"]) window.addEventListener(name, settleAppViewport, { passive: true });
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") settleAppViewport(); });
       installViewportDiagnostics();
 
       const serviceWorkerReady = "serviceWorker" in navigator
