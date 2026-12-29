@@ -52,3 +52,17 @@ export const CheckField=forwardRef<HTMLInputElement,CheckFieldProps>(function Ch
     {hint&&<p id={key+'-help'} className="sp-help">{hint}</p>}
   </div>;
 });
+
+export interface ChoiceOption<T extends string=string> {value:T;label:string;hint?:string}
+export interface ChoiceFieldProps<T extends string=string> {label:string;options:readonly ChoiceOption<T>[];value:T;onChange:(value:T)=>void;disabled?:boolean;id?:string}
+/** One of a few choices, each with its consequence in words. Use SelectField for a long or self-explanatory list. */
+export function ChoiceField<T extends string>({label,options,value,onChange,disabled,id}:ChoiceFieldProps<T>){
+  const generated=useId(),key=id||generated;
+  return <fieldset className="sp-choice" id={key} disabled={disabled}><legend className="sp-label">{label}</legend>
+    {options.map(option=><div className="sp-check" key={option.value}>
+      <label><input type="radio" name={key} value={option.value} checked={option.value===value} onChange={()=>onChange(option.value)}
+        aria-describedby={option.hint?`${key}-${option.value}`:undefined}/><span>{option.label}</span></label>
+      {option.hint&&<p id={`${key}-${option.value}`} className="sp-help">{option.hint}</p>}
+    </div>)}
+  </fieldset>;
+}

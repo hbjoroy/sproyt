@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { destinationSurface } from "./support/destination-surface";
 
 const first = "00000000-0000-7000-8000-000000003420", second = "00000000-0000-7000-8000-000000003421";
@@ -43,7 +43,13 @@ async function fixture(page: Page, role: "owner" | "moderator" | "member" = "mod
 }
 async function openCircle(page: Page) {
   await page.goto(`/?participant=process-moderator&view=settings&section=circle&circle=${first}&channel=${channel}`);
-  return destinationSurface(page, "Prosesskrets", true);
+  const circle = destinationSurface(page, "Prosesskrets", true);
+  await expect(circle).toBeVisible();
+  return circle;
+}
+/** The overview is read only when somebody asks for it. */
+async function openProcesses(circle: Locator) {
+  await circle.locator("summary", { hasText: "Prosessar i kretsen" }).click();
 }
 
 for (const theme of ["light", "dark"] as const) test(`moderators find readable processes on mobile in ${theme} theme`, async ({ page }) => {
@@ -57,7 +63,7 @@ for (const theme of ["light", "dark"] as const) test(`moderators find readable p
     const url = new URL(route.request().url()); requests.push(url);
     await route.fulfill({ json: { processes: [process()], next_cursor: null } });
   });
-  const circle = await openCircle(page);
+  const circle = await openCircle(page); await openProcesses(circle);
   const overview = circle.getByRole("region", { name: "Prosessar", exact: true });
   await expect(overview.getByText(process().title, { exact: true })).toBeVisible();
   await overview.locator("summary").focus();
@@ -85,6 +91,7 @@ test("overview recovers from errors, pages, and removes rows after access failur
     return route.fulfill({ json: { processes: [process(after ? "work_review:two" : "pilot:one", after ? "Andre prosess" : "Første prosess")], next_cursor: after ? null : "opaque-page-two" } });
   });
   const circle = await openCircle(page), overview = circle.getByRole("region", { name: "Prosessar", exact: true });
+  await openProcesses(circle);
   await expect(overview).toContainText("Prosessane er ikkje tilgjengelege no.");
   failure = false;
   malformed = true;
@@ -115,7 +122,7 @@ for (const boundary of ["account", "role"] as const) test(`pending overview repl
   await page.route(/\/api\/v1\/circles\/[^/]+\/processes\?/, async route => {
     await new Promise<void>(resolve => { release = async () => { await route.fulfill({ json: { processes: [process("pilot:secret", "Fortruleg prosess")], next_cursor: null } }).catch(() => {}); resolve(); }; });
   });
-  await openCircle(page);
+  await openProcesses(await openCircle(page));
   await expect.poll(() => Boolean(release)).toBe(true);
   if (boundary === "account") server.switchAccount(); else server.revoke();
   await expect(page.getByRole("region", { name: "Prosessar", exact: true })).toHaveCount(0);
@@ -130,13 +137,13 @@ test("late results cannot cross circle, account or moderator-role boundaries", a
     if (route.request().url().includes(second)) return route.fulfill({ json: { processes: [], next_cursor: null } });
     await new Promise<void>(resolve => { release = async () => { await route.fulfill({ json: { processes: [process("pilot:secret", "Privat gammal prosess")], next_cursor: null } }).catch(() => {}); resolve(); }; });
   });
-  let circle = await openCircle(page);
+  let circle = await openCircle(page); await openProcesses(circle);
   await expect(circle.getByText("Hentar prosessar …", { exact: true })).toBeVisible();
   await expect.poll(() => Boolean(release)).toBe(true);
   await circle.getByRole("button", { name: "Tilbake til kretsane" }).click();
   await destinationSurface(page, "Vel krets", true).getByRole("button", { name: "Andre krets", exact: true }).click();
   await release!();
-  circle = destinationSurface(page, "Andre krets", true);
+  circle = destinationSurface(page, "Andre krets", true); await openProcesses(circle);
   await expect(circle).toContainText("Ingen opne prosessar i kanalane du har tilgang til.");
   await expect(page.getByText("Privat gammal prosess", { exact: true })).toHaveCount(0);
   server.revoke();
@@ -150,7 +157,7 @@ test("ordinary members have no process overview or lookup", async ({ page }) => 
   let requests = 0;
   await page.route(/\/api\/v1\/circles\/[^/]+\/processes\?/, async route => { requests++; await route.fulfill({ json: { processes: [], next_cursor: null } }); });
   const circle = await openCircle(page);
-  await expect(circle.getByText("Krets / Prosesskrets · Medlem")).toBeVisible();
+  await expect(circle.getByText("du er medlem og med i")).toBeVisible();
   await expect(circle.getByRole("region", { name: "Prosessar", exact: true })).toHaveCount(0);
   expect(requests).toBe(0);
 });
@@ -167,10 +174,11 @@ for (const pending of [false, true]) test(`channel revocation clears ${pending ?
     await new Promise<void>(resolve => { release = async () => { await route.fulfill({ json: snapshot }).catch(() => {}); resolve(); }; });
   });
   const circle = await openCircle(page), overview = circle.getByRole("region", { name: "Prosessar", exact: true });
+  await openProcesses(circle);
   if (pending) await expect.poll(() => Boolean(release)).toBe(true);
   else await expect(overview.getByText("Fortruleg arbeidsprosess", { exact: true })).toBeVisible();
   revoked = true; server.revokeChannel();
-  await expect(circle).toContainText("Krets / Prosesskrets · Moderator");
+  await expect(circle).toContainText("du er moderator og med i");
   await expect(circle.getByRole("region", { name: "Prosessar", exact: true })).toContainText("Ingen opne prosessar i kanalane du har tilgang til.");
   if (release) await release();
   await expect(page.getByText("Fortruleg arbeidsprosess", { exact: true })).toHaveCount(0);

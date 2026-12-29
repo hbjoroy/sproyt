@@ -13,21 +13,22 @@ export const PageHeader=forwardRef<HTMLHeadingElement,PageHeaderProps>(function 
 });
 function BackIcon(){return <svg className="sp-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m12 4-6 6 6 6"/></svg>;}
 
-export interface SectionProps extends Omit<HTMLAttributes<HTMLElement>,'title'> {title:string;description?:ReactNode;level?:2|3|4}
-export function Section({title,description,level=3,className,children,...props}:SectionProps){
+export interface SectionProps extends Omit<HTMLAttributes<HTMLElement>,'title'> {title:string;description?:ReactNode;level?:2|3|4;action?:ReactNode}
+/** `action` is one quiet command about the whole group, such as editing it or seeing the rest. */
+export function Section({title,description,level=3,action,className,children,...props}:SectionProps){
   const Heading=`h${level}` as 'h2'|'h3'|'h4';
   return <section aria-label={title} {...props} className={cx('sp-section',className)}>
-    <Heading className="sp-section-title">{title}</Heading>
+    {action?<div className="sp-section-head"><Heading className="sp-section-title">{title}</Heading>{action}</div>:<Heading className="sp-section-title">{title}</Heading>}
     {description&&<p className="sp-help">{description}</p>}
     {children}
   </section>;
 }
 
-export interface RowProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>,'title'> {label:string;detail?:string;leading?:ReactNode;trailing?:ReactNode}
+export interface RowProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>,'title'> {label:string;detail?:string;leading?:ReactNode;trailing?:ReactNode;tone?:'default'|'danger'}
 /** A full-width destination or action. The detail describes the name; it is not part of it. */
-export const Row=forwardRef<HTMLButtonElement,RowProps>(function Row({label,detail,leading,trailing,className,...props},ref){
+export const Row=forwardRef<HTMLButtonElement,RowProps>(function Row({label,detail,leading,trailing,tone='default',className,...props},ref){
   const id=useId();
-  return <button type="button" aria-label={label} aria-describedby={detail?id:undefined} {...props} ref={ref} className={cx('sp-item',className)}>
+  return <button type="button" aria-label={label} aria-describedby={detail?id:undefined} {...props} ref={ref} className={cx('sp-item',className)} data-tone={tone==='danger'?tone:undefined}>
     {leading&&<span className="sp-item-leading" aria-hidden="true">{leading}</span>}
     <span className="sp-item-copy"><span className="sp-item-label">{label}</span>{detail&&<span className="sp-item-detail" id={id}>{detail}</span>}</span>
     {trailing&&<span className="sp-item-trailing">{trailing}</span>}

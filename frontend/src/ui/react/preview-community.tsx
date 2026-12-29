@@ -1,6 +1,10 @@
 import { PersonCardButton } from "./person-card";
 import { DestinationPage } from "./workspace-page";
 import { ChannelChatAgentsPanel } from "./channel-chat-agents";
+import { ChannelDirectory, NewChannel } from "./channel-directory";
+import { CircleMembers } from "./circle-page";
+import { Icon } from "./icons";
+import { useOperation } from "./use-operation";
 import channelSettingsCss from "./channel-settings.css";
 import { Button, CheckField, Form, PersonList, SelectField, Status, TextAreaField, TextField } from "@sproyt/ui/react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -35,7 +39,7 @@ export interface CommunityHost {
   managedCircleMembers(circleId: string): Promise<[UserProfile, Circle["role"]][]>;
   setCircleMemberRole(circleId: string, userId: string, role: "member" | "moderator"): Promise<void>;
   renameCircle(circleId: string, name: string): Promise<void>;
-  createChannel(circleId: string | null, name: string, kind: "public" | "local" | "private"): Promise<void>;
+  createChannel(circleId: string | null, name: string, kind: "public" | "local" | "private", purpose?: string): Promise<void>;
   joinable(circleId: string | null): Promise<Array<{ id: string; name: string; description: string }>>;
   join(channelId: string): Promise<void>;
   leaveChannel(channelId: string): Promise<void>;
@@ -49,23 +53,6 @@ export interface CommunityHost {
   enrollGlobal(email: string, name: string): Promise<{ url: string; expiresAt: string }>;
   renderIntegration?: (channelId: string) => ReactNode;
   renderTopicSetting?: (channelId: string) => ReactNode;
-}
-
-function useOperation(capture?: () => () => boolean) {
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const run = async (action: (admitted: () => boolean) => Promise<unknown>, success = "") => {
-    const admitted = capture?.() ?? (() => true);
-    if (pending.current || !admitted()) return;
-    pending.current = true;
-    setBusy(true); setError(""); setNotice("");
-    try { await action(admitted); if (admitted()) setNotice(success); }
-    catch (error) { if (admitted()) setError(error instanceof Error ? error.message : "Handlinga feila. Prøv igjen."); }
-    finally { pending.current = false; if (admitted()) setBusy(false); }
-  };
-  return { busy, error, run, feedback: <>{error && <Status tone="error">{error}</Status>}{notice && <Status>{notice}</Status>}</> };
 }
 
 function Markdown({ text }: { text: string }) {
@@ -319,22 +306,6 @@ function CreateCircle({ host, onClose }: { host: CommunityHost; onClose(): void 
   </Form>;
 }
 
-function CirclePeople({ host, circle }: { host: CommunityHost; circle: Readonly<Circle> }) {
-  const [members,setMembers]=useState<[UserProfile,Circle["role"]][]>([]); const [loaded,setLoaded]=useState(false); const op=useOperation();
-  const load=async()=>{setMembers(await host.managedCircleMembers(circle.id));setLoaded(true);};
-  useEffect(()=>{void op.run(load);},[circle.id]);
-  return <section aria-label="Kretsmedlemmer og roller"><p>Moderatorar kan slette meldingar i opne kretskanalar dei deltek i og konfigurere kretsagentar. Private kanalar har eigne rettar.</p>
-    <Button variant="quiet" busy={op.busy} onClick={()=>void op.run(load)}>Last medlemslista på nytt</Button>
-    {loaded && <PersonList people={members.map(([person,role])=>({id:person.id,name:person.display_name,detail:role==="owner"?"Eigar":role==="moderator"?"Moderator":"Medlem"}))}
-      emptyLabel="Ingen medlemmer." actions={item=>{
-        const [person,role]=members.find(([person])=>person.id===item.id)!;
-        return <><PersonCardButton id={person.id} name={person.display_name} />
-          {circle.role==="owner" && person.kind==="human" && role!=="owner" && <Button variant="quiet" disabled={op.busy}
-          aria-label={role==="moderator"?`Fjern moderatorrolla frå ${person.display_name}`:`Gjer ${person.display_name} til moderator`}
-          onClick={()=>void op.run(async()=>{await host.setCircleMemberRole(circle.id,person.id,role==="moderator"?"member":"moderator");await load();},"Rolla er oppdatert.")}>{role==="moderator"?"Fjern moderator":"Gjer til moderator"}</Button>}</>;
-      }} />}{op.feedback}</section>;
-}
-
 function RenameCircle({ host, circle, onClose }: { host: CommunityHost; circle: Readonly<Circle>; onClose(): void }) {
   const [name, setName] = useState(circle.name);
   const field = useRef<HTMLInputElement>(null);
@@ -347,62 +318,6 @@ function RenameCircle({ host, circle, onClose }: { host: CommunityHost; circle: 
     <div className="sp-form-actions"><Button type="submit" variant="primary" busy={op.busy} disabled={!valid}>Lagre namn</Button>
       <Button variant="quiet" onClick={onClose}>Avbryt</Button></div>{op.feedback}
   </Form>;
-}
-
-function ScopeChannels({ host, circle, channels, onClose, onNavigate, onSelectChannel, createOnly = false }: {
-  host: CommunityHost; circle?: Readonly<Circle>; channels: readonly Readonly<Channel>[]; onClose(): void; onNavigate(destination: CommunityDestination): void;
-  onSelectChannel?: (channelId: string) => void; createOnly?: boolean;
-}) {
-  const [name, setName] = useState(""); const [kind, setKind] = useState<"public" | "local" | "private">("private");
-  const nameField = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (!createOnly) return;
-    // React autofocus precedes native showModal(), which otherwise focuses
-    // the dialog's close button. Focus once after the modal is open.
-    const frame = requestAnimationFrame(() => nameField.current?.focus({ preventScroll: true }));
-    return () => cancelAnimationFrame(frame);
-  }, [createOnly]);
-  const [joinable, setJoinable] = useState<Array<{ id: string; name: string; description: string }>>();
-  const [confirm, setConfirm] = useState(false);
-  const circleId = circle?.id ?? null;
-  const scope = useCommunityViewScope(host, circleId ?? "Felles");
-  const op = useOperation(scope.capture);
-  const load = () => op.run(async admitted => {
-    const channels = await host.joinable(circleId);
-    if (admitted()) setJoinable(channels);
-  });
-  useEffect(() => { if (!createOnly && scope.owner) void load(); }, [circleId, createOnly, scope.owner]);
-  const scopeName = circle?.name ?? "Felles";
-  return <>
-    {!createOnly && <><h3>Kanalar du er med i</h3><div className="sp-community-channel-list">{channels.filter(channel => !channel.is_direct && !channel.is_personal && channel.circle_id === circleId).map(channel => <div className="sp-community-channel-row" key={channel.id}>
-      <Button variant="quiet" onClick={() => onSelectChannel ? onSelectChannel(channel.id) : onNavigate({ kind: "channel", channelId: channel.id })}><span># {channel.name}</span><span>{onSelectChannel ? "Gå inn" : "Vis medlemmer"}</span></Button>
-      {onSelectChannel && <Button variant="quiet" aria-label={`Medlemmer i ${channel.name}`} title={`Medlemmer i ${channel.name}`} onClick={() => onNavigate({ kind: "channel", channelId: channel.id })}><span aria-hidden="true">⋯</span></Button>}
-    </div>)}</div></>}
-    {!createOnly && <section aria-label="Finn opne kanalar"><h3>Finn opne kanalar</h3>
-      <Button onClick={() => void load()} busy={op.busy}>Last kanalar på nytt</Button>
-      {!joinable && !op.error && <Status>Hentar opne kanalar …</Status>}
-      {joinable?.length === 0 && !op.busy && !op.error && <p>Ingen fleire opne kanalar akkurat no.</p>}
-      {joinable?.map(channel => <section key={channel.id}><h4>{channel.name}</h4><Markdown text={channel.description} />
-        <Button disabled={op.busy} onClick={() => void op.run(async admitted => {
-          await host.join(channel.id);
-          // The routed host opens the joined channel after refreshing memberships.
-          if (!onSelectChannel && admitted()) onClose();
-        })}>Bli med i {channel.name}</Button>
-      </section>)}
-    </section>}
-    {onSelectChannel && !createOnly ? <Button variant="quiet" onClick={() => onNavigate({ kind: "create-channel", circleId: circle?.id ?? null })}>Ny kanal i {scopeName}</Button> : <section aria-label="Ny kanal">{!createOnly && <h3>Ny kanal i {scopeName}</h3>}<Form onSubmit={event => { event.preventDefault(); void op.run(async () => { await host.createChannel(circle?.id ?? null, name.trim(), kind); onClose(); }); }}>
-      <TextField ref={nameField} label="Kanalnamn" value={name} required onChange={event => setName(event.target.value)} />
-      <SelectField label="Kanaltype" id="community-kind" value={kind} onChange={event => setKind(event.target.value as typeof kind)}><option value="private">Privat</option><option value="public">Open</option><option value="local">Lokal</option></SelectField>
-      <Button type="submit" variant="primary" busy={op.busy} disabled={!name.trim()}>Opprett kanal</Button>
-    </Form></section>}
-    {!createOnly && !circle && <section aria-label="Registreringsinvitasjon til Sprøyt"><h3>Inviter ny brukar til Sprøyt</h3>
-      <Button onClick={() => onNavigate({ kind: "global-invite" })}>Lag registreringsinvitasjon</Button>
-    </section>}
-    {!createOnly && circle && <>
-      <Button variant="danger" disabled={op.busy} onClick={() => setConfirm(true)}>{circle.role === "owner" ? "Slett vennekrets" : "Forlat vennekrets"}</Button>
-      {confirm && <div role="group" aria-label="Stadfest kretsendring"><p>{circle.role === "owner" ? `Slett ${circle.name} og all chat- og prosesshistorikk permanent?` : `Forlat ${circle.name}? Du mistar tilgang til kanalane i kretsen.`}</p><Button onClick={() => setConfirm(false)}>Avbryt</Button><Button variant="danger" disabled={op.busy} onClick={() => void op.run(async () => { await (circle.role === "owner" ? host.deleteCircle(circle.id) : host.leaveCircle(circle.id)); onClose(); })}>Ja, {circle.role === "owner" ? "slett kretsen" : "forlat kretsen"}</Button></div>}</>}
-    {op.feedback}
-  </>;
 }
 
 function CircleAdmin({ host, circles, onSelect }: { host: CommunityHost; circles: readonly Readonly<Circle>[]; onSelect(circleId: string): void }) {
@@ -467,20 +382,22 @@ export function PreviewCommunity({ destination, snapshot, host, onClose, onNavig
 }) {
   const circle = "circleId" in destination ? snapshot.circles.find(item => item.id === destination.circleId) : undefined;
   const channel = destination.kind === "channel" ? snapshot.channels.find(item => item.id === destination.channelId) : undefined;
-  const title = destination.kind === "circle-members" ? "Kretsmedlemmer og roller" : destination.kind === "rename-circle" ? "Endre kretsnamn" : destination.kind === "create-channel" ? `Ny kanal i ${circle?.name ?? "Felles"}` : destination.kind === "people" ? "Ny direktemelding" : destination.kind === "channel" ? channel?.is_direct ? "Om samtalen" : `Kanaldetaljar: ${channel?.name ?? "Kanal"}` : destination.kind === "create-circle" ? "Ny vennekrets" : destination.kind === "circles" ? "Kretsadministrasjon og invitasjonskode" : destination.kind === "global-channels" ? "Kanalar i Felles" : destination.kind === "global-invite" ? "Inviter ny brukar til Sprøyt" : destination.kind === "channels" ? `Kanalar i ${circle?.name ?? "vennekretsen"}` : `Inviter til ${circle?.name ?? "vennekretsen"}`;
-  return <DestinationPage open title={title} closeLabel="Lukk" onClose={onClose} focusHeading={!focusMemberAction}>
+  const title = destination.kind === "circle-members" ? `Medlemmer i ${circle?.name ?? "kretsen"}` : destination.kind === "rename-circle" ? "Endre kretsnamn" : destination.kind === "create-channel" ? `Ny kanal i ${circle?.name ?? "Felles"}` : destination.kind === "people" ? "Ny direktemelding" : destination.kind === "channel" ? channel?.is_direct ? "Om samtalen" : `Kanaldetaljar: ${channel?.name ?? "Kanal"}` : destination.kind === "create-circle" ? "Ny vennekrets" : destination.kind === "circles" ? "Kretsadministrasjon og invitasjonskode" : destination.kind === "global-channels" ? "Kanalar i Felles" : destination.kind === "global-invite" ? "Inviter ny brukar til Sprøyt" : destination.kind === "channels" ? `Kanalar i ${circle?.name ?? "vennekretsen"}` : `Inviter til ${circle?.name ?? "vennekretsen"}`;
+  const creates = destination.kind === "global-channels" ? { circleId: null, name: "Felles" } : destination.kind === "channels" && circle ? { circleId: circle.id, name: circle.name } : undefined;
+  return <DestinationPage open title={title} closeLabel="Lukk" onClose={onClose} focusHeading={!focusMemberAction}
+    actions={creates && <Button aria-label={`Ny kanal i ${creates.name}`} onClick={() => onNavigate({ kind: "create-channel", circleId: creates.circleId })}><Icon name="plus" />Ny kanal</Button>}>
     <div className="sp-community-dialog">
       <style>{channelSettingsCss}</style>
       {destination.kind === "people" && <DirectMessagePicker key={host.selfId()} host={host} snapshot={snapshot} onClose={onClose} onSelectChannel={onSelectChannel} />}
       {destination.kind === "channel" && (channel ? <ChannelPeople key={`${host.selfId()}:${channel.id}:${channel.role}:${channel.kind}:${channel.is_direct}:${snapshot.circles.find(item => item.id === channel.circle_id)?.role}`} host={host} channel={channel} snapshot={snapshot} onClose={onClose} onSelectChannel={onSelectChannel} focusMemberAction={focusMemberAction} onOpenChannelAgents={onOpenChannelAgents} channelNotifications={channelNotifications} initialSection={initialSection} onSectionChange={onSectionChange} /> : <Status>Kanalen er ikkje lenger tilgjengeleg.</Status>)}
       {destination.kind === "create-circle" && <CreateCircle host={host} onClose={onClose} />}
-      {destination.kind === "circle-members" && circle && <CirclePeople host={host} circle={circle} />}
+      {destination.kind === "circle-members" && circle && <CircleMembers host={host} circle={circle} />}
       {destination.kind === "rename-circle" && (circle ? <RenameCircle host={host} circle={circle} onClose={onClose} /> : <Status>Kretsen er ikkje lenger tilgjengeleg.</Status>)}
       {destination.kind === "circles" && <CircleAdmin host={host} circles={snapshot.circles} onSelect={circleId => onNavigate({ kind: "channels", circleId })} />}
-      {destination.kind === "global-channels" && <ScopeChannels host={host} channels={snapshot.channels} onClose={onClose} onNavigate={onNavigate} onSelectChannel={onSelectChannel} />}
-      {destination.kind === "create-channel" && (!destination.circleId || circle) && <ScopeChannels createOnly host={host} circle={circle} channels={snapshot.channels} onClose={onClose} onNavigate={onNavigate} />}
+      {destination.kind === "global-channels" && <ChannelDirectory host={host} channels={snapshot.channels} onNavigate={onNavigate} onSelectChannel={onSelectChannel} />}
+      {destination.kind === "create-channel" && (!destination.circleId || circle) && <NewChannel host={host} circle={circle} onClose={onClose} />}
       {destination.kind === "global-invite" && <GlobalInvite host={host} />}
-      {destination.kind === "channels" && circle && <ScopeChannels host={host} circle={circle} channels={snapshot.channels} onClose={onClose} onNavigate={onNavigate} onSelectChannel={onSelectChannel} />}
+      {destination.kind === "channels" && circle && <ChannelDirectory host={host} circle={circle} channels={snapshot.channels} onNavigate={onNavigate} onSelectChannel={onSelectChannel} />}
       {destination.kind === "invite" && circle && <Invite host={host} circle={circle} />}
     </div>
   </DestinationPage>;

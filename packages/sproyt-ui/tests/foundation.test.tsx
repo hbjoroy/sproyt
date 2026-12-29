@@ -3,7 +3,7 @@ import {afterEach,describe,expect,it,vi} from 'vitest';
 import {cleanup as cleanupReact,fireEvent,render} from '@testing-library/react';
 import {cleanup as cleanupVue,render as renderVue} from '@testing-library/vue';
 import {h} from 'vue';
-import {CheckField,FileField,Form,MenuItem,PageHeader,PersonList,Row,Section,SelectField,TextAreaField,Theme} from '../src/react/index';
+import {CheckField,ChoiceField,FileField,Form,MenuItem,PageHeader,PersonList,Row,Section,SelectField,TextAreaField,Theme} from '../src/react/index';
 import * as Vue from '../src/vue/index';
 afterEach(()=>{cleanupReact();cleanupVue();});
 
@@ -51,6 +51,18 @@ describe('React form and structure parts',()=>{
   expect(document.getElementById(row.getAttribute('aria-describedby')!)?.textContent).toBe('Name and status');
   fireEvent.click(r.getByRole('button',{name:'Leave'}));expect(open).toHaveBeenCalledTimes(2);
   expect(r.container.querySelector('.sp-menu-item > .sp-menu-icon')).toBeTruthy();
+ });
+ it('explains each choice and keeps one command beside the section title',()=>{
+  const choose=vi.fn(),edit=vi.fn();const options=[{value:'all',label:'Everyone',hint:'Anyone can join'},{value:'some',label:'Invited'}];
+  const check=(r:{getByRole:ReturnType<typeof render>['getByRole']})=>{
+   const all=r.getByRole('radio',{name:'Everyone'});expect(document.getElementById(all.getAttribute('aria-describedby')!)?.textContent).toBe('Anyone can join');
+   expect((r.getByRole('radio',{name:'Invited'}) as HTMLInputElement).checked).toBe(true);expect(r.getByRole('group',{name:'Who can join?'})).toBeTruthy();
+   fireEvent.click(all);expect(choose).toHaveBeenLastCalledWith('all');
+   fireEvent.click(r.getByRole('button',{name:'Edit'}));expect(edit).toHaveBeenCalled();expect(r.getByRole('region',{name:'About'}).querySelector('.sp-section-head > .sp-section-title')).toBeTruthy();
+   expect(r.getByRole('button',{name:'Delete'}).getAttribute('data-tone')).toBe('danger');
+  };
+  check(render(<><ChoiceField label="Who can join?" options={options} value="some" onChange={choose}/><Section title="About" action={<button onClick={edit}>Edit</button>}/><Row label="Delete" tone="danger"/></>));cleanupReact();choose.mockClear();edit.mockClear();
+  check(renderVue({render:()=>[h(Vue.ChoiceField,{label:'Who can join?',options,modelValue:'some','onUpdate:modelValue':choose}),h(Vue.Section,{title:'About'},{action:()=>h('button',{onClick:edit},'Edit')}),h(Vue.Row,{label:'Delete',tone:'danger'})]}));
  });
  it('names back and heading separately and groups person actions',()=>{
   const back=vi.fn();const r=render(<><PageHeader title="Settings" backLabel="Close settings" onBack={back}/><Section title="Account">Body</Section>

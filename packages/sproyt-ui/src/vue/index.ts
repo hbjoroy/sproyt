@@ -4,7 +4,7 @@ import {defineComponent,h,useId,ref,watch,onMounted,onBeforeUnmount,type PropTyp
 import {resizeComposer,observeComposer} from '../composer-size.js';
 import {rsvpOptions,type ThemeMode,type Accent,type Density,type Design,type Conversation,type Person,type Rsvp} from '../tokens.js';
 export type {ThemeMode,Accent,Density,Design,Conversation,Person,Rsvp} from '../tokens.js';
-export {Form,SelectField,TextAreaField,FileField,CheckField} from './forms.js';
+export {Form,SelectField,TextAreaField,FileField,CheckField,ChoiceField} from './forms.js';
 export {PageHeader,Section,Row,MenuItem} from './structure.js';
 export const Theme=defineComponent({name:'SpTheme',props:{mode:{type:String as PropType<ThemeMode>,default:'system'},accent:{type:String as PropType<Accent>,default:'citron'},density:{type:String as PropType<Density>,default:'comfortable'},design:{type:String as PropType<Design>,default:'editorial'}},setup(p,{slots}){return()=>h('div',{class:'sp-theme','data-theme':p.mode,'data-accent':p.accent,'data-density':p.density,'data-design':p.design},slots.default?.());}});
 export const Button=defineComponent({name:'SpButton',props:{variant:{type:String as PropType<'primary'|'secondary'|'quiet'|'symbol'|'danger'>,default:'secondary'},busy:Boolean,disabled:Boolean},setup(p,{slots}){return()=>h('button',{type:'button',class:'sp-button','data-variant':p.variant,disabled:p.disabled||p.busy,'aria-busy':p.busy||undefined},slots.default?.());}});

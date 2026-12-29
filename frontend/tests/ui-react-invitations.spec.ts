@@ -161,7 +161,7 @@ test("React invitation completes a real server decline and acceptance, and refre
   const directory = destinationSurface(owner, "Vel krets", true);
   await directory.getByRole("searchbox", { name: "Finn vennekrets" }).fill(circleName);
   await directory.getByRole("button", { name: circleName, exact: true }).click();
-  await destinationSurface(owner, circleName, true).getByRole("button", { name: "Inviter personar og nye brukarar" }).click();
+  await destinationSurface(owner, circleName, true).getByRole("button", { name: "Inviter", exact: true }).click();
   const invite = destinationSurface(owner, `Inviter til ${circleName}`, false);
   await invite.getByRole("button", { name: "Lag kretslenkje" }).click();
   const link = invite.getByRole("textbox", { name: "Invitasjonslenkje", exact: true });

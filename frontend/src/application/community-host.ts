@@ -108,7 +108,7 @@ export function createCommunityHost(deps: {
       if (!trimmed || [...trimmed].length > 120) throw new Error("Kretsnamnet må ha 1–120 teikn.");
       await request("circle_renamed", () => deps.send("rename_circle", { circle_id: id, name: trimmed }));
     },
-    createChannel: async (id, name, kind) => {
+    createChannel: async (id, name, kind, purpose) => {
       if (id) circle(id);
       const trimmed = name.trim();
       if (!trimmed) throw new Error("Skriv eit kanalnamn.");
@@ -116,7 +116,11 @@ export function createCommunityHost(deps: {
       // compatible with the established global channel contract.
       const slug = id ? deps.channelSlug(id, trimmed) : deps.slugify(trimmed).replace(/^-+|-+$/g, "");
       if (!slug) throw new Error("Kanalnamnet må innehalde bokstavar eller tal.");
-      await request("channel_created", () => deps.send("create_channel", { circle_id: id, name: trimmed, kind, slug }));
+      const created = await request("channel_created", () => deps.send("create_channel", { circle_id: id, name: trimmed, kind, slug }));
+      if (!purpose?.trim()) return;
+      const description = { channel_id: created.payload.channel.id, description: purpose.trim() };
+      try { await request("channel_description_updated", () => deps.send("update_channel_description", description)); }
+      catch { throw new Error("Kanalen er laga, men teksten om kva han er til, vart ikkje lagra. Skriv han på nytt under Om kanalen."); }
     },
     joinable: async id => {
       if (id !== null) circle(id);

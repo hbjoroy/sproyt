@@ -17,6 +17,7 @@ import { AgentSettingsDrafts } from "./agent-settings-drafts";
 import { GettingStarted } from "./getting-started";
 import { ThreadDirectory } from "./thread-directory";
 import type { ThreadPreviewApi } from "../../thread-previews";
+import { CirclePage } from "./circle-page";
 import { CircleProcesses } from "./circle-processes";
 import { CircleEmojisPage } from "./circle-emojis-page";
 
@@ -138,16 +139,12 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
     if (onBack) onBack();
     else navigate(managementParent(active, snapshot));
   };
-  const row = ({ label, detail, target: destination }: SettingsRow, scope = "content") => {
-    const key = JSON.stringify(destination);
-    const entryKey = `${scope}:${key}:${label}`;
-    const circleAdministration = active?.kind === "circle" || active?.kind === "memory" || active?.kind === "emojis" || active?.kind === "chat-agents"
-      || (active?.kind === "community" && (active.destination.kind === "circles" || "circleId" in active.destination && Boolean(active.destination.circleId)));
-    const selected = label === "Administrer krets" ? circleAdministration
-      : JSON.stringify(destination) === JSON.stringify(directory) ? false : JSON.stringify(active) === key;
-    return <Row key={entryKey} label={label} detail={detail} aria-current={selected ? "page" : undefined}
-      ref={element => { if (element) rows.current.set(entryKey, element); else rows.current.delete(entryKey); }}
-      onClick={event => {
+  /** Any control that opens a destination: focus returns to it when the destination closes. */
+  const link = (destination: ManagementTarget, label: string, scope = "content") => {
+    const key = JSON.stringify(destination), entryKey = `${scope}:${key}:${label}`;
+    return {
+      ref: (element: HTMLButtonElement | null) => { if (element) rows.current.set(entryKey, element); else rows.current.delete(entryKey); },
+      onClick: (event: { currentTarget: HTMLButtonElement }) => {
         event.currentTarget.focus({ preventScroll: true }); entries.current.set(key, entryKey);
         const layout = event.currentTarget.closest(".sp-settings-workspace-layout");
         const navigation = layout?.querySelector<HTMLElement>(".sp-settings-workspace-navigation");
@@ -157,7 +154,16 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
         const replace = scope === "navigation" && active?.kind !== "overview"
           && !!navigation?.getClientRects().length && !!content?.getClientRects().length;
         navigate(destination, replace ? "replace" : "push");
-      }} />;
+      }
+    };
+  };
+  const row = ({ label, detail, target: destination }: SettingsRow, scope = "content") => {
+    const key = JSON.stringify(destination);
+    const circleAdministration = active?.kind === "circle" || active?.kind === "memory" || active?.kind === "emojis" || active?.kind === "chat-agents"
+      || (active?.kind === "community" && (active.destination.kind === "circles" || "circleId" in active.destination && Boolean(active.destination.circleId)));
+    const selected = label === "Administrer krets" ? circleAdministration
+      : JSON.stringify(destination) === JSON.stringify(directory) ? false : JSON.stringify(active) === key;
+    return <Row key={`${scope}:${key}:${label}`} label={label} detail={detail} aria-current={selected ? "page" : undefined} {...link(destination, label, scope)} />;
   };
   const circle = active && "circleId" in active ? snapshot.circles.find(circle => circle.id === active.circleId) : undefined;
   const threadChannelId = active?.kind === "community" && active.destination.kind === "channel-threads"
@@ -262,24 +268,12 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
         onNewDirect={() => navigate({ kind: "community", destination: { kind: "people" } })}
         onInvitation={() => navigate({ kind: "community", destination: { kind: "accept-invitation" } })} onProfile={() => navigate({ kind: "profile" })} />
     </DestinationPage>}
-    {active?.kind === "circle" && available && circle && <DestinationPage open title={circle.name} closeLabel="Tilbake til kretsane" onClose={close}>
-      <div className="sp-settings-page"><p className="sp-settings-scope">Krets / {circle.name} · {roleName(circle.role)}</p>
-        <p>Endringar her gjeld denne kretsen. Mitt agentminne er personleg.</p>
-        <section className="sp-settings-group" aria-label="Kretsinnstillingar">
-          {row({ label: "Medlemmer og roller", detail: "Sjå medlemmer og kretsroller", target: { kind: "community", destination: { kind: "circle-members", circleId: circle.id } } })}
-          {row({ label: "Kanalar og medlemskap", detail: "Finn, opprett og administrer kanalar", target: { kind: "community", destination: { kind: "channels", circleId: circle.id } } })}
-          {administrator(circle.role) && row({ label: "Inviter personar og nye brukarar", detail: "Invitasjonar til denne kretsen", target: { kind: "community", destination: { kind: "invite", circleId: circle.id } } })}
-          {administrator(circle.role) && row({ label: "Agentar", detail: "Samtaleagentar og kanaltilgang i kretsen", target: { kind: "chat-agents", circleId: circle.id } })}
-          {community.circleEmojis && row({ label: "Emojiar", detail: "Lag og sjå emojiane til kretsen", target: { kind: "emojis", circleId: circle.id } })}
-          {community.agentMemory && row({ label: "Mitt agentminne", detail: "Sjå, rett og slett ditt eige minne", target: { kind: "memory", circleId: circle.id } })}
-          {circle.role === "owner" && row({ label: "Endre kretsnamn", detail: "Namnet alle medlemmene ser", target: { kind: "community", destination: { kind: "rename-circle", circleId: circle.id } } })}
-        </section>
-        {administrator(circle.role) && community.circleProcesses && selfId && <CircleProcesses
-          key={`${selfId}:${circle.id}:${accessEpoch}:${processMembership}`} api={community.circleProcesses} circleId={circle.id} owner={selfId}
-          admitted={() => agentScopeCurrent(circle.id, accessEpoch)
-            && processMembershipScope(latestSnapshot.current, circle.id) === processMembership} />}
-      </div>
-    </DestinationPage>}
+    {active?.kind === "circle" && available && circle && <CirclePage key={`${selfId}:${circle.id}`} circle={circle} snapshot={snapshot} host={community} link={link}
+      onSelectChannel={onSelectChannel} onClose={close}
+      processes={administrator(circle.role) && community.circleProcesses && selfId ? <CircleProcesses
+        key={`${selfId}:${circle.id}:${accessEpoch}:${processMembership}`} api={community.circleProcesses} circleId={circle.id} owner={selfId}
+        admitted={() => agentScopeCurrent(circle.id, accessEpoch)
+          && processMembershipScope(latestSnapshot.current, circle.id) === processMembership} /> : undefined} />}
     {isDirectory && available && <CircleDirectory key={`${selfId}:${activeKey}`} onRetry={onRetryDirectory} invitationOnly={active?.kind === "community" && active.destination.kind === "accept-invitation"} snapshot={snapshot} host={community} onClose={close} row={row} />}
     {active && available && (active.kind === "profile" || active.kind === "notifications") && <PreviewSettingsDialog key={`${selfId}:${active.kind}`} kind={active.kind} host={settings} onClose={close} />}
     {threadChannelId && available && threadPreviews && selfId &&

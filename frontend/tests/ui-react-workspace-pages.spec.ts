@@ -241,7 +241,7 @@ for (const width of [1280, 390]) {
     await region.getByRole("button", { name: "Kanalar i Felles", exact: false }).click();
     region = await ordinaryPage(page, "Kanalar i Felles");
     await expect.poll(() => new URL(page.url()).searchParams.get("task")).toBe("global-channels");
-    await region.getByRole("button", { name: "Medlemmer i Felles prat", exact: true }).click();
+    await region.getByRole("button", { name: "Om Felles prat", exact: true }).click();
     region = await ordinaryPage(page, "Kanaldetaljar: Felles prat");
     await expect.poll(() => new URL(page.url()).searchParams.get("channel")).toBe(globalId);
     await page.screenshot({ path: testInfo.outputPath(`channel-details-${width}.png`) });

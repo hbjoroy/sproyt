@@ -15,6 +15,8 @@ export interface PersonCardScope {
 }
 
 const OpenCard = createContext<((id: string) => void) | undefined>(undefined);
+/** Undefined when the host shows no person cards. */
+export const useOpenPersonCard = () => useContext(OpenCard);
 
 export function PersonCardButton({ id, name, children, className }: { id: string; name: string; children?: ReactNode; className?: string }) {
   const open = useContext(OpenCard);

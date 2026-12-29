@@ -1,3 +1,4 @@
+import { openPersonMenu } from "./support/person-menu";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 
@@ -64,20 +65,24 @@ for (const width of [1280,390]) {
     expect((await menu.boundingBox())!.height).toBeLessThan(280);
     for(const action of await menu.getByRole("button").all()) expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await server.preview.getByRole("button",{name:"Medlemmer og roller i Testkrets",exact:true}).click();
-    const dialog=destinationSurface(server.preview, "Kretsmedlemmer og roller", true);
+    const dialog=destinationSurface(server.preview, "Medlemmer i Testkrets", true);
     await expect(dialog).toContainText("Eigaren");
     await expect(dialog.getByRole("button", { name: "Vis personkort for Eigaren", exact: true })).toBeVisible();
-    await expect(dialog.getByRole("button", { name: /moderator.*Eigaren|Eigaren.*moderator/i })).toHaveCount(0);
+    await expect((await openPersonMenu(dialog, "Eigaren")).getByRole("button", { name: /moderator/i })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
     // The role action belongs to Kari: same row, and never left of the name's own column.
-    const row=dialog.locator(".sp-person").filter({hasText:"Kari"}), role=row.getByRole("button",{name:"Gjer Kari til moderator",exact:true});
+    const row=dialog.locator(".sp-person").filter({hasText:"Kari"}), role=row.getByRole("button",{name:"Val for Kari",exact:true});
     const rowBox=(await row.boundingBox())!, nameBox=(await row.locator(".sp-person-info").boundingBox())!, roleBox=(await role.boundingBox())!;
     expect(roleBox.x).toBeGreaterThanOrEqual(nameBox.x-9);
     expect(roleBox.x+roleBox.width).toBeLessThanOrEqual(rowBox.x+rowBox.width+9);
     expect(roleBox.y+roleBox.height).toBeLessThanOrEqual(rowBox.y+rowBox.height+1);
-    await dialog.getByRole("button",{name:"Gjer Kari til moderator",exact:true}).click();
-    await expect(dialog.getByRole("button",{name:"Fjern moderatorrolla frå Kari",exact:true})).toBeEnabled();
-    await dialog.getByRole("button",{name:"Fjern moderatorrolla frå Kari",exact:true}).click();
-    await expect(dialog.getByRole("button",{name:"Gjer Kari til moderator",exact:true})).toBeEnabled();
+    await (await openPersonMenu(dialog, "Kari")).getByRole("button",{name:"Gjer til moderator",exact:true}).click();
+    await expect(row).toContainText("Moderator");
+    await expect(dialog).toContainText("Kari er moderator.");
+    await (await openPersonMenu(dialog, "Kari")).getByRole("button",{name:"Fjern som moderator",exact:true}).click();
+    await expect(dialog).toContainText("Kari er ikkje lenger moderator.");
+    await expect(row).not.toContainText("Moderator");
     expect(server.commands.filter(command=>command.type==="set_circle_member_role").map(command=>command.payload)).toEqual([{circle_id:circleId,user_id:"peer",role:"moderator"},{circle_id:circleId,user_id:"peer",role:"member"}]);
     expect(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1)).toBe(true);
   });
@@ -97,10 +102,12 @@ for (const width of [1280,390]) {
     await expect(server.preview.getByRole("button",{name:/Endre namn på/})).toHaveCount(0);
     await expect(server.preview.getByRole("button",{name:"Inviter til Testkrets",exact:true})).toBeVisible();
     await server.preview.getByRole("button",{name:"Medlemmer og roller i Testkrets",exact:true}).click();
-    const people=destinationSurface(server.preview, "Kretsmedlemmer og roller", true);
+    const people=destinationSurface(server.preview, "Medlemmer i Testkrets", true);
     await expect(people).toContainText("Kari");
-    await expect(people.getByRole("button",{name:/Gjer.*moderator|Fjern moderator/})).toHaveCount(0);
+    await expect((await openPersonMenu(people, "Kari")).getByRole("button",{name:/moderator/})).toHaveCount(0);
     await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(people).toHaveCount(0);
     await server.preview.getByRole("button",{name:"Val for Testkrets",exact:true}).click();
     await server.preview.getByRole("button",{name:"Agentar i Testkrets",exact:true}).click();
     await expect(destinationSurface(server.preview, "Agentar i Testkrets", true)).toBeVisible();

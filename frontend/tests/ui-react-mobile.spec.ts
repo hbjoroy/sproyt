@@ -94,7 +94,7 @@ test("touch navigation exposes Felles actions, restores modal focus and preserve
     await expect(scopeMenu).toBeFocused();
     await scopeMenu.tap();
     await navigation.getByRole("button", { name: "Finn kanalar i Felles", exact: true }).tap();
-    await destinationSurface(app, "Kanalar i Felles", true).getByRole("button", { name: /^# general Gå inn$/i }).tap();
+    await destinationSurface(app, "Kanalar i Felles", true).getByRole("button", { name: /^general$/i }).tap();
     await expect(composer).toHaveValue("utkast etter kanaloversikt");
   } finally { await context.close(); }
 });

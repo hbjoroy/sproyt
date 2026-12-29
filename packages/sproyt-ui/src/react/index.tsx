@@ -5,7 +5,7 @@ import {forwardRef,useEffect,useId,useRef,useState,type ReactNode,type HTMLAttri
 import {resizeComposer,observeComposer} from '../composer-size.js';
 import {rsvpOptions,type ThemeMode,type Accent,type Density,type Design,type Conversation,type Person,type Rsvp} from '../tokens.js';
 export type {ThemeMode,Accent,Density,Design,Conversation,Person,Rsvp} from '../tokens.js';
-export {Form,SelectField,TextAreaField,FileField,CheckField,type SelectFieldProps,type TextAreaFieldProps,type FileFieldProps,type CheckFieldProps} from './forms.js';
+export {Form,SelectField,TextAreaField,FileField,CheckField,ChoiceField,type ChoiceFieldProps,type ChoiceOption,type SelectFieldProps,type TextAreaFieldProps,type FileFieldProps,type CheckFieldProps} from './forms.js';
 export {PageHeader,Section,Row,MenuItem,type PageHeaderProps,type SectionProps,type RowProps,type MenuItemProps} from './structure.js';
 const cx=(...parts:(string|undefined|false)[])=>parts.filter(Boolean).join(' ');
 export interface ThemeProps extends HTMLAttributes<HTMLDivElement>{mode?:ThemeMode;accent?:Accent;density?:Density;design?:Design}

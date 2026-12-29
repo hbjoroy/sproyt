@@ -1,4 +1,5 @@
 import { openChannelMenu } from "./support/channel-menu";
+import { chooseChannelAccess } from "./support/channel-setup";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Page, type Locator } from "@playwright/test";
 
@@ -117,7 +118,7 @@ for (const width of [1280, 390]) test(`navigation exposes scoped channel and inv
   const channel = destinationSurface(preview, `Ny kanal i ${circleName}`, true);
   await expect(channel.getByLabel("Kanalnamn")).toBeFocused();
   await channel.getByLabel("Kanalnamn").fill("Frå kretslista");
-  await channel.getByLabel("Kanaltype").selectOption("public");
+  await chooseChannelAccess(channel, "public");
   await channel.getByRole("button", { name: "Opprett kanal", exact: true }).click();
   await expect(channel).toHaveCount(0);
   const creation = commands.find(item => item.type === "create_channel" && item.payload?.name === "Frå kretslista");
@@ -127,7 +128,7 @@ for (const width of [1280, 390]) test(`navigation exposes scoped channel and inv
   await scopeMenu.click();
   await browse.click();
   const directory = destinationSurface(preview, `Kanalar i ${circleName}`, true);
-  await directory.getByRole("button", { name: "# Prat Gå inn", exact: true }).click();
+  await directory.getByRole("button", { name: "Prat", exact: true }).click();
   await expect(directory).toHaveCount(0);
   await expect(preview.getByRole("textbox", { name: "Skriv melding" })).toHaveValue("utkast frå navigasjon");
   if (width === 390) await preview.getByRole("button", { name: /Samtalar/ }).click();
@@ -160,12 +161,12 @@ test("real React circle creates Prat once, creates scoped channel, edits Markdow
   await createCircle(preview, "Reell React krets");
   await expect.poll(() => commands.filter(item => item.type === "create_channel" && item.payload.name === "Prat").length).toBe(1);
   const circle = await circleSettings(preview, "Reell React krets");
-  await circle.getByRole("button", { name: "Kanalar og medlemskap" }).click();
+  await circle.getByRole("button", { name: "Alle kanalar", exact: true }).click();
   const channels = destinationSurface(preview, "Kanalar i Reell React krets", false);
   await channels.getByRole("button", { name: "Ny kanal i Reell React krets", exact: true }).click();
   const create = destinationSurface(preview, "Ny kanal i Reell React krets", true);
   await create.getByLabel("Kanalnamn").fill("Turplan");
-  await create.getByLabel("Kanaltype").selectOption("public");
+  await chooseChannelAccess(create, "public");
   await create.getByRole("button", { name: "Opprett kanal" }).click();
   await expect(create).toHaveCount(0);
   await expect(channels).toHaveCount(0);
@@ -177,13 +178,20 @@ test("real React circle creates Prat once, creates scoped channel, edits Markdow
   await expect(details.getByRole("heading", { name: "Planlegg turen" })).toBeVisible();
   await closeManagedDialog(page);
   await circleSettings(preview, "Reell React krets");
-  await circle.getByRole("button", { name: "Kanalar og medlemskap" }).click();
-  await channels.getByRole("button", { name: "Slett vennekrets", exact: true }).click();
-  await channels.getByRole("button", { name: "Avbryt", exact: true }).click();
+  await circle.getByRole("button", { name: "Slett kretsen", exact: true }).click();
+  const confirmation = preview.getByRole("dialog", { name: "Slette Reell React krets?", exact: true });
+  await confirmation.getByRole("button", { name: "Avbryt", exact: true }).click();
+  await expect(confirmation).toHaveCount(0);
+  await circle.getByRole("button", { name: "Slett kretsen", exact: true }).click();
+  const confirm = confirmation.getByRole("button", { name: "Slett kretsen", exact: true });
+  // Everything in the circle disappears for everyone, so its name is asked for.
+  await expect(confirm).toBeDisabled();
+  await confirmation.getByRole("textbox", { name: "Skriv «Reell React krets» for å stadfeste", exact: true }).fill("Reell React");
+  await expect(confirm).toBeDisabled();
   expect(commands.filter(item => item.type === "delete_circle")).toHaveLength(0);
-  await channels.getByRole("button", { name: "Slett vennekrets", exact: true }).click();
-  await channels.getByRole("button", { name: "Ja, slett kretsen" }).click();
-  await expect(channels).toHaveCount(0);
+  await confirmation.getByRole("textbox", { name: "Skriv «Reell React krets» for å stadfeste", exact: true }).fill("Reell React krets");
+  await confirm.click();
+  await expect(confirmation).toHaveCount(0);
   await expect(circle).toHaveCount(0);
   expect(sockets).toBe(1);
   expect(commands.find(item => item.type === "create_channel" && item.payload.name === "Turplan")?.payload.circle_id).toBeTruthy();
@@ -209,7 +217,7 @@ test("a Felles channel owner can add an existing user to an open channel", async
   await channels.getByRole("button", { name: "Ny kanal i Felles", exact: true }).click();
   const create = destinationSurface(preview, "Ny kanal i Felles", true);
   await create.getByLabel("Kanalnamn").fill(channelName);
-  await create.getByLabel("Kanaltype").selectOption("public");
+  await chooseChannelAccess(create, "public");
   await create.getByRole("button", { name: "Opprett kanal" }).click();
   await expect(create).toHaveCount(0);
   await expect(channels).toHaveCount(0);
@@ -301,7 +309,7 @@ test("people search filters self, opens real DM and preserves original draft", a
 test("invitation link joins the correct circle, member can leave, enrollment reports configuration failure", async ({ page, context }) => {
   const preview = await enter(page, `community-invite-owner-${Date.now()}`);
   await createCircle(preview, "Invitasjonskrets");
-  await (await circleSettings(preview, "Invitasjonskrets")).getByRole("button", { name: "Inviter personar og nye brukarar" }).click();
+  await (await circleSettings(preview, "Invitasjonskrets")).getByRole("button", { name: "Inviter", exact: true }).click();
   const invite = destinationSurface(preview, "Inviter til Invitasjonskrets", false);
   await invite.getByRole("button", { name: "Lag kretslenkje" }).click();
   await expect(invite.getByRole("textbox", { name: "Invitasjonslenkje", exact: true })).toHaveValue(/invite=/);
@@ -319,12 +327,12 @@ test("invitation link joins the correct circle, member can leave, enrollment rep
   await expect(member.locator(".sp-context")).toContainText("Invitasjonskrets");
   // Joining can select the invited conversation. Open the joined circle from
   // settings afresh instead of retaining the pre-join directory instance.
-  await (await circleSettings(member, "Invitasjonskrets")).getByRole("button", { name: "Kanalar og medlemskap" }).click();
-  const channels = destinationSurface(member, "Kanalar i Invitasjonskrets", false);
-  await expect(channels.getByRole("button", { name: "Slett vennekrets" })).toHaveCount(0);
-  await channels.getByRole("button", { name: "Forlat vennekrets", exact: true }).click();
-  await channels.getByRole("button", { name: "Ja, forlat kretsen" }).click();
-  await expect(channels).toHaveCount(0);
+  const circle = await circleSettings(member, "Invitasjonskrets");
+  await expect(circle.getByRole("button", { name: "Slett kretsen" })).toHaveCount(0);
+  await expect(circle.getByRole("button", { name: "Inviter", exact: true })).toHaveCount(0);
+  await circle.getByRole("button", { name: "Forlat kretsen", exact: true }).click();
+  await member.getByRole("dialog", { name: "Forlate Invitasjonskrets?", exact: true }).getByRole("button", { name: "Forlat kretsen", exact: true }).click();
+  await expect(circle).toHaveCount(0);
   await expect(circleGroup(member, "Invitasjonskrets")).toHaveCount(0);
 });
 
@@ -361,7 +369,7 @@ test("community rejects keep entered values, member loads retry and enrollment k
   await expect(details.getByText("Mellombels feil, prøv igjen")).toHaveCount(0);
   await expect(details.getByRole("listitem")).toContainText(participant);
   await closeManagedDialog(page);
-  await (await circleSettings(preview, "Krets etter retry")).getByRole("button", { name: "Inviter personar og nye brukarar" }).click();
+  await (await circleSettings(preview, "Krets etter retry")).getByRole("button", { name: "Inviter", exact: true }).click();
   let body: unknown;
   let endpoint = "";
   await page.route("**/api/v1/circles/*/enrollment-invitations?*", route => {
@@ -387,7 +395,7 @@ test("channel discovery, joining, direct member addition and circle DM invitatio
   page.on("websocket", socket => socket.on("framesent", ({ payload }) => sent.push(JSON.parse(String(payload)))));
   await createCircle(preview, "Medlemskrets");
   const circle = await circleSettings(preview, "Medlemskrets");
-  await circle.getByRole("button", { name: "Inviter personar og nye brukarar" }).click();
+  await circle.getByRole("button", { name: "Inviter", exact: true }).click();
   const invite = destinationSurface(preview, "Inviter til Medlemskrets", false);
   await invite.getByRole("searchbox", { name: "Finn person å invitere" }).fill("community-join-peer");
   await invite.getByRole("button", { name: "Inviter community-join-peer", exact: true }).click();
@@ -405,20 +413,20 @@ test("channel discovery, joining, direct member addition and circle DM invitatio
   await expect(member.locator(".sp-context")).toContainText("Medlemskrets");
   await closeManagedDialog(memberPage);
   await closeManagedDialog(page);
-  const createChannel = async (name: string, kind: string) => {
+  const createChannel = async (name: string, kind: "public" | "private") => {
     await circleSettings(preview, "Medlemskrets");
-    await circle.getByRole("button", { name: "Kanalar og medlemskap" }).click();
+    await circle.getByRole("button", { name: "Alle kanalar", exact: true }).click();
     const dialog = destinationSurface(preview, "Kanalar i Medlemskrets", false);
     await dialog.getByRole("button", { name: "Ny kanal i Medlemskrets", exact: true }).click();
     const create = destinationSurface(preview, "Ny kanal i Medlemskrets", true);
     await create.getByLabel("Kanalnamn").fill(name);
-    await create.getByLabel("Kanaltype").selectOption(kind);
+    await chooseChannelAccess(create, kind);
     await create.getByRole("button", { name: "Opprett kanal" }).click();
     await expect(create).toHaveCount(0);
     await expect(dialog).toHaveCount(0);
   };
   await createChannel("Open tur", "public");
-  await (await circleSettings(member, "Medlemskrets")).getByRole("button", { name: "Kanalar og medlemskap" }).click();
+  await (await circleSettings(member, "Medlemskrets")).getByRole("button", { name: "Alle kanalar", exact: true }).click();
   const discover = destinationSurface(member, "Kanalar i Medlemskrets", false);
   await discover.getByRole("button", { name: "Bli med i Open tur" }).click();
   await expect(discover).toHaveCount(0);

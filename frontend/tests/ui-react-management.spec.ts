@@ -80,7 +80,7 @@ test("creation, channel membership and enrollment stay in React and retain real 
   await preview.getByRole("button", { name: "Administrer krets", exact: true }).click();
   await destinationSurface(preview, "Vel krets", true).getByRole("button", { name: "Krets frå React", exact: true }).click();
   const circle = destinationSurface(preview, "Krets frå React", true);
-  await circle.getByRole("button", { name: "Kanalar og medlemskap" }).click();
+  await circle.getByRole("button", { name: "Alle kanalar", exact: true }).click();
   await expect(destinationSurface(preview, "Kanalar i Krets frå React", false)).toBeVisible();
   preview = await openPreview(page, participant);
   await openManagement(preview);
@@ -88,7 +88,7 @@ test("creation, channel membership and enrollment stay in React and retain real 
   await preview.getByRole("searchbox", { name: "Finn vennekrets" }).fill("Krets frå React");
   await destinationSurface(preview, "Vel krets", true).getByRole("button", { name: "Krets frå React", exact: true }).click();
   await destinationSurface(preview, "Krets frå React", true)
-    .getByRole("button", { name: "Inviter personar og nye brukarar" }).click();
+    .getByRole("button", { name: "Inviter", exact: true }).click();
   const invitation = destinationSurface(preview, "Inviter til Krets frå React", false);
   await expect(invitation).toBeVisible();
   await expect(invitation.getByRole("textbox", { name: "E-postadresse" })).toHaveAttribute("type", "email");

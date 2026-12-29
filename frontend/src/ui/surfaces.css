@@ -1,0 +1,64 @@
+/* Shared pieces of the circle, channel and people pages. */
+.sp-line-icon { inline-size: 20px; block-size: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.sp-button > .sp-line-icon { inline-size: 18px; block-size: 18px; }
+
+.sp-theme .sp-action-menu { position: fixed; inset: auto; margin: 0; box-sizing: border-box; max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; }
+.sp-theme .sp-action-menu:popover-open { display: grid; }
+.sp-button.sp-action-menu-trigger { flex: none; inline-size: var(--sp-target); min-block-size: var(--sp-target); padding: 0; border-color: transparent; color: var(--sp-muted); }
+.sp-button.sp-action-menu-trigger:is(:hover, [aria-expanded=true]) { color: var(--sp-text); background: var(--sp-wash); }
+
+/* People: the name opens the person card, everything else is in the menu. */
+.sp-people .sp-person { gap: var(--sp-space-2); min-block-size: 56px; padding: 0; }
+.sp-people-open { display: flex; flex: 1; align-items: center; gap: var(--sp-space-3); min-inline-size: 0; min-block-size: 56px; padding: var(--sp-space-2) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.sp-people-open:hover .sp-person-info { text-decoration: underline; text-underline-offset: 3px; }
+.sp-people-open:hover small { text-decoration: none; display: inline-block; }
+.sp-people-face { display: grid; flex: none; place-items: center; inline-size: 36px; block-size: 36px; }
+.sp-people-face > :is(.sp-avatar, .sp-profile-avatar) { inline-size: 36px; block-size: 36px; }
+.sp-people .sp-person-info { flex: 1; font-weight: 500; line-height: 1.35; }
+.sp-people .sp-person-info small { font-size: var(--sp-type-help); font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; }
+.sp-people-role { flex: none; padding-inline-start: var(--sp-space-2); font-size: var(--sp-type-label); color: var(--sp-muted); }
+.sp-people-no-menu { flex: none; inline-size: var(--sp-target); }
+
+.sp-people + .sp-help { margin-block-start: var(--sp-space-4); }
+.sp-community-dialog > .sp-section:first-of-type { margin-block-start: 0; }
+
+.sp-circle-summary { margin-block: 0 var(--sp-space-3); color: var(--sp-muted); }
+.sp-circle-summary::first-letter { text-transform: uppercase; }
+.sp-circle-actions { display: flex; flex-wrap: wrap; gap: var(--sp-space-2); }
+.sp-channel-item .sp-item-copy { overflow: hidden; }
+.sp-channel-item .sp-item-detail { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sp-new { font-size: var(--sp-type-help); font-weight: 600; color: var(--sp-link); }
+.sp-item-pair { display: flex; align-items: center; border-block-end: 1px solid var(--sp-line); }
+.sp-item-pair > .sp-item { flex: 1; border: 0; }
+.sp-item-pair .sp-item-arrow { display: none; }
+.sp-open-channel { display: flex; align-items: center; gap: var(--sp-space-3); min-block-size: 56px; padding-block: var(--sp-space-2); border-block-end: 1px solid var(--sp-line); }
+.sp-open-channel > .sp-button { flex: none; }
+.sp-open-channel .sp-item-detail :is(p, h1, h2, h3, h4) { margin: 0; font: inherit; }
+
+/* One look for tabs, whether they switch a panel or a list. */
+.sp-tabs { display: flex; border-block-end: 1px solid var(--sp-line); overflow-x: auto; scrollbar-width: none; }
+.sp-theme .sp-tabs > .sp-button { flex: none; margin: 0 0 -1px; padding-inline: 12px; border: 0; border-block-end: 3px solid transparent; border-radius: 0; color: var(--sp-text); font-weight: 400; }
+.sp-theme .sp-tabs > .sp-button:is([aria-selected=true], [aria-pressed=true]) { border-block-end-color: var(--sp-focus); background: none; box-shadow: none; font-weight: 600; }
+.sp-tab-count { margin-inline-start: 6px; color: var(--sp-muted); font-size: var(--sp-type-help); font-weight: 600; font-variant-numeric: tabular-nums; }
+@container sp-app (max-width: 360px) { .sp-theme .sp-tabs > .sp-button { padding-inline: 8px; } }
+
+.sp-channel-summary { display: flex; align-items: center; gap: var(--sp-space-2); margin-block: 0 var(--sp-space-2); color: var(--sp-muted); }
+.sp-direct-summary > * { margin: 0; }
+.sp-direct-summary > p { color: var(--sp-muted); }
+.sp-section > .sp-empty { padding-inline: 0; }
+.sp-community-dialog .sp-section .sp-check[data-toggle] { max-inline-size: none; }
+.sp-community-dialog [role=tabpanel] > .sp-section:first-of-type { margin-block-start: var(--sp-space-4); }
+.sp-aside { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-space-3); }
+.sp-channel-purpose > :first-child { margin-block-start: 0; }
+.sp-channel-purpose > :last-child { margin-block-end: 0; }
+.sp-notice { display: flex; gap: var(--sp-space-3); margin-block: var(--sp-space-4) 0; padding: var(--sp-space-3); border-radius: var(--sp-radius-control); background: var(--sp-wash); }
+.sp-channel-endings { margin-block-start: var(--sp-space-5); border-block-start: 1px solid var(--sp-line); }
+.sp-fold + .sp-channel-endings { margin-block-start: 0; border-block-start: 0; }
+
+/* Details that few people need stay folded, and look like the rows around them. */
+.sp-fold > summary { display: flex; align-items: center; gap: var(--sp-space-3); min-block-size: 56px; border-block-end: 1px solid var(--sp-line); font-weight: 500; cursor: pointer; list-style: none; }
+.sp-fold > summary::-webkit-details-marker { display: none; }
+.sp-fold > summary > .sp-line-icon { color: var(--sp-muted); }
+.sp-fold > summary::after { content: ""; flex: none; inline-size: 8px; block-size: 8px; margin-inline: auto 6px; border: solid var(--sp-muted); border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); }
+.sp-fold[open] > summary::after { transform: rotate(225deg) translate(-3px, -3px); }
+.sp-fold > summary:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 2px; }

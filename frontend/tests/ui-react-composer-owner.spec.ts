@@ -1,3 +1,4 @@
+import { chooseChannelAccess } from "./support/channel-setup";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -56,7 +57,7 @@ test("React draft state and sends survive poisoned hidden controls, channel chan
   await channels.getByRole("button", { name: "Ny kanal i Felles", exact: true }).click();
   const create = destinationSurface(preview, "Ny kanal i Felles", true);
   await create.getByLabel("Kanalnamn").fill(channelName);
-  await create.getByLabel("Kanaltype").selectOption("public");
+  await chooseChannelAccess(create, "public");
   await create.getByRole("button", { name: "Opprett kanal" }).click();
   await expect(create).toHaveCount(0);
   await expect(composer).toHaveValue("");

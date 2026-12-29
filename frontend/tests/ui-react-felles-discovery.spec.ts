@@ -46,7 +46,7 @@ test("Finn kanalar i Felles discovers an open channel and joins it from another 
     return destinationSurface(viewer, "Kanalar i Felles");
   };
   const channels = await openDiscovery();
-  const discovery = channels.getByRole("region", { name: "Finn opne kanalar" });
+  const discovery = channels.getByRole("region", { name: "Opne kanalar du kan bli med i" });
   const join = discovery.getByRole("button", { name: `Bli med i ${publicName}`, exact: true });
   await expect(join).toBeVisible();
   expect(scopes).toContain(null);
@@ -56,7 +56,7 @@ test("Finn kanalar i Felles discovers an open channel and joins it from another 
   await expect.poll(() => new URL(page.url()).searchParams.get("channel")).toBe(publicId);
   await expect(viewer.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
   await page.goBack();
-  await expect(channels.getByRole("button", { name: `# ${publicName} Gå inn`, exact: true })).toBeVisible();
+  await expect(channels.getByRole("button", { name: publicName, exact: true })).toBeVisible();
   await expect(channels.getByText("Hentar opne kanalar …")).toHaveCount(0);
   await expect(join).toHaveCount(0);
 });

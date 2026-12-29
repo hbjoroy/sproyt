@@ -75,7 +75,7 @@ export function CircleProcesses({ api, circleId, owner, admitted }: {
   useEffect(() => { load(null); return () => { request.current?.abort(); request.current = null; }; }, [api, scope, revision]);
   const visible = visibleScope.current === scope && admitted();
   return <section className="sp-circle-processes" aria-label="Prosessar">
-    <style>{css}</style><h3>Prosessar</h3><p>Opne prosessar og oppgåver i kanalane du har tilgang til i denne kretsen.</p>
+    <style>{css}</style><p>Opne prosessar og oppgåver i kanalane du har tilgang til i denne kretsen.</p>
     <div className="sp-circle-process-controls"><label><input type="checkbox" checked={all} onChange={event => setAll(event.target.checked)} /> Vis òg avslutta prosessar</label>
       <Button variant="quiet" busy={loading} onClick={() => setRevision(value => value + 1)}>Oppdater prosessar</Button></div>
     {loading && <Status>Hentar prosessar …</Status>}

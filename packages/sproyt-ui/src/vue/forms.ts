@@ -1,4 +1,4 @@
-import {defineComponent,h,useId,type VNode} from 'vue';
+import {defineComponent,h,useId,type PropType,type VNode} from 'vue';
 
 const field={label:{type:String,required:true as const},hint:String,error:String,id:String};
 const describe=(key:string,own:unknown,note:string|undefined)=>[own,note?key+'-help':undefined].filter(Boolean).join(' ')||undefined;
@@ -41,3 +41,14 @@ export const CheckField=defineComponent({name:'SpCheckField',inheritAttrs:false,
         'aria-describedby':describe(key,attrs['aria-describedby'],p.hint),
         onChange:(event:Event)=>emit('update:modelValue',(event.target as HTMLInputElement).checked)}),h('span',p.label)]),
       p.hint&&h('p',{id:key+'-help',class:'sp-help'},p.hint)]);};}});
+
+/** One of a few choices, each with its consequence in words. Use SelectField for a long or self-explanatory list. */
+export const ChoiceField=defineComponent({name:'SpChoiceField',
+  props:{label:{type:String,required:true},options:{type:Array as PropType<readonly {value:string;label:string;hint?:string}[]>,required:true},modelValue:{type:String,default:''},disabled:Boolean,id:String},
+  emits:{'update:modelValue':(value:string)=>typeof value==='string'},
+  setup(p,{emit}){const generated=useId();return()=>{const key=p.id||generated;
+    return h('fieldset',{class:'sp-choice',id:key,disabled:p.disabled||undefined},[h('legend',{class:'sp-label'},p.label),
+      ...p.options.map(option=>h('div',{class:'sp-check',key:option.value},[
+        h('label',[h('input',{type:'radio',name:key,value:option.value,checked:option.value===p.modelValue,
+          'aria-describedby':option.hint?`${key}-${option.value}`:undefined,onChange:()=>emit('update:modelValue',option.value)}),h('span',option.label)]),
+        option.hint&&h('p',{id:`${key}-${option.value}`,class:'sp-help'},option.hint)]))]);};}});

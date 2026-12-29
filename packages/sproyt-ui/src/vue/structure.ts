@@ -10,11 +10,11 @@ export const PageHeader=defineComponent({name:'SpPageHeader',props:{title:{type:
 
 export const Section=defineComponent({name:'SpSection',props:{title:{type:String,required:true},description:String,level:{type:Number as PropType<2|3|4>,default:3}},
   setup:(p,{slots})=>()=>h('section',{'aria-label':p.title,class:'sp-section'},[
-    h(`h${p.level}`,{class:'sp-section-title'},p.title),p.description&&h('p',{class:'sp-help'},p.description),slots.default?.()])});
+    slots.action?h('div',{class:'sp-section-head'},[h(`h${p.level}`,{class:'sp-section-title'},p.title),slots.action()]):h(`h${p.level}`,{class:'sp-section-title'},p.title),p.description&&h('p',{class:'sp-help'},p.description),slots.default?.()])});
 
 /** A full-width destination or action. The detail describes the name; it is not part of it. */
-export const Row=defineComponent({name:'SpRow',props:{label:{type:String,required:true},detail:String},setup(p,{slots}){const id=useId();return()=>
-  h('button',{type:'button',class:'sp-item','aria-label':p.label,'aria-describedby':p.detail?id:undefined},[
+export const Row=defineComponent({name:'SpRow',props:{label:{type:String,required:true},detail:String,tone:{type:String as PropType<'default'|'danger'>,default:'default'}},setup(p,{slots}){const id=useId();return()=>
+  h('button',{type:'button',class:'sp-item','data-tone':p.tone==='danger'?p.tone:undefined,'aria-label':p.label,'aria-describedby':p.detail?id:undefined},[
     slots.leading&&h('span',{class:'sp-item-leading','aria-hidden':'true'},slots.leading()),
     h('span',{class:'sp-item-copy'},[h('span',{class:'sp-item-label'},p.label),p.detail&&h('span',{class:'sp-item-detail',id},p.detail)]),
     slots.trailing&&h('span',{class:'sp-item-trailing'},slots.trailing()),icon('m8 4 6 6-6 6','sp-item-arrow')]);}});

@@ -13,9 +13,10 @@ Package exports: `@sproyt/ui/react`, `@sproyt/ui/vue`, `@sproyt/ui/styles.css`, 
 | SelectField, TextAreaField | `label`, `hint`, `error`, `id`, native attributes. Same label, edge and height as TextField. |
 | FileField | `label`, `hint`, `error`, `id`, native file input attributes; keep the native input so the browser owns the file dialog |
 | CheckField | `label`, `hint`, `toggle`, native checkbox attributes. `toggle` shows a switch for a setting that applies at once; use a plain checkbox inside a form that is submitted. |
+| ChoiceField | `label`, `options: {value,label,hint?}[]`, React `value`/`onChange(value)`, Vue `v-model`, `disabled`, `id`. A radio group where each choice states its consequence. Use SelectField for a long or self-explanatory list. |
 | PageHeader | `title`, `titleId`, `backLabel`; React `onBack`, `actions`; Vue `back` with `@back`, actions slot. Back action, title and actions share one line. The React ref is the heading, so the host can announce a new page by focusing it. |
-| Section | `title`, `description`, `level: 2/3/4`; groups rows and forms beneath a quiet label |
-| Row | `label`, `detail`, native button attributes; React `leading`/`trailing`, Vue leading/trailing slots. A full-width button that leads somewhere. The detail describes the name without joining it. Use Button for an action that happens in place. |
+| Section | `title`, `description`, `level: 2/3/4`; React `action`, Vue action slot for one quiet command about the whole group; groups rows and forms beneath a quiet label |
+| Row | `label`, `detail`, `tone: default/danger`, native button attributes; React `leading`/`trailing`, Vue leading/trailing slots. A full-width button that leads somewhere. The detail describes the name without joining it. Use Button for an action that happens in place. |
 | MenuItem | `icon`, `tone: default/danger`, native button attributes. Place items directly in `.sp-menu`. The icon gutter is reserved even without an icon. Two short, related items may share a line in `.sp-menu-pair`. |
 | AppShell | `view: list/detail`, `navigationLabel`; React `header`, `navigation`, children; Vue named header/navigation and default slots |
 | ConversationList | `items: {id,name,group,unread?,muted?}[]`, `selectedId`, `emptyLabel`; selection callback/event |
