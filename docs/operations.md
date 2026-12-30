@@ -188,10 +188,17 @@ operator in the release evidence.
    or promote the verified canary digest. Retain the corresponding delivery
    evidence.
 2. Back up PostgreSQL before a schema change. When applicable, confirm the
-   pre-upgrade migration Job runs once and succeeds.
+   pre-upgrade migration Job runs once and succeeds. Before moving the migration
+   pin, list what the new image will run, using the revision in `delivery.json`:
+   `git diff --name-status <live migration revision> <new revision> -- migrations/postgres`.
+   A pin can lag the application, so an older migration may still be pending and
+   will run too. Review every listed file. The schema number alone does not show it.
 3. Deploy by immutable image digest. Confirm the GitOps revision in Argo CD,
    the application and worker rollout, and public health and readiness. Check
    that `/versionz` reports the expected application commit.
+   `/readyz` only proves that the database answers `select 1`. It stays green
+   when every write fails. Also check that `/metrics` shows active WebSocket
+   connections and no new 5xx responses on `/api/v1/events`.
 4. Smoke-test login, create/list channel, send and receive between two users,
    reconnect/catch-up, and logout.
 5. Watch readiness, errors, latency, restarts, PostgreSQL connections, and

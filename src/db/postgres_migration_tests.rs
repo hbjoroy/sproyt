@@ -134,10 +134,14 @@ async fn postgres_family_foundation_from_current_schema() {
             .connect_with(opts.clone())
             .await
             .unwrap();
-        // Reproduce current main, including every migration through 0084,
-        // without pretending the never-deployed family migration already ran.
+        // Reproduce a database that skipped the family migration, with every
+        // other migration in place. 0087 repairs a column from 0071, so it
+        // belongs to the same upgrade.
         let mut previous = sqlx::migrate!("./migrations/postgres");
-        previous.migrations.to_mut().retain(|m| m.version != 71);
+        previous
+            .migrations
+            .to_mut()
+            .retain(|m| !matches!(m.version, 71 | 87));
         if deployed_checksum {
             let migration = previous
                 .migrations
@@ -156,7 +160,7 @@ async fn postgres_family_foundation_from_current_schema() {
         }
         previous.run(&pool).await.unwrap();
         let ledger_sql = "select jsonb_agg(to_jsonb(m) order by version)
-                          from _sqlx_migrations m where version<>71";
+                          from _sqlx_migrations m where version not in (71,87)";
         let ledger: serde_json::Value = sqlx::query_scalar(ledger_sql)
             .fetch_one(&pool)
             .await

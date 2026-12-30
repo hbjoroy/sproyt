@@ -13,9 +13,9 @@ class LiveInventory(unittest.TestCase):
         self.ns = 'sproyt'
         self.state = dict(version=1, environment=self.ns, gitops=HEAD,
                           catalog=hashlib.sha256(b'{}').hexdigest(), parts={
-            'chart':dict(revision=CHART), 'migration':dict(schema=86, digest='m'),
-            'app':dict(revision='r', digest='a', contract={'schema':86}),
-            'worker':dict(digest='w', contract={'schema':86}), 'heart':dict(digest='h')})
+            'chart':dict(revision=CHART), 'migration':dict(schema=87, digest='m'),
+            'app':dict(revision='r', digest='a', contract={'schema':87}),
+            'worker':dict(digest='w', contract={'schema':87}), 'heart':dict(digest='h')})
         self.public = {'revision':'r', 'image_profiles':dict(mounted=True,reader='imagegen-profile/v1',version='v')}
         self.resources = {}
         self.deployments, self.pods = [], []
@@ -38,7 +38,7 @@ class LiveInventory(unittest.TestCase):
         self.resources['application',self.ns+'-image-profiles'] = dict(status=dict(
             health=dict(status='Healthy'),sync=dict(status='Synced',revision=HEAD)))
 
-    def check(self, schema=86, reader='v'):
+    def check(self, schema=87, reader='v'):
         verify(self.state,self.public,self.ns,HEAD,CHART,lambda ns,*key:self.resources[key],
                lambda pod:self.public,lambda catalog:reader,lambda:schema)
 

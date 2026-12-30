@@ -172,6 +172,13 @@ canary-kanal; delte databasar krev serverstyrt binding-/miljøaktivering slik at
 produksjon ikkje byrjar å eksportere eller skrive før utrullinga er godkjend.
 Migrering 0071 bruker ein fast verdi for eksisterande medlemskap og ein ny verdi ved kvar innmelding. PostgreSQL endrar metadata utan å skrive om dei delte tabellane og avbryt ei låseventing etter to sekund.
 
+**Status 30. desember 2026:** 0071 vart køyrd mot den delte databasen då
+migreringsimaget for skjema 86 gjekk ut i canary. Det var ikkje meininga.
+Databasen manglar MD5, og standardverdien i 0071 brukte `md5()`. Kvar skriving
+til `channel_memberships` og `circle_memberships` feila då, og ingen kom inn i
+Sprøyt, verken i canary eller produksjon. Migrering 0087 byter `md5()` med
+`gen_random_uuid()`. Familieflyten er framleis ikkje aktivert.
+
 Tilbakeføring deaktiverer nye kall, bevarer meldingar og køyrer ingen destruktiv
 databaserollback. Ingen produksjonsendring er del av denne planleggingsrunden.
 

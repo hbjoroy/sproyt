@@ -493,6 +493,38 @@ async fn postgres_contract() {
     verify_contract(Fixture::new(Some(pool)).await).await;
 }
 #[tokio::test]
+async fn postgres_schema_never_calls_md5() {
+    let Ok(url) = std::env::var("SPROYT_POSTGRES_TEST_URL") else {
+        eprintln!("skipping PostgreSQL md5 check: SPROYT_POSTGRES_TEST_URL unset");
+        return;
+    };
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(4)
+        .connect(&url)
+        .await
+        .unwrap();
+    // The live server has no MD5. A default or function that calls it installs
+    // cleanly and then fails on the first write.
+    Fixture::new(Some(pool.clone())).await;
+    let users: Vec<String> = sqlx::query_scalar(
+        "select 'default on '||adrelid::regclass::text from pg_attrdef
+           where pg_get_expr(adbin,adrelid) ~* '\\mmd5\\s*\\('
+         union all
+         select 'function '||oid::regprocedure::text from pg_proc
+           where pronamespace='public'::regnamespace and prosrc ~* '\\mmd5\\s*\\('
+         union all
+         select 'index '||indexrelid::regclass::text from pg_index
+           where pg_get_indexdef(indexrelid) ~* '\\mmd5\\s*\\('",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(
+        users.is_empty(),
+        "md5() is unavailable in production: {users:?}"
+    );
+}
+#[tokio::test]
 async fn authorization_is_single_use_bound_to_actor_and_verified_identity() {
     let f = Fixture::new(None).await;
     assert_eq!(
