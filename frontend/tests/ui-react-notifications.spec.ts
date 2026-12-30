@@ -92,8 +92,9 @@ for (const edition of ["Kretsrom", "editorial"] as const) test(`${edition} chang
   await page.goto("/?participant=playwright-preview-channel-notifications&ui=react", { waitUntil: "domcontentloaded" });
   const preview = page.locator("#sproyt-react-preview");
   await expect(page.locator("#status")).toHaveText(/Tilkopla/, { timeout: 15_000 });
+  // Which layout is shown can only be read once the page has been drawn.
+  await expect(preview.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
   if (edition === "Kretsrom") {
-    await expect(preview.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
     await openChannelMenu(preview);
   } else if (await preview.locator(".sp-sproyt-brand-action").isVisible()) {
     await preview.getByRole("button", { name: "Samtalar", exact: true }).click();
