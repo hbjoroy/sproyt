@@ -1,3 +1,4 @@
+import { exactTime, longDate } from "../../event-time";
 import { KretsromContext, KretsromLayout } from "./kretsrom-layout";
 import { Fragment, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode, Ref } from "react";
@@ -108,10 +109,7 @@ function kretsromDayLabel(sentAt: string) {
   yesterday.setDate(today.getDate() - 1);
   const relative = date.toDateString() === today.toDateString() ? "I dag"
     : date.toDateString() === yesterday.toDateString() ? "I går" : "";
-  const label = date.toLocaleDateString(["nn-NO", "nb-NO"], {
-    weekday: "long", day: "numeric", month: "short",
-    ...(date.getFullYear() !== today.getFullYear() && { year: "numeric" })
-  });
+  const label = longDate(sentAt, today);
   return relative ? `${relative} · ${label}` : label;
 }
 
@@ -165,7 +163,7 @@ export function ConversationTimeline(props: TimelineProps) {
 export type MessagePresentation = Pick<TimelineProps, "formatTime" | "formatAuthor" | "hasPersonCard" | "earlyAdopter" | "renderAuthorStatus" | "renderContent" | "renderActions" | "renderReactions" | "renderThreadSummary" | "messageStatus" | "onReactionRequest">;
 
 export function formatMessageDateTime(sentAt: string): string {
-  return new Date(sentAt).toLocaleString(["nn-NO", "nb-NO"], { dateStyle: "full", timeStyle: "medium" });
+  return exactTime(sentAt);
 }
 
 /** The thread parent uses the same safe rendering and permission policy as replies. */

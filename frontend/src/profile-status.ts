@@ -1,3 +1,4 @@
+import { eventMoment, longDate } from "./event-time";
 import type { UserProfile } from "./types";
 
 export type StatusLength = "open" | "hour" | "four-hours" | "today" | "week";
@@ -28,10 +29,10 @@ export function statusEnd(length: StatusLength, now = new Date()): string | null
 }
 
 export function statusEndLabel(expiresAt: string, now = new Date()): string {
-  const end = new Date(expiresAt), locale = ["nn-NO", "nb-NO"];
+  const end = new Date(expiresAt);
   const midnight = new Date(now); midnight.setHours(24, 0, 0, 0);
   if (end.getTime() === midnight.getTime()) return "til midnatt";
-  const time = end.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  const time = eventMoment(expiresAt)?.time ?? "";
   return end.toDateString() === now.toDateString() ? `til kl. ${time}`
-    : `til ${end.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })} kl. ${time}`;
+    : `til ${longDate(expiresAt, now)} kl. ${time}`;
 }

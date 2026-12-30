@@ -1,3 +1,4 @@
+import { eventMoment, longDate } from "../../event-time";
 import { Button, Status } from "@sproyt/ui/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CircleProcess, CircleProcessApi, ProcessStep } from "../../circle-processes";
@@ -38,7 +39,7 @@ export function ProcessRow({ process, definition, onOpenChange, canReadAssignee 
       <h4>Historikk</h4>
       {process.history.length ? <ol className="sp-circle-process-history">{process.history.map((event, index) => <li key={index}>
         <span>{event.name}</span><span>{statusName(event.status)}</span>
-        {event.occurred_at && !Number.isNaN(Date.parse(event.occurred_at)) && <time dateTime={event.occurred_at}>{new Intl.DateTimeFormat("nb-NO", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(event.occurred_at))}</time>}
+        {event.occurred_at && !Number.isNaN(Date.parse(event.occurred_at)) && <time dateTime={event.occurred_at}>{`${longDate(event.occurred_at)} kl. ${eventMoment(event.occurred_at)?.time}`}</time>}
       </li>)}</ol> : <p>Ingen historikk er registrert enno.</p>}
       {process.history_truncated && <p className="sp-help">Dette er eit utdrag av historikken.</p>}
     </div>

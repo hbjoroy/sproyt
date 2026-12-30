@@ -71,7 +71,7 @@ for (const change of ["channel", "disabled", "account", "access"] as const) test
   } else if (change === "access") {
     f.revoke(); await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await expect(f.composer).toHaveValue("Privat utkast");
   } else {
-    f.switchAccount(); await expect(f.context).toHaveCount(0);
+    f.switchAccount(); await expect(f.context).toHaveCount(0); f.accountSettled();
     const group = f.app.locator('[data-conversation-group="scope:shared"]');
     const disclosure = group.locator('.sp-product-nav-disclosure');
     if (await disclosure.getAttribute('aria-expanded') === 'false') await disclosure.click();

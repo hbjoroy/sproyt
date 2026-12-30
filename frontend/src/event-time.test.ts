@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { eventLeaf, eventMoment, eventWhen } from "./event-time";
+import { eventLeaf, eventMoment, eventWhen, exactTime, longDate } from "./event-time";
 
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const now = new Date("2027-01-02T12:00:00Z");
@@ -20,4 +20,11 @@ test("an unknown timezone shows what the server sent, and the calendar leaf keep
   assert.equal(eventWhen({ starts_at: "2027-01-09T09:00:00Z", ends_at: null, timezone: "Ukjend/Stad" }, now), "2027-01-09T09:00:00Z (Ukjend/Stad)");
   assert.deepEqual(eventLeaf(eventMoment("2027-05-17T10:00:00Z", "Europe/Oslo")!), { month: "mai", day: "17" });
   assert.deepEqual(eventLeaf(eventMoment("2027-01-09T10:00:00Z", "Europe/Oslo")!), { month: "jan.", day: "9" });
+});
+
+test("a day in the conversation is named in Nynorsk, with the year only when it is another one", () => {
+  assert.equal(longDate(new Date(2027, 0, 9, 12).toISOString(), now), "laurdag 9. januar");
+  assert.equal(longDate(new Date(2026, 11, 29, 12).toISOString(), now), "tysdag 29. desember 2026");
+  assert.equal(exactTime(new Date(2027, 0, 10, 8, 5, 7).toISOString()), "sundag 10. januar 2027 kl. 08:05:07");
+  assert.equal(longDate("ikkje ein dato", now), "");
 });

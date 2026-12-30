@@ -10,6 +10,7 @@ const date = "2026-01-01T00:00:00Z";
 const row = (id: string, sequence: number, body: string) => ({ id, channel_id: channel, parent_message_id: null, sequence, body, sent_at: date, sender_id: owner, sender_display_name: "Nora" });
 export async function eventComposerFixture(page: Page, deep = false, offPage = false, initialEnabled = true, topics = false, eventOverride?: Partial<{ title: string; code: string }>) {
   let owner = "events-viewer";
+  let leaving: string | undefined;
   const other = "00000000-0000-7000-8000-000000009921";
   const sends: { channel_id: string; body: string }[] = [];
   let rejectNext = false;
@@ -39,7 +40,9 @@ export async function eventComposerFixture(page: Page, deep = false, offPage = f
     const after = new URL(route.request().url()).searchParams.get("after");
     if (path.endsWith("/events")) collectionReads.push(after);
     if (offPage && after) return route.fulfill({ json: { events: [event], next_after: null, attention_count: 7, summary: summary() } });
-    expect(route.request().headers()["x-sproyt-account"]).toBe(owner);
+    // A request already on its way when the account changes keeps the identity it was sent with.
+    // After the change has settled, only the new account may ask.
+    expect(leaving === undefined ? [owner] : [owner, leaving]).toContain(route.request().headers()["x-sproyt-account"]);
     if (path.endsWith("/responses")) return route.fulfill({ json: { responses: [{ user_id: owner, display_name: "Nora", status: event.my_rsvp }], next_after: null } });
     if (path.endsWith("/references")) return route.fulfill({ json: { events: [event] } });
     if (path.endsWith("/messages")) return route.fulfill({ json: { messages: [row("match", 8, `**Rik melding** #arr:konsert\n\n[[media:${mediaId}|image/png|konsert.png]]`)], next_before: null } });
@@ -92,7 +95,7 @@ export async function eventComposerFixture(page: Page, deep = false, offPage = f
   if (enabled) await expect(app.getByRole("tab", { name: /Arrangement/ })).toBeVisible();
   else if (deep) await expect(app.getByRole("heading", { name: /Konsert med/, level: 2 })).toBeVisible();
   else await expect(app.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
-  return { app, sends, rejectNext: () => { rejectNext = true; }, switchAccount: () => { owner = "event-writer-b"; socket!.send(JSON.stringify({ protocol: "sproyt.chat.v1", type: "hello", payload: { participant_id: owner } })); }, changes, prefixes, collectionReads, getEvent: () => event, setSummary: (value: Record<string, unknown>) => { summaryOverride = value; }, revoke: () => { revoked = true; }, setEnabled(value: boolean) {
+  return { app, sends, rejectNext: () => { rejectNext = true; }, accountSettled: () => { leaving = undefined; }, switchAccount: () => { leaving = owner; owner = "event-writer-b"; socket!.send(JSON.stringify({ protocol: "sproyt.chat.v1", type: "hello", payload: { participant_id: owner } })); }, changes, prefixes, collectionReads, getEvent: () => event, setSummary: (value: Record<string, unknown>) => { summaryOverride = value; }, revoke: () => { revoked = true; }, setEnabled(value: boolean) {
     enabled = value; event = { ...event, events_enabled: value };
     socket!.send(JSON.stringify({ protocol: "sproyt.chat.v1", type: "circles_changed" }));
   } };
