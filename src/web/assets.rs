@@ -30,6 +30,7 @@ pub(crate) const SERVICE_WORKER: &str = include_str!("../../assets/service-worke
 pub(crate) const SHARE_INBOX: &str = include_str!("../../assets/share-inbox.js");
 pub(crate) const OFFLINE_HTML: &str = include_str!("../../assets/offline.html");
 pub(crate) const INDEX_HTML: &str = include_str!("../../assets/index.html");
+pub(crate) const FLAG_FONT: &[u8] = include_bytes!("../../assets/fonts/flags-v1.woff2");
 pub(crate) const WAVE_LOGO_192: &[u8] = include_bytes!("../../assets/sproyt-wave-icon-192.png");
 pub(crate) const WAVE_LOGO_512: &[u8] = include_bytes!("../../assets/sproyt-wave-icon-512.png");
 
@@ -164,6 +165,18 @@ fn static_asset(content_type: &'static str, content: &'static [u8]) -> axum::res
         .into_response()
 }
 
+/// Country flags for systems whose own emoji font has none. See frontend/src/ui/flag-font.ts.
+pub(crate) async fn flag_font() -> axum::response::Response {
+    (
+        [
+            (CONTENT_TYPE, "font/woff2"),
+            (CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        FLAG_FONT,
+    )
+        .into_response()
+}
+
 /// Versioned local sprites; no uploaded/user-supplied path is ever opened.
 pub(crate) async fn dice_sprite(Path(file): Path<String>) -> axum::response::Response {
     let bytes: &[u8] = match file.as_str() {
@@ -217,6 +230,22 @@ async fn dice_sprites_are_versioned_transparent_pngs_and_unknown_paths_are_rejec
         dice_sprite(Path("../secret".into())).await.status(),
         axum::http::StatusCode::NOT_FOUND
     );
+}
+
+#[tokio::test]
+async fn the_flag_font_is_a_small_cached_woff2() {
+    let response = flag_font().await;
+    assert_eq!(response.headers()[CONTENT_TYPE], "font/woff2");
+    assert!(
+        response.headers()[CACHE_CONTROL]
+            .to_str()
+            .unwrap()
+            .contains("immutable")
+    );
+    let bytes = axum::body::to_bytes(response.into_body(), 100 * 1024)
+        .await
+        .unwrap();
+    assert_eq!(&bytes[..4], b"wOF2");
 }
 
 #[cfg(test)]

@@ -454,7 +454,7 @@
     font-size: var(--sp-type-meta); line-height: 1.3; white-space: normal; overflow-wrap: anywhere;
   }
   .sp-mobile-conversation-name[hidden] { display: none; }
-  .sp-mobile-conversation-name > span { color: var(--sp-muted); font-family: var(--sp-meta-font, monospace); text-transform: uppercase; letter-spacing: .08em; }
+  .sp-mobile-conversation-name > span { color: var(--sp-muted); font-family: "Sproyt Flags", var(--sp-meta-font, monospace); text-transform: uppercase; letter-spacing: .08em; }
   .sp-header-primary { flex: 0 0 auto; gap: 0; }
   .sp-header-actions:has(.sp-mobile-conversation-context) .sp-header-primary > .sp-view-history { display: none; }
   .sp-header-panel { inset-inline: .5rem; width: auto; }

@@ -42,9 +42,9 @@
 .kr-byline .sp-message-early-adopter { background: transparent; border: 0; padding: 0; cursor: pointer; }
 .kr-body .sp-message-content > :first-child { margin-block-start: 0; }
 .kr-body .sp-message-content > :last-child { margin-block-end: 0; }
-.kr-actions .sp-kretsrom-action-label { display: inline; font: 12px/1.4 "Segoe UI", sans-serif; }
+.kr-actions .sp-kretsrom-action-label { display: inline; font: 12px/1.4 "Sproyt Flags", "Segoe UI", sans-serif; }
 .kr-actions .sp-message-primary-actions > .sp-button { width: auto; gap: 4px; color: var(--sp-muted); }
-.kr-room .sp-reading-boundary { display: flex; align-items: center; gap: 8px; margin: 6px 0; font: 12px/1.4 "Segoe UI",sans-serif; color: var(--kr-leaf); }
+.kr-room .sp-reading-boundary { display: flex; align-items: center; gap: 8px; margin: 6px 0; font: 12px/1.4 "Sproyt Flags", "Segoe UI",sans-serif; color: var(--kr-leaf); }
 .kr-room .sp-reading-boundary::after { content: ""; flex: 1; border-top: 1px solid var(--sp-line); }
 .kr-room .sp-reading-boundary :is(.sp-date,.sp-unread-boundary) { font: inherit; margin: 0; padding: 0; border: 0; letter-spacing: normal; text-transform: none; }
 .kr-room .sp-date::after { content: none; }
@@ -141,7 +141,7 @@
   .kr-directory .sp-product-nav-heading:not(:hover, :focus-within, :has(.sp-scope-action[aria-expanded=true])) .sp-product-nav-group-actions { opacity: 0; }
 }
 .kr-directory .sp-product-navigation { gap: 0; padding: 6px 8px 12px; }
-.kr-directory .sp-product-nav-heading .sp-product-nav-disclosure { padding: 4px 6px; gap: 5px; font: 600 15px "Segoe UI",sans-serif; }
+.kr-directory .sp-product-nav-heading .sp-product-nav-disclosure { padding: 4px 6px; gap: 5px; font: 600 15px "Sproyt Flags", "Segoe UI",sans-serif; }
 .kr-directory .sp-conversations { gap: 0; }
 .kr-directory .sp-conversation-row { display: flex; align-items: center; border: 0; }
 .kr-directory .sp-conversation-row .sp-conversation {
@@ -150,7 +150,7 @@
 }
 .kr-directory .sp-conversation-name { display: block; min-width: 0; text-align: start; }
 .kr-hash { color: var(--sp-muted); font-weight: 400; }
-.kr-excerpt { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px/1.42 "Segoe UI",sans-serif; color: var(--sp-muted); }
+.kr-excerpt { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px/1.42 "Sproyt Flags", "Segoe UI",sans-serif; color: var(--sp-muted); }
 .kr-shell .kr-layout[data-resizable-panels] { position: relative; grid-template-columns: var(--sp-sidebar-width) minmax(0, 1fr); }
 @container sp-app (600px < width <= 900px) {
   .kr-shell .kr-layout { grid-template-columns: clamp(232px, 30%, 264px) minmax(0,1fr); }
@@ -167,7 +167,7 @@
 /* The outlined count sits inside a larger, independent tap target. */
 .kr-footer .sp-reaction-count {
   display: inline-flex; align-items: center; padding: 1px 6px; border: 1px solid var(--sp-line);
-  border-radius: 999px; background: var(--sp-chrome); color: var(--sp-text); font: 12px/16px "Segoe UI",sans-serif;
+  border-radius: 999px; background: var(--sp-chrome); color: var(--sp-text); font: 12px/16px "Sproyt Flags", "Segoe UI",sans-serif;
 }
 .kr-footer [aria-pressed=true] .sp-reaction-count { border-color: color-mix(in srgb, var(--sp-on-accent) 50%, var(--sp-accent)); background: var(--sp-accent); color: var(--sp-on-accent); }
 #sproyt-react-preview .kr-footer :is(.sp-message-primary-actions, .sp-reaction-badge-wrap) > .sp-button {
@@ -206,7 +206,7 @@
     flex-basis: 100%; margin-block: 2px; padding-inline: 4px; border-block: 1px solid var(--sp-line);
   }
   #sproyt-react-preview [data-mobile-actions=open] .kr-footer .sp-message-primary-actions > .sp-button { min-height: 44px; min-width: 44px; margin-block: 0; }
-  [data-mobile-actions=open] .kr-mobile-more-label { display: inline; font: 12px/1.4 "Segoe UI", sans-serif; }
+  [data-mobile-actions=open] .kr-mobile-more-label { display: inline; font: 12px/1.4 "Sproyt Flags", "Segoe UI", sans-serif; }
   [data-mobile-actions=open] .kr-mobile-more-label + span { display: none; }
   [data-mobile-actions] .sp-media-open { -webkit-touch-callout: none; }
 }
