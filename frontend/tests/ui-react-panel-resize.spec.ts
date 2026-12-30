@@ -173,9 +173,13 @@ test("cancelled drag and missing local storage keep resize usable", async ({ pag
   await sidebar.evaluate(element => element.releasePointerCapture(Number(element.getAttribute("data-test-pointer"))));
   await page.mouse.move(capture.x - 80, capture.y + 200);
   await expect(app.locator(".sp-workspace, .kr-layout")).not.toHaveAttribute("data-panel-dragging");
-  const stopped = await sidebar.getAttribute("aria-valuenow");
+  // The width is applied when the drag ends; the handle's number follows with the next render.
+  const stopped = await app.locator(".sp-workspace, .kr-layout").evaluate(element =>
+    String(parseInt((element as HTMLElement).style.getPropertyValue("--sp-sidebar-width"), 10)));
+  expect(Number(stopped)).toBeLessThan(420);
+  await expect(sidebar).toHaveAttribute("aria-valuenow", stopped);
   await page.mouse.move(capture.x - 160, capture.y + 200); await page.mouse.up();
-  await expect(sidebar).toHaveAttribute("aria-valuenow", stopped!);
+  await expect(sidebar).toHaveAttribute("aria-valuenow", stopped);
 });
 
 for (const panel of ["sidebar", "thread"] as const) {
