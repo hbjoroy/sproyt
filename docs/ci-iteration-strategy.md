@@ -33,9 +33,9 @@ across eight and four isolated jobs. The selector gives each job whole spec file
 so that measured time, not test count, is even.
 [browser-timings.json](../tools/browser-timings.json) holds the seconds per file.
 It never decides what runs: an unmeasured spec counts as an average one and is
-still scheduled. Refresh it from the browser artifacts of one complete green run
-when the jobs drift apart:
-`python3 tools/summarize-browser-tests.py --update-timings <results.json> ...`.
+still scheduled. When the jobs drift apart, refresh it from one complete green
+run, using either the twelve job logs or the `results.json` artifacts:
+`python3 tools/summarize-browser-tests.py --update-timings <file> ...`.
 Checks that differ only in size or theme share one page: one test with a
 `test.step` per variant and `showAs` from
 [variants.ts](../frontend/tests/support/variants.ts). Keep separate tests for

@@ -1,8 +1,10 @@
 """Check selection, isolation and publication gates before using CI output."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -109,7 +111,6 @@ class BrowserShardTests(unittest.TestCase):
         script = '\n'.join(line[10:] for line in shell.splitlines() if line.startswith('          '))
         # Exercise the actual aggregate gate script, including failure/cancel cases.
         if sys.platform != 'win32':
-            import os
             for selection, result, expected in [('none', 'skipped', 0), ('full', 'success', 0),
                     ('full', 'failure', 1), ('full', 'cancelled', 1), ('full', 'skipped', 1),
                     ('none', 'failure', 1), ('', 'skipped', 1)]:
@@ -137,6 +138,30 @@ class BrowserShardTests(unittest.TestCase):
             with self.subTest(heart_publication_condition=condition):
                 self.assertIn(condition, heart_publish)
 
+
+    def test_timings_refresh_from_a_report_and_from_a_job_log(self):
+        spec = lambda file, project, *ms: {'file': file, 'title': 't', 'tests': [
+            {'projectName': project, 'status': 'expected', 'results': [{'duration': value} for value in ms]}]}
+        report = {'suites': [{'specs': [spec('a.spec.ts', 'chromium', 1500, 700)],
+                              'suites': [{'specs': [spec('a.spec.ts', 'chromium', 900), spec('b.spec.ts', 'webkit-iphone', 20)]}]}]}
+        script = ROOT / 'tools/summarize-browser-tests.py'
+        with tempfile.TemporaryDirectory() as directory:
+            tools = Path(directory) / 'tools'
+            tools.mkdir()
+            shutil.copy(script, tools)
+            source = Path(directory) / 'results.json'
+            source.write_text(json.dumps(report), encoding='utf-8')
+            env = {key: value for key, value in os.environ.items() if key != 'GITHUB_STEP_SUMMARY'}
+            shown = subprocess.run([sys.executable, '-B', str(script), str(source)], env=env, check=True, capture_output=True, text=True).stdout
+            log = Path(directory) / 'job.txt'
+            log.write_text(''.join(f'2026-01-01T00:00:00.0Z {line}\n' for line in shown.splitlines()), encoding='utf-8')
+            for given in (source, log):
+                with self.subTest(given=given.name):
+                    subprocess.run([sys.executable, '-B', str(tools / script.name), '--update-timings', str(given)], check=True)
+                    self.assertEqual(json.loads((tools / 'browser-timings.json').read_text()),
+                                     {'chromium': {'a.spec.ts': 3}, 'webkit-iphone': {'b.spec.ts': 1}})
+            log.write_text('no timings here\n', encoding='utf-8')
+            self.assertNotEqual(subprocess.run([sys.executable, '-B', str(tools / script.name), '--update-timings', str(log)], capture_output=True).returncode, 0)
 
     def test_browser_server_builds_beside_quality_and_never_replaces_its_cache(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
