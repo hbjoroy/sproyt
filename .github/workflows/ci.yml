@@ -691,7 +691,8 @@ jobs:
 
   delivery-arm64:
     name: ARM64 / ${{ matrix.component }}
-    needs: [changes, quality]
+    # Builds beside the quality job and pushes nothing. Publication requires both.
+    needs: changes
     if: >-
       needs.changes.outputs.deliver == 'true' &&
       ((github.event_name == 'workflow_dispatch' && (!inputs.publish_heart_image || inputs.publish_image)) ||

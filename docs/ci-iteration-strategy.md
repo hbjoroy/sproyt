@@ -45,7 +45,8 @@ fresh start. Chromium covers widths from 1000 px; `sizesHere` and
 Bounded browser selections run in Chromium and intersect with the maintained
 WebKit suite. A separate job builds the frontend and browser server once for all
 shards, beside the quality job, so browsers start without waiting for the Rust
-checks. The browser gate and publication still require both. Each job installs its selected engine, uses the same-run artifact and
+checks. The browser gate and publication still require both. The ARM64 images also
+build beside the quality job and are pushed only after every gate. Each job installs its selected engine, uses the same-run artifact and
 starts its own temporary SQLite database and server. Keep one worker per job
 because tests within a file can share server state. Retain timing reports on
 every run and reports on failure. Tests run without traces. When a shard fails,

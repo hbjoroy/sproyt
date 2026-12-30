@@ -184,6 +184,18 @@ class BrowserShardTests(unittest.TestCase):
         # Browsers may start first, but a failed quality job still closes the gate.
         self.assertIn('needs: [changes, quality, browser]', gate)
 
+    def test_arm64_builds_beside_quality_but_only_publication_pushes(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        arm64 = workflow.split('  delivery-arm64:\n', 1)[1].split('  publish-image:\n', 1)[0]
+        self.assertIn('    needs: changes\n', arm64)
+        self.assertIn('          push: false\n', arm64)
+        self.assertNotIn('docker push', arm64)
+        self.assertNotIn('environment:', arm64)
+        publish = workflow.split('  publish-image:\n', 1)[1].split('    strategy:', 1)[0]
+        for job in ('quality', 'browser-gate', 'delivery-arm64'):
+            self.assertIn(f"needs.{job}.result == 'success'", publish)
+            self.assertIn(f'      - {job}\n', publish)
+
     def test_database_job_publication_guards_require_success_or_explicit_scope_skip(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
         publish = workflow.split('  publish-image:\n', 1)[1].split('    runs-on:', 1)[0]
