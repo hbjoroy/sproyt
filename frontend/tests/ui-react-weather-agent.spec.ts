@@ -71,7 +71,7 @@ async function backToList(page: Page, dialog: Locator) {
   if (!await newAgent.isVisible()) {
     // Internal skill edits replace the current agent entry. One visible Back
     // from its overview must return to the original list after any saves.
-    await expect(dialog.getByRole("button", { name: "Oppførsel", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Namn og svarstil", exact: true })).toBeVisible();
     expect(new URL(page.url()).searchParams.get("channel")).toBe(channel);
     await dialog.locator(".sp-workspace-page-header").getByRole("button").click();
   }
@@ -86,10 +86,10 @@ async function createAgent(page: Page, dialog: Locator) {
   await expect(dialog.getByRole("textbox")).toHaveCount(3);
   await expect(dialog.getByRole("checkbox")).toHaveCount(0);
   await dialog.getByRole("textbox", { name: "Namn", exact: true }).fill("Ny hjelpar");
-  await dialog.getByRole("textbox", { name: "Triggerord eller -frasar, eitt per linje", exact: true }).fill("hjelp");
-  await dialog.getByRole("textbox", { name: "Stikkord og svarføringar, eitt per linje", exact: true }).fill("Svar kort");
+  await dialog.getByRole("textbox", { name: "Ord som vekkjer agenten", exact: true }).fill("hjelp");
+  await dialog.getByRole("textbox", { name: "Slik skal agenten svare", exact: true }).fill("Svar kort");
   await dialog.getByRole("button", { name: "Opprett agent", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Slå på Ny hjelpar", exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("switch", { name: "På i Vêrkrets", exact: true })).toBeDisabled();
 }
 function onlyPart(input: Record<string, unknown>, part: string) {
   for (const optional of ["memory_enabled", "vision_enabled", "image_generation", "weather", "sea_temperature", "ferry_port"])
@@ -116,7 +116,7 @@ test("agent image opt-in requires identity, preserves a failed save and can be d
   await dialog.getByRole("button", { name: "Hent lagra oppsett", exact: true }).click();
   await expect(identity).toHaveValue("maria-v1"); await expect(occasional).toBeChecked();
   await save.click();
-  await expect(dialog.getByRole("button", { name: "Oppførsel", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Namn og svarstil", exact: true })).toBeVisible();
   expect(updates[0]).toEqual(updates[1]);
   expect(updates[1]).toMatchObject({ image_generation: { identity_id: "maria-v1", enabled: true, occasional: true }, revision: 3 });
   onlyPart(updates[1], "image_generation");
@@ -128,7 +128,7 @@ test("agent image opt-in requires identity, preserves a failed save and can be d
   await expect(enabled).toBeEnabled(); await expect(occasional).toBeDisabled();
   await expect(identity).toBeDisabled();
   await enabled.uncheck(); await save.click();
-  await expect(dialog.getByRole("button", { name: "Oppførsel", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Namn og svarstil", exact: true })).toBeVisible();
   expect(updates[2]).toMatchObject({ image_generation: { identity_id: "maria-v1", enabled: false, occasional: false }, revision: 4 });
   onlyPart(updates[2], "image_generation");
   await createAgent(page, dialog);
@@ -162,16 +162,16 @@ test("fixed weather settings preserve edits through failure, reject invalid coor
   await dialog.getByRole("button", { name: "Hent lagra oppsett", exact: true }).click();
   await expect(location).toHaveValue("  Parikia  "); await expect(latitude).toHaveValue("37.085");
   await save.click();
-  await expect(dialog.getByRole("button", { name: "Oppførsel", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Namn og svarstil", exact: true })).toBeVisible();
   expect(updates).toHaveLength(2); expect(updates[0]).toEqual(updates[1]);
   expect(updates[1]).toMatchObject({ weather: { location: "Parikia", latitude: 37.085, longitude: 25.148 }, revision: 3, enabled: false });
   onlyPart(updates[1], "weather");
   await skill(dialog, "Vêr");
   await expect(location).toHaveValue("Parikia"); await expect(latitude).toHaveValue("37.085");
-  await dialog.getByRole("button", { name: "Tilbake", exact: true }).click();
+  await dialog.locator(".sp-workspace-page-header").getByRole("button").click();
   await skill(dialog, "Bilettolking");
   await expect(vision).not.toBeChecked(); await vision.check(); await save.click();
-  await expect(dialog.getByRole("button", { name: "Oppførsel", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Namn og svarstil", exact: true })).toBeVisible();
   expect(updates[2]).toMatchObject({ vision_enabled: true, revision: 4, enabled: false });
   onlyPart(updates[2], "vision_enabled");
   await createAgent(page, dialog);
@@ -181,10 +181,10 @@ test("fixed weather settings preserve edits through failure, reject invalid coor
   await expect(location).toHaveValue("Parikia"); await expect(latitude).toHaveValue("37.085"); await expect(longitude).toHaveValue("25.148");
   await expect(dialog).toContainText("Vêrtenesta er ikkje konfigurert.");
   await dialog.getByRole("button", { name: "Forkast endringar", exact: true }).click();
-  await dialog.getByRole("button", { name: "Tilbake", exact: true }).click();
+  await dialog.locator(".sp-workspace-page-header").getByRole("button").click();
   await skill(dialog, "Bilettolking");
   await expect(vision).not.toBeChecked(); await expect(vision).toBeEnabled();
-  await dialog.getByRole("button", { name: "Tilbake", exact: true }).click();
+  await dialog.locator(".sp-workspace-page-header").getByRole("button").click();
   await backToList(page, dialog);
   await dialog.getByRole("button", { name: "Vêrven", exact: true }).click();
   disableVision(); await page.reload();
@@ -192,7 +192,7 @@ test("fixed weather settings preserve edits through failure, reject invalid coor
   await expect(vision).toBeChecked(); await expect(vision).toBeEnabled();
   await expect(dialog).toContainText("Bilettolking er ikkje tilgjengeleg i dette oppsettet");
   await vision.uncheck(); await expect(vision).toBeDisabled(); await save.click();
-  await expect(dialog.getByRole("button", { name: "Oppførsel", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Namn og svarstil", exact: true })).toBeVisible();
   expect(updates[3]).toMatchObject({ vision_enabled: false, revision: 5 });
   onlyPart(updates[3], "vision_enabled");
 });

@@ -92,10 +92,10 @@ test("agent handoff bounds recipients, preserves failed drafts, and refreshes so
   expect(updates[0]).toEqual(updates[1]);
   expect(updates[1]).toMatchObject({ revision: 0, target_agent_ids: [id(1), id(2), id(3), id(4)] });
   expect(sourceReads).toContain(4);
-  await dialog.getByRole("button", { name: "Oppførsel", exact: true }).click();
-  await dialog.getByRole("textbox", { name: "Stikkord og svarføringar, eitt per linje", exact: true }).fill("Svar kort og presist");
+  await dialog.getByRole("button", { name: "Namn og svarstil", exact: true }).click();
+  await dialog.getByRole("textbox", { name: "Slik skal agenten svare", exact: true }).fill("Svar kort og presist");
   await dialog.getByRole("button", { name: "Lagre endringar", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Oppførsel", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Namn og svarstil", exact: true })).toBeVisible();
   expect(normalUpdates[0]).toMatchObject({ revision: 4, response_phrases: ["Svar kort og presist"] });
   for (const skill of ["memory_enabled", "vision_enabled", "image_generation", "weather", "sea_temperature", "ferry_port"]) expect(normalUpdates[0]).not.toHaveProperty(skill);
   expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
@@ -108,7 +108,7 @@ test("handoff remains unconfigured when unavailable and leaves ordinary agent ma
   await expect(dialog).toContainText("Videresending er ikkje tilgjengeleg");
   await expect(dialog.getByRole("button", { name: "Lagre videresending", exact: true })).toBeDisabled();
   await dialog.getByRole("button", { name: "Avbryt videresending", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Oppførsel", exact: true })).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: "Namn og svarstil", exact: true })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(dialog.getByRole("button", { name: "Ny agent", exact: true })).toBeEnabled();
   expect(updates).toHaveLength(0);

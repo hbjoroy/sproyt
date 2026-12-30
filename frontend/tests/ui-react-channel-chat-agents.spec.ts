@@ -77,21 +77,22 @@ test("circle setup exposes the disabled agent and private channel access togethe
   const server = await fixture(page, true);
   const dialog = await openCircleAgents(page);
   await expect(dialog).toContainText(/Avslått\s*[–—-]\s*svarar ikkje/u);
-  await dialog.getByRole("button", { name: "Kanaltilgang", exact: true }).click();
+  await dialog.getByRole("button", { name: "Agentar i kvar kanal", exact: true }).click();
   await expect(dialog.getByLabel("Kanal", { exact: true })).toHaveValue(channel);
-  await expect(dialog.getByRole("checkbox", { name: /Kanalhjelpar/ })).not.toBeChecked();
+  await expect(dialog.getByRole("switch", { name: /Kanalhjelpar/ })).not.toBeChecked();
   await expect(dialog).toContainText("må også slåast på");
   await page.keyboard.press("Escape");
   await dialog.getByRole("button", { name: "Kanalhjelpar", exact: true }).click();
   await expect(dialog).toContainText("@Kanalhjelpar");
-  await dialog.getByRole("button", { name: "Slå på Kanalhjelpar", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Slå av Kanalhjelpar", exact: true })).toBeEnabled();
+  await dialog.getByRole("switch", { name: "På i Testkrets", exact: true }).click();
+  await expect(dialog.getByRole("switch", { name: "På i Testkrets", exact: true })).toBeEnabled();
+  await expect(dialog.getByRole("switch", { name: "På i Testkrets", exact: true })).toBeChecked();
   expect(server.agentUpdates).toEqual([{ display_name: "Kanalhjelpar", trigger_words: ["God morgen"],
     response_phrases: ["Ver venleg"], enabled: true, revision: 1 }]);
-  await expect(dialog).toContainText("Ingen kanaltilgang");
+  await expect(dialog).toContainText("ikkje sleppt inn");
   await dialog.getByRole("button", { name: "Endre kanaltilgang", exact: true }).click();
   await expect(dialog).not.toContainText("Avslått i kretsen");
-  await expect(dialog.getByRole("checkbox", { name: "Kanalhjelpar", exact: true })).not.toBeChecked();
+  await expect(dialog.getByRole("switch", { name: "Kanalhjelpar", exact: true })).not.toBeChecked();
   expect(server.updates).toEqual([]);
   expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 });
@@ -102,12 +103,13 @@ test("failed activation retains confirmed state and can reload a new revision be
   server.failToggle();
   const dialog = await openCircleAgents(page);
   await dialog.getByRole("button", { name: "Kanalhjelpar", exact: true }).click();
-  await dialog.getByRole("button", { name: "Slå på Kanalhjelpar", exact: true }).click();
+  await dialog.getByRole("switch", { name: "På i Testkrets", exact: true }).click();
   await expect(dialog).toContainText("Avslått i kretsen");
-  await expect(dialog.getByRole("button", { name: "Slå på Kanalhjelpar", exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("switch", { name: "På i Testkrets", exact: true })).toBeDisabled();
   await dialog.getByRole("button", { name: "Hent lagra oppsett", exact: true }).click();
-  await dialog.getByRole("button", { name: "Slå på Kanalhjelpar", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Slå av Kanalhjelpar", exact: true })).toBeEnabled();
+  await dialog.getByRole("switch", { name: "På i Testkrets", exact: true }).click();
+  await expect(dialog.getByRole("switch", { name: "På i Testkrets", exact: true })).toBeEnabled();
+  await expect(dialog.getByRole("switch", { name: "På i Testkrets", exact: true })).toBeChecked();
   expect(server.agentUpdates.map(input => input.revision)).toEqual([1, 2]);
 });
 
@@ -127,7 +129,7 @@ test("private channel selection keeps confirmed checkbox state during errors, re
   await expect(composer).toBeEnabled();
   await composer.fill("Utkastet skal stå");
   let dialog = await openAgents(page);
-  const choice = dialog.getByRole("checkbox", { name: "Kanalhjelpar", exact: true });
+  const choice = dialog.getByRole("switch", { name: "Kanalhjelpar", exact: true });
   await expect(choice).not.toBeChecked();
   await expect(dialog).toContainText("dei siste 20 minutta");
   const bounds = await dialog.boundingBox();

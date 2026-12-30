@@ -106,13 +106,12 @@ export function AgentHandoff({ api, circleId, source, agents, onClose, onSaved, 
   };
   return <section className="sp-circle-agent-form" aria-label={`Videresending frå ${source.displayName}`}>
     <h3>Videresending frå {source.displayName}</h3>
-    <p>Agenten kan sende den opphavlege førespurnaden vidare til ein annan agent i same kanal. Mottakaren må ha eigen tilgang til kanalen og brukar sine eigne verktøy. Agentane lagar ikkje nye deloppgåver for kvarandre.</p>
-    <p>Førebels gjeld dette berre nye førespurnader sende gjennom canary. Ingen mottakarar er valde automatisk.</p>
+    <p className="sp-help">{source.displayName} kan sende eit spørsmål vidare til ein annan agent i same kanal. Mottakaren må sjølv vere sleppt inn i kanalen, og brukar sine eigne ferdigheiter. Førebels verkar dette berre i prøveutgåva av Sprøyt.</p>
     {loading ? <Status>Lastar videresending …</Status> : <>
       {policy && !policy.available && <Status>Videresending er ikkje tilgjengeleg i dette miljøet enno.</Status>}
       {policy && <>
-        <fieldset disabled={saving || loading || !policy.available || conflict} style={{ minWidth: 0 }}>
-          <legend>Mottakarar, opptil fire</legend>
+        <fieldset className="sp-agent-editor-fields" disabled={saving || loading || !policy.available || conflict}>
+          <legend className="sp-label">Mottakarar, opptil fire</legend>
           {eligible.length === 0 && <p>Ingen andre aktive agentar i kretsen enno.</p>}
           {eligible.map(agent => <CheckField key={agent.agentId} label={agent.displayName} checked={targets.includes(agent.agentId)}
               disabled={!targets.includes(agent.agentId) && targets.length >= 4}
@@ -123,7 +122,7 @@ export function AgentHandoff({ api, circleId, source, agents, onClose, onSaved, 
           <TextAreaField label="Når bør agenten sende vidare? (valfritt)" id="circle-agent-handoff-guidance" rows={3} maxLength={1000} value={guidance}
             onChange={event => edit({ guidance: event.target.value })} />
         </fieldset>
-        <p>Fjern alle mottakarane for å stoppe nye videresendingar. Førespurnader som alt er sende, kan bli fullførte dersom mottakaren framleis har tilgang.</p>
+        <p className="sp-help">Vel ingen for å stoppe videresendinga. Spørsmål som alt er sende, kan framleis bli svara på.</p>
       </>}
     </>}
     {error && <Status tone="error">{error}</Status>}
@@ -134,11 +133,11 @@ export function AgentHandoff({ api, circleId, source, agents, onClose, onSaved, 
       <Button disabled={saving || loading || needsRead} onClick={() => edit({ conflict: false, notice: "Utkastet er behalde. Lagre for å bruke endringane." })}>Behald utkastet mitt</Button>
       <Button disabled={saving || loading || needsRead} onClick={() => { if (policy) edit({ targets: policy.targetAgentIds, guidance: policy.guidance, conflict: false }); }}>Bruk lagra oppsett</Button>
     </div>}
-    <div className="sp-row">
-      <Button disabled={saving} onClick={() => { if (session.current?.live && session.current.admitted()) onClose(); }}>Avbryt videresending</Button>
-      {(error || needsRead) && <Button disabled={saving || loading} onClick={() => { if (session.current?.admitted()) setReload(value => value + 1); }}>Hent lagra oppsett</Button>}
-      <Button busy={saving} disabled={saving || loading || needsRead || conflict || !policy?.available || unavailable.length > 0 || targets.length > 4 || [...guidance].length > 1000}
+    <div className="sp-agent-editor-footer">
+      <Button variant="primary" busy={saving} disabled={saving || loading || needsRead || conflict || !policy?.available || unavailable.length > 0 || targets.length > 4 || [...guidance].length > 1000}
         onClick={() => { void save(); }}>Lagre videresending</Button>
+      {(error || needsRead) && <Button disabled={saving || loading} onClick={() => { if (session.current?.admitted()) setReload(value => value + 1); }}>Hent lagra oppsett</Button>}
+      <Button variant="quiet" disabled={saving} onClick={() => { if (session.current?.live && session.current.admitted()) onClose(); }}>Avbryt videresending</Button>
     </div>
   </section>;
 }

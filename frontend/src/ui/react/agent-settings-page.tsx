@@ -1,5 +1,5 @@
 import { DestinationPage } from "./workspace-page";
-import { Button, SelectField, Status } from "@sproyt/ui/react";
+import { Button, CheckField, SelectField, Status } from "@sproyt/ui/react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CircleChatAgent, CircleChatAgentApi, ChannelChatAgents } from "../../chat-agents";
 import type { Channel } from "../../types";
@@ -8,19 +8,26 @@ import { AgentHandoff } from "./agent-handoff";
 import { ChannelChatAgentsPanel } from "./channel-chat-agents";
 import { AgentSettingsDrafts, type AgentEditorPart } from "./agent-settings-drafts";
 import { AgentSettingsEditor, agentPartTitles, type AgentCatalogue } from "./agent-settings-editor";
-import { SettingsContext, SettingsRow, SettingsSection, SettingsSummary } from "./settings-presentation";
+import { Icon } from "./icons";
+import { SettingsRow, SettingsSection, SettingsSummary } from "./settings-presentation";
 
 type AgentTarget = Extract<ManagementTarget, { kind: "chat-agents" }>;
 const errorText = (cause: unknown) => cause instanceof Error ? cause.message : "Kunne ikkje hente oppsettet.";
 const editorParts = Object.keys(agentPartTitles) as AgentEditorPart[];
 
+/** «@Turpraten, «tur» eller «fjell»», shortened when the list is long. */
+const wakesOn = (agent: CircleChatAgent) => {
+  const words = [`@${agent.displayName}`, ...agent.triggerWords.slice(0, 2).map(word => `«${word}»`)], more = agent.triggerWords.length - 2;
+  return more > 0 ? `${words.join(", ")} og ${more} til` : words.length === 1 ? words[0]! : `${words.slice(0, -1).join(", ")} eller ${words.at(-1)}`;
+};
+
 /** Read one circle list, then details for the addressed agent. Channel access
  * is fetched for one selected channel, never as an agent/channel matrix. */
 export function CircleChatAgentsDialog({ api, circleId, circleName, channels = [], target, onNavigate, onClose,
-  drafts: providedDrafts, ownerId, admitted = () => true, role = "owner", preferredChannelId }: {
+  drafts: providedDrafts, ownerId, admitted = () => true, preferredChannelId }: {
   api: CircleChatAgentApi; circleId: string; circleName: string; channels?: readonly Channel[];
   target?: AgentTarget; onNavigate?: (target: AgentTarget, mode?: "push" | "replace") => void; onClose(): void;
-  drafts?: AgentSettingsDrafts; ownerId?: string; admitted?: () => boolean; role?: string; preferredChannelId?: string;
+  drafts?: AgentSettingsDrafts; ownerId?: string; admitted?: () => boolean; preferredChannelId?: string;
 }) {
   const [localTarget, setLocalTarget] = useState<AgentTarget>({ kind: "chat-agents", circleId });
   const [channelChoiceTouched, setChannelChoiceTouched] = useState(false);
@@ -103,13 +110,13 @@ export function CircleChatAgentsDialog({ api, circleId, circleName, channels = [
   };
   const skillDetail = (item: CircleChatAgent, part: AgentEditorPart) => {
     switch (part) {
-      case "memory": return item.memoryEnabled ? "Tillate for agenten · kvar brukar vel eige samtykke" : "Av";
+      case "memory": return item.memoryEnabled ? "På · kvar og ein vel sjølv om agenten får hugse" : "Av";
       case "vision": return item.visionEnabled ? item.visionAvailable ? "På" : "På · bilettolking er ikkje tilgjengeleg" : "Av";
       case "images": return item.imageGeneration?.enabled ? item.imageGenerationAvailable ? "På" : "På · biletskaping er ikkje tilgjengeleg" : "Av";
       case "weather": return item.weather ? `${item.weather.location}${catalogue?.weatherAvailable ? "" : " · manglar tenesteoppsett"}` : "Ingen fast stad";
       case "sea": return item.seaTemperature ? `${item.seaTemperature.locations.length} stader${catalogue?.seaTemperatureAvailable ? "" : " · manglar tenesteoppsett"}` : "Ingen stader valde";
       case "ferry": return item.ferryPort ? `Parikia, Paros${catalogue?.ferryAvailable ? "" : " · manglar tenesteoppsett"}` : "Av";
-      default: return "Namn, triggerfrasar og svarføringar";
+      default: return `Vaknar av ${wakesOn(item)}`;
     }
   };
   const channelPicker = <div className="sp-agent-channel-picker">
@@ -117,7 +124,7 @@ export function CircleChatAgentsDialog({ api, circleId, circleName, channels = [
       <option value="">Vel kanal</option>
       {managedChannels.map(channel => <option key={channel.id} value={channel.id}>{channel.name}{channel.kind === "private" ? " (privat)" : ""}</option>)}
     </SelectField>
-    {!managedChannels.length && <p>Ingen kanalar du kan administrere. Private kanalar krev eiga kanalrolle.</p>}
+    {!managedChannels.length && <p className="sp-help">Du styrer ingen kanalar her. I private kanalar må du vere eigar eller moderator i sjølve kanalen.</p>}
     {view.channelId && !selectedChannel && <Status>Du kan ikkje vise eller endre agenttilgang til den valde kanalen.</Status>}
   </div>;
 
@@ -150,12 +157,12 @@ export function CircleChatAgentsDialog({ api, circleId, circleName, channels = [
         drafts.requireRead(circleId, agent.agentId); await refresh();
         if (guard.current() && live.current && viewRef.current === key) openPart("overview");
       }} /> : <Status>Kunne ikkje opne utkastet. Fullfør eit anna uferdig agentutkast først.</Status>;
-  } else if (panel === "channels") content = <SettingsSection title="Kanaltilgang" description="Dette endrar kva agentar som får lese og svare i den valde kanalen.">
+  } else if (panel === "channels") content = <SettingsSection title={agent ? `Kvar ${agent.displayName} får svare` : "Agentar i kvar kanal"}>
     {channelPicker}
     {selectedChannel && <ChannelChatAgentsPanel key={selectedChannel.id} api={scopedApi} channelId={selectedChannel.id}
       privateChannel={selectedChannel.kind === "private"} agentId={agent?.agentId} />}
   </SettingsSection>;
-  else if (agent && panel === "skills") content = <SettingsSection title="Ferdigheiter" description="Opne éi ferdigheit om gongen. Lagring endrar berre den delen du arbeider med.">
+  else if (agent && panel === "skills") content = <SettingsSection title="Ferdigheiter">
     <div className="sp-agent-skill-list">{editorParts.filter(part => part !== "behaviour").map(part => <SettingsRow key={part} label={agentPartTitles[part]}
       detail={skillDetail(agent, part)} onClick={() => openPart(part)} />)}</div>
   </SettingsSection>;
@@ -163,49 +170,45 @@ export function CircleChatAgentsDialog({ api, circleId, circleName, channels = [
     let entry;
     try { entry = drafts.start(circleId, agent.agentId, agent); } catch { /* Reading remains possible when the draft workspace is full. */ }
     content = <>
-      <SettingsSection title="Aktivering">
-        <div className="sp-agent-activation"><span>I kretsen: <strong>{agent.enabled ? "På" : "Avslått"}</strong></span>
-          <Button variant="quiet" aria-label={`${agent.enabled ? "Slå av" : "Slå på"} ${agent.displayName}`} aria-pressed={agent.enabled}
-            disabled={pending || !entry || !!entry.needsRead || !!entry.conflicts.length || (!agent.enabled && !canActivate(agent))} onClick={() => void toggle(agent)}>{agent.enabled ? "Slå av" : "Slå på"}</Button>
-        </div>
-        {!agent.enabled && !canActivate(agent) && <p className="sp-agent-status-explanation">Agenten kan ikkje aktiverast med dette oppsettet enno. Kontroller modelloppsett og ferdigheiter nedanfor.</p>}
+      <div className="sp-agent-activation">
+        <CheckField toggle label={`På i ${circleName}`} hint={agent.enabled ? "Svarar i kanalane du slepp agenten inn i." : "Avslått i kretsen. Agenten svarar ingen stad."}
+          checked={agent.enabled} disabled={pending || !entry || !!entry.needsRead || !!entry.conflicts.length || (!agent.enabled && !canActivate(agent))} onChange={() => void toggle(agent)} />
+        {!agent.enabled && !canActivate(agent) && <p className="sp-help">Agenten kan ikkje slåast på enno, fordi noko han treng ikkje er sett opp. Sjå ferdigheitene nedanfor.</p>}
         {actionError?.agentId === agent.agentId && <Status tone="error">{actionError.message}</Status>}
-        {entry?.needsRead && <><p>Ei tidlegare endring må kontrollerast før du lagrar meir.</p><Button disabled={pending || loading} onClick={() => void refresh()}>Hent lagra oppsett</Button></>}
-      </SettingsSection>
+        {entry?.needsRead && <><p>Vi veit ikkje om den siste endringa vart lagra. Hent oppsettet før du endrar meir.</p><Button disabled={pending || loading} onClick={() => void refresh()}>Hent lagra oppsett</Button></>}
+      </div>
+      {drafts.isDirty(circleId, agent.agentId) && <Status>Du har endringar som ikkje er lagra. Dei ligg klare når du opnar delen dei høyrer til.</Status>}
       <SettingsSection title="Kan agenten svare her?">
         {channelPicker}
         {selectedChannel ? <AgentChannelStatus key={`${agent.agentId}:${selectedChannel.id}:${agent.revision}`} api={scopedApi} channel={selectedChannel} agent={agent}
           modelConfigured={catalogue.workerAvailable} admitted={() => guard.current()} onAccess={() => openPart("channels")} />
-          : <p className="sp-agent-status-explanation">Vel ein kanal for å kontrollere tilgangen. Ingen kanalval blir endra av å opne denne sida.</p>}
+          : <p className="sp-help">Vel ein kanal for å sjå om agenten får svare der.</p>}
       </SettingsSection>
       <SettingsSection title="Oppsett">
-        <SettingsRow label="Oppførsel" detail={`@${agent.displayName} · ${agent.triggerWords.length} triggerfrasar`} onClick={() => openPart("behaviour")} />
-        <SettingsRow label="Samarbeid" detail="Videresending til andre agentar" onClick={() => openPart("handoff")} />
+        <SettingsRow label={agentPartTitles.behaviour} detail={skillDetail(agent, "behaviour")} onClick={() => openPart("behaviour")} />
+        <SettingsRow label="Samarbeid" detail="Kven agenten kan sende spørsmål vidare til" onClick={() => openPart("handoff")} />
       </SettingsSection>
-      <SettingsSection title="Ferdigheiter" description="Vel ei ferdigheit for å endre oppsettet for heile kretsen.">
-        <div className="sp-agent-skill-shortcuts">{editorParts.filter(part => part !== "behaviour").map(part => <SettingsRow key={part}
+      <SettingsSection title="Ferdigheiter">
+        <div className="sp-agent-skill-list">{editorParts.filter(part => part !== "behaviour").map(part => <SettingsRow key={part}
           label={agentPartTitles[part]} detail={skillDetail(agent, part)} onClick={() => openPart(part)} />)}</div>
       </SettingsSection>
-      {drafts.isDirty(circleId, agent.agentId) && <Status>Du har eit uferdig utkast for denne agenten. Det blir teke vare på medan du navigerer i appen.</Status>}
     </>;
   } else content = <>
-    <p className="sp-agent-status-explanation">Vel ein agent for oppsett og kanaltilgang. Ein agent må både vere på i kretsen og ha tilgang til kanalen.</p>
-    {!catalogue.workerAvailable && <Status>Modelloppsett er ikkje aktivert i dette miljøet. Du kan framleis sjå og lagre agentoppsett.</Status>}
-    <SettingsSection title="Agentar">
-      {!catalogue.agents.length && <p>Ingen agentar her enno. Opprett ein agent med namn og nokre korte føringar.</p>}
-      <div className="sp-agent-overview-list">{catalogue.agents.map(item => <SettingsRow key={item.agentId} label={item.displayName}
-        detail={`${item.enabled ? "På i kretsen" : "Avslått – svarar ikkje"}${drafts.isDirty(circleId, item.agentId) ? " · uferdig utkast" : ""}`} onClick={() => openAgent(item.agentId)} />)}</div>
-      <Button onClick={() => openAgent("new", "behaviour")}>Ny agent</Button>
+    <p className="sp-help">Ein agent svarar når nokon nemner namnet eller eit av orda som vekkjer han. Han må vere på i kretsen og sleppt inn i kanalen.</p>
+    {!catalogue.workerAvailable && <Status>Språkmodellen er ikkje kopla til her, så ingen agentar svarar no. Du kan likevel setje dei opp.</Status>}
+    <SettingsSection title="Agentar" action={<Button variant="quiet" onClick={() => openAgent("new", "behaviour")}><Icon name="plus" />Ny agent</Button>}>
+      {!catalogue.agents.length && <p>Ingen agentar her enno. Gi den første eit namn og nokre stikkord om korleis han skal svare.</p>}
+      <div className="sp-agent-overview-list">{catalogue.agents.map(item => <SettingsRow key={item.agentId} label={item.displayName} leading={<Icon name="bot" />}
+        detail={`${item.enabled ? `Svarar på ${wakesOn(item)}` : "Avslått – svarar ikkje"}${drafts.isDirty(circleId, item.agentId) ? " · ikkje lagra" : ""}`} onClick={() => openAgent(item.agentId)} />)}</div>
     </SettingsSection>
-    <SettingsRow label="Kanaltilgang" detail="Vel kanal og kontroller kva agentar som har tilgang" onClick={() => navigate({ kind: "chat-agents", circleId, panel: "channels",
+    <SettingsRow label="Agentar i kvar kanal" leading={<Icon name="hash" />} detail="Vel ein kanal og kven som får lese og svare der" onClick={() => navigate({ kind: "chat-agents", circleId, panel: "channels",
       ...(selectedChannel ? { channelId: selectedChannel.id } : {}) })} />
   </>;
   return <DestinationPage open title={`Agentar i ${circleName}`} closeLabel="Lukk agentar" onClose={back}>
     <div className="sp-agent-settings">
-      <SettingsContext scope={`${circleName} / Agentar${agent ? ` / ${agent.displayName}` : ""}`} role={role === "owner" ? "Eigar" : "Moderator"} />
-      {view.agentId && <Button className="sp-agent-list-return" variant="quiet" aria-label="Til agentlista" onClick={() => navigate(agentList(), "replace")}>← Agentar</Button>}
-      {agent && <h3 className="sp-agent-detail-heading">{agent.displayName}</h3>}
-      {agent && <p className="sp-agent-status-explanation">Oppsettet for {agent.displayName} gjeld heile {circleName}. Kanaltilgang gjeld berre den valde kanalen.</p>}
+      {view.agentId && <Button className="sp-agent-list-return" variant="quiet" aria-label="Til agentlista" onClick={() => navigate(agentList(), "replace")}><Icon name="chevron-left" />Alle agentane</Button>}
+      {agent && <header className="sp-agent-head"><span className="sp-item-leading" aria-hidden="true"><Icon name="bot" /></span><div>
+        <h3 className="sp-agent-detail-heading">{agent.displayName}</h3><p className="sp-help">{panel === "channels" ? "Gjeld berre kanalen du vel" : `Gjeld heile ${circleName}`}</p></div></header>}
       {content}
     </div>
   </DestinationPage>;
@@ -225,18 +228,17 @@ function AgentChannelStatus({ api, channel, agent, modelConfigured, admitted, on
     return () => { live = false; };
   }, [api, channel.id, reload]);
   const choice = state?.agents.find(item => item.agentId === agent.agentId);
-  let status = "Kontrollerer kanaltilgang …";
-  if (error) status = "Status ukjend";
-  else if (state && !state.selectionAvailable) status = "Status ukjend – kanalval er ikkje aktivert";
-  else if (state && !modelConfigured) status = "Modelloppsett er ikkje aktivert";
+  let status = "Ser etter …";
+  if (error) status = "Ukjent";
+  else if (state && !state.selectionAvailable) status = "Ukjent – kanalval er ikkje slått på her";
+  else if (state && !modelConfigured) status = "Språkmodellen er ikkje kopla til";
   else if (state && !agent.enabled) status = "Avslått i kretsen";
   else if (state && !choice) status = "Agenten er ikkje tilgjengeleg i denne kanalen";
-  else if (state && !choice?.enabled) status = "Ingen kanaltilgang";
-  else if (state) status = agent.workerAvailable ? "Tilgjengeleg her" : "Kanaltilgang er på – kontroller ferdigheitsoppsettet";
+  else if (state && !choice?.enabled) status = "Nei, ikkje sleppt inn";
+  else if (state) status = agent.workerAvailable ? "Ja" : "Ja, men ei ferdigheit manglar noko";
   return <>
-    <SettingsSummary label={channel.name} value={status} tone={error || (state && !choice?.enabled) ? "warning" : "neutral"} />
-    <p className="sp-agent-status-explanation">Statusen viser oppsett og tilgang. Triggerfrasar og samtalekontekst avgjer om agenten svarar.</p>
-    {error && <><Status tone="error">Kunne ikkje kontrollere kanaltilgangen.</Status><Button onClick={() => setReload(value => value + 1)}>Prøv tilgangskontrollen igjen</Button></>}
-    <SettingsRow label="Endre kanaltilgang" detail={`Agentval for ${channel.name}`} onClick={onAccess} />
+    <SettingsSummary label={`Kan svare i ${channel.name}`} value={status} tone={error || (state && !choice?.enabled) ? "warning" : "neutral"} />
+    {error && <><Status tone="error">Vi fekk ikkje sjekka kanalen.</Status><Button onClick={() => setReload(value => value + 1)}>Prøv igjen</Button></>}
+    <SettingsRow label="Endre kanaltilgang" detail={`Slepp agenten inn i ${channel.name}, eller steng han ute`} onClick={onAccess} />
   </>;
 }

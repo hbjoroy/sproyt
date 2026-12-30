@@ -6,13 +6,13 @@ import { AgentSettingsDrafts, agentPartFields, agentPartInput, agentValues, type
 
 export type AgentCatalogue = Awaited<ReturnType<CircleChatAgentApi["list"]>>;
 export const agentPartTitles: Record<AgentEditorPart, string> = {
-  behaviour: "Oppførsel", memory: "Minne", vision: "Bilettolking", images: "Biletskaping",
+  behaviour: "Namn og svarstil", memory: "Minne", vision: "Bilettolking", images: "Biletskaping",
   weather: "Vêr", sea: "Sjøtemperatur", ferry: "Ferger"
 };
 const lines = (text: string) => text.split(/\r?\n/u).map(value => value.trim()).filter(Boolean);
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 const fieldLabels: Record<keyof AgentDraftValues, string> = {
-  name: "Namn", triggers: "Triggerfrasar", phrases: "Svarføringar", memoryEnabled: "Minne", visionEnabled: "Bilettolking",
+  name: "Namn", triggers: "Ord som vekkjer agenten", phrases: "Slik skal agenten svare", memoryEnabled: "Minne", visionEnabled: "Bilettolking",
   imagesEnabled: "Biletskaping", imageIdentity: "Visuell identitet", imagesOccasional: "Bilete av og til",
   weatherEnabled: "Vêrdata", location: "Stad", latitude: "Breiddegrad", longitude: "Lengdegrad",
   seaEnabled: "Sjøtemperatur", seaLocations: "Stader", seaDefault: "Standardstad", ferryEnabled: "Fergeruter"
@@ -71,19 +71,18 @@ export function AgentSettingsEditor({ api, circleId, agentId, agent, part, catal
   let fields: ReactNode;
   switch (part) {
     case "behaviour": fields = <>
-      {!baseline && <p>Agenten blir oppretta avslått. Etterpå vel du ferdigheiter, kanaltilgang og aktivering.</p>}
+      {!baseline && <p className="sp-help">Agenten er avslått til å byrje med. Etterpå vel du kva han kan, og kvar han får svare.</p>}
       <TextField label="Namn" value={v.name} maxLength={80} onChange={event => update({ name: event.target.value })} />
-      <TextAreaField label="Triggerord eller -frasar, eitt per linje" id="agent-behaviour-triggers" rows={3} value={v.triggers} onChange={event => update({ triggers: event.target.value })} />
-      <TextAreaField label="Stikkord og svarføringar, eitt per linje" id="agent-behaviour-phrases" rows={4} value={v.phrases} onChange={event => update({ phrases: event.target.value })} />
-      <p>Føringane styrer innhald og tone. Dei blir ikkje brukte som eit ferdig svar. Omtale med @namn fungerer i tillegg til triggerfrasane.</p>
+      <TextAreaField label="Ord som vekkjer agenten" hint="Eitt ord eller uttrykk på kvar linje. @namnet verkar alltid." id="agent-behaviour-triggers" rows={3} value={v.triggers} onChange={event => update({ triggers: event.target.value })} />
+      <TextAreaField label="Slik skal agenten svare" hint="Eitt stikkord på kvar linje. Dei styrer innhald og tone, og blir ikkje brukte ordrett." id="agent-behaviour-phrases" rows={4} value={v.phrases} onChange={event => update({ phrases: event.target.value })} />
     </>; break;
     case "memory": fields = <>
       {checkbox("Tillat minne for agenten", v.memoryEnabled, memoryEnabled => update({ memoryEnabled }))}
-      <p>Kvar brukar må òg tillate sitt eige minne. Kretsoppsettet gir ingen innsyn i andre sine personlege minne.</p>
+      <p className="sp-help">Kvar og ein må sjølv seie ja til at agenten hugsar. Du ser aldri kva han hugsar om andre.</p>
     </>; break;
     case "vision": fields = <>
       {checkbox("Tolk bilete i meldingar", v.visionEnabled, visionEnabled => update({ visionEnabled }), !visionAvailable && !v.visionEnabled)}
-      <p>Agenten kan tolke opptil to bilete i meldinga som utløyser svaret. Bileta blir tilpassa før tolking.</p>
+      <p className="sp-help">Agenten ser på opptil to bilete i meldinga han svarar på.</p>
       {unavailable(visionAvailable, "Bilettolking er ikkje tilgjengeleg i dette oppsettet. Det seier ikkje at vanlege tekstsvar er utilgjengelege.")}
     </>; break;
     case "images": fields = <>
@@ -95,25 +94,25 @@ export function AgentSettingsEditor({ api, circleId, agentId, agent, part, catal
           {catalogue.imageIdentities.map(identity => <option key={identity.id} value={identity.id}>{identity.label}</option>)}
         </SelectField>
         {checkbox("Del eit bilete av og til i samtalen", v.imagesOccasional, imagesOccasional => update({ imagesOccasional }), !imagesAvailable)}
-        <p>Dette er valfritt og skjer høgst éin gong per døgn som del av ein aktiv samtale. Bilete på førespurnad er avgrensa til to per døgn.</p>
+        <p className="sp-help">Høgst eitt bilete i døgnet på eige initiativ, og berre når samtalen er i gang. Ber nokon om bilete, lagar han opptil to i døgnet.</p>
       </>}
       {unavailable(imagesAvailable, "Biletskaping er ikkje tilgjengeleg no. Eit eksisterande val blir bevart, og du kan slå det av.")}
     </>; break;
     case "weather": fields = <>
       {checkbox("Vêrdata", v.weatherEnabled, weatherEnabled => update({ weatherEnabled }))}
       {v.weatherEnabled && <>
-        <p>Vel ein fast stad. Koordinatane blir lagra i agentoppsettet; vi brukar ikkje GPS-posisjonen din.</p>
+        <p className="sp-help">Agenten svarar for éin fast stad. Skriv inn staden sjølv; vi brukar ikkje GPS-posisjonen din.</p>
         <TextField label="Stad" value={v.location} maxLength={80} onChange={event => update({ location: event.target.value })} />
-        <TextField label="Breiddegrad" type="number" step="any" min={-90} max={90} value={v.latitude} onChange={event => update({ latitude: event.target.value })} />
-        <TextField label="Lengdegrad" type="number" step="any" min={-180} max={180} value={v.longitude} onChange={event => update({ longitude: event.target.value })} />
+        <div className="sp-agent-coordinates"><TextField label="Breiddegrad" type="number" step="any" min={-90} max={90} value={v.latitude} onChange={event => update({ latitude: event.target.value })} />
+        <TextField label="Lengdegrad" type="number" step="any" min={-180} max={180} value={v.longitude} onChange={event => update({ longitude: event.target.value })} /></div>
         {!valid && <Status tone="error">Skriv ein stad, breiddegrad frå −90 til 90 og lengdegrad frå −180 til 180.</Status>}
       </>}
-      {unavailable(catalogue.weatherAvailable, "Vêrtenesta er ikkje konfigurert. Du kan ta vare på oppsettet her; aktivering blir kontrollert separat.")}
+      {unavailable(catalogue.weatherAvailable, "Vêrtenesta er ikkje konfigurert. Du kan lagre staden no, men agenten kan ikkje slåast på før tenesta er på plass.")}
     </>; break;
     case "sea": fields = <>
       {checkbox("Sjøtemperatur", v.seaEnabled, seaEnabled => update({ seaEnabled }), !catalogue.seaTemperatureLocations.length && !v.seaEnabled)}
       {v.seaEnabled && <>
-        <p>Vel opptil åtte stader og ein standardstad for spørsmål utan stadnamn.</p>
+        <p className="sp-help">Vel opptil åtte stader. Standardstaden gjeld når nokon spør utan å nemne ein stad.</p>
         {catalogue.seaTemperatureLocations.map(location => <div key={location.id}>{checkbox(location.name, v.seaLocations.includes(location.id), checked => {
           const seaLocations = checked ? [...v.seaLocations, location.id] : v.seaLocations.filter(id => id !== location.id);
           update({ seaLocations, seaDefault: seaLocations.includes(v.seaDefault) ? v.seaDefault : seaLocations[0] ?? "" });
@@ -133,7 +132,7 @@ export function AgentSettingsEditor({ api, circleId, agentId, agent, part, catal
     </>; break;
     case "ferry": fields = <>
       {checkbox("Fergeruter for Paros", v.ferryEnabled, ferryEnabled => update({ ferryEnabled }))}
-      <p>Oppslag for planlagde anløp i Parikia. Rutetider er ikkje sanntidsposisjonar og stadfestar ikkje at ei ferge har kome inn.</p>
+      <p className="sp-help">Agenten slår opp når ferjene etter planen legg til i Parikia. Han veit ikkje om ei ferje er forseinka.</p>
       {unavailable(catalogue.ferryAvailable, "Fergeoppslaget er ikkje konfigurert i dette miljøet.")}
     </>; break;
   }
@@ -143,7 +142,7 @@ export function AgentSettingsEditor({ api, circleId, agentId, agent, part, catal
     {draft.error && <Status tone="error">{draft.error}</Status>}
     {draft.notice && <Status>{draft.notice}</Status>}
     {draft.needsRead && <>
-      <p>Lagringa er ikkje stadfesta. Utkastet er bevart. {baseline ? "Hent lagra oppsett før du prøver igjen." : "Opprettinga kan ha gått gjennom. Kontroller agentlista før du opprettar noko meir."}</p>
+      <p>Vi veit ikkje om dette vart lagra. Det du skreiv, er teke vare på. {baseline ? "Hent lagra oppsett før du prøver igjen." : "Agenten kan vere oppretta. Sjå i agentlista før du prøver igjen."}</p>
       <Button disabled={pending || reading} busy={reading} onClick={async () => {
         setReading(true);
         try { await onReload(); }
@@ -160,9 +159,8 @@ export function AgentSettingsEditor({ api, circleId, agentId, agent, part, catal
       <Button onClick={() => drafts.acknowledge(circleId, agentId, part, true)}>Bruk lagra oppsett</Button>
     </div>}
     <div className="sp-agent-editor-footer">
-      <Button variant="quiet" onClick={onBack}>Tilbake</Button>
-      <Button variant="quiet" disabled={pending} onClick={() => { if (!admitted()) return; if (baseline) drafts.acknowledge(circleId, agentId, part, true); else { drafts.remove(circleId, agentId); onBack(); } }}>Forkast endringar</Button>
       <Button type="submit" variant="primary" busy={pending} disabled={pending || reading || draft.needsRead || conflict || !valid || !changed}>{baseline ? "Lagre endringar" : "Opprett agent"}</Button>
+      {(changed || !!draft.error) && <Button variant="quiet" disabled={pending} onClick={() => { if (!admitted()) return; if (baseline) drafts.acknowledge(circleId, agentId, part, true); else { drafts.remove(circleId, agentId); onBack(); } }}>{baseline ? "Forkast endringar" : "Avbryt"}</Button>}
     </div>
   </form>;
 }

@@ -1,18 +1,14 @@
 import { Row, Section } from "@sproyt/ui/react";
 import type { ReactNode } from "react";
 
-type SettingsSectionProps = { title: string; description?: string; children: ReactNode };
+type SettingsSectionProps = { title: string; description?: string; action?: ReactNode; children: ReactNode };
 
 /** The visible heading is enough here; these groups are not page landmarks. */
 export function SettingsSection(props: SettingsSectionProps) {
   return <Section aria-label={undefined} {...props} />;
 }
 
-export function SettingsContext({ scope, role }: { scope: string; role?: string }) {
-  return <p className="sp-settings-context"><span>{scope}</span>{role && <><span aria-hidden="true"> · </span><span>{role}</span></>}</p>;
-}
-
-type SettingsRowProps = { label: string; detail?: string; onClick: () => void; disabled?: boolean; children?: ReactNode };
+type SettingsRowProps = { label: string; detail?: string; leading?: ReactNode; onClick: () => void; disabled?: boolean; children?: ReactNode };
 
 export function SettingsRow({ children, ...props }: SettingsRowProps) {
   return <Row {...props} trailing={children} />;

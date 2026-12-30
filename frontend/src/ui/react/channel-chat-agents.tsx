@@ -1,4 +1,4 @@
-import { Button, Dialog, Status } from "@sproyt/ui/react";
+import { Button, CheckField, Dialog, Status } from "@sproyt/ui/react";
 import { useEffect, useRef, useState } from "react";
 import type { ChannelChatAgents, CircleChatAgentApi } from "../../chat-agents";
 
@@ -41,20 +41,17 @@ export function ChannelChatAgentsPanel({ api, channelId, privateChannel, agentId
     finally { if (current()) { mutationPending.current = false; setPending(false); } }
   };
   return <div className="sp-agent-channel-access">
-    <p>{privateChannel
-      ? "Private kanalar har ingen agentar før du vel dei her. Ein vald agent får lese dei siste 20 minutta i denne kanalen eller tråden når han blir utløyst."
-      : "Vel kva kretsagentar som får svare her. Kretsen styrer oppsettet; du styrer tilgangen til denne kanalen."}</p>
+    <p className="sp-help">{privateChannel
+      ? "Ingen agentar er med i ein privat kanal før du slepp dei inn her. Når nokon vekkjer agenten, les han dei siste 20 minutta i kanalen eller tråden."
+      : "Vel kven av agentane i kretsen som får lese og svare i denne kanalen."}</p>
     {state ? <div className="sp-channel-agent-list">
       {!state.selectionAvailable && <><Status>Kanalval blir aktivert når utrullinga er ferdig.</Status><Button onClick={() => setReload(value => value + 1)}>Hent vala på nytt</Button></>}
       {state.agents.length === 0 && <Status>Ingen agentar i kretsen enno.</Status>}
       {state.agents.filter(agent => !agentId || agent.agentId === agentId).map(agent => <div key={agent.agentId} className="sp-channel-agent-row" data-linked={onOpenAgent ? "true" : undefined}>
-        <label className="sp-channel-agent-choice">
-          <input type="checkbox" aria-label={agent.displayName} checked={agent.enabled} disabled={pending || !!error || !state.selectionAvailable} onChange={event => void select(agent.agentId, event.currentTarget.checked)} />
-          {!onOpenAgent && <span>{agent.displayName}</span>}
-        </label>
         {onOpenAgent && <Button variant="quiet" className="sp-channel-agent-open" aria-label={`Opne agentoppsett for ${agent.displayName}`}
-          onClick={() => { if (guard.current()) onOpenAgent(agent.agentId); }}>{agent.displayName}<span aria-hidden="true">›</span></Button>}
-        {!agent.agentEnabled && <small>Avslått i kretsen – må også slåast på under Agentar i kretsmenyen.</small>}
+          onClick={() => { if (guard.current()) onOpenAgent(agent.agentId); }}>{agent.displayName}</Button>}
+        <CheckField toggle label={agent.displayName} aria-label={agent.displayName} checked={agent.enabled} disabled={pending || !!error || !state.selectionAvailable}
+          hint={agent.agentEnabled ? undefined : "Avslått i kretsen – må også slåast på under Agentar i kretsmenyen."} onChange={event => void select(agent.agentId, event.currentTarget.checked)} />
       </div>)}
     </div> : !error && <Status>Hentar agentval …</Status>}
     {pending && <Status>Lagrar agentval …</Status>}
