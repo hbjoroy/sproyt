@@ -115,6 +115,61 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  browser-server:
+    name: Build browser server
+    needs: changes
+    if: needs.changes.outputs.browser != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Types and boundary tests belong to the quality job, which still gates.
+      - name: Build frontend
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup show active-toolchain
+          rustup target add wasm32-unknown-unknown
+
+      # Nearly all dependencies match the quality job. Read its cache, but never
+      # save: a smaller cache from this faster job would replace the full one.
+      - name: Read cached Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: linux-checks
+          cache-bin: false
+          save-if: false
+
+      - name: Build browser server once for all shards
+        env:
+          SPROYT_FRONTEND_PREBUILT: "1"
+        run: |
+          cargo build --bin sproyt --locked
+          mkdir -p .ci-browser-server
+          cp target/debug/sproyt .ci-browser-server/sproyt
+          strip --strip-debug .ci-browser-server/sproyt
+          tar -czf browser-server.tar.gz .ci-browser-server/sproyt frontend/dist
+
+      - name: Share same-revision browser server
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-server-${{ github.sha }}
+          path: browser-server.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 3
+
   quality:
     name: Format, lint, and test
     needs: changes
@@ -143,7 +198,7 @@ jobs:
           npm --prefix frontend test
 
       - name: Install pinned Rust toolchain
-        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.browser != 'none'
+        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.worker == 'true'
         run: |
           rustup show active-toolchain
           rustup target add wasm32-unknown-unknown
@@ -151,7 +206,7 @@ jobs:
       # Dependency artifacts only: workspace binaries/incremental data otherwise
       # create multi-GiB commit caches and evict the ARM64 BuildKit layers.
       - name: Cache Cargo dependencies
-        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.browser != 'none'
+        if: needs.changes.outputs.backend == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: linux-checks
@@ -183,27 +238,6 @@ jobs:
         run: |
           cargo test --locked -p sproyt-image-profiles
           cargo test --all-targets --all-features --locked
-
-      - name: Build browser server once for all shards
-        if: needs.changes.outputs.browser != 'none'
-        env:
-          SPROYT_FRONTEND_PREBUILT: "1"
-        run: |
-          cargo build --bin sproyt --locked
-          mkdir -p .ci-browser-server
-          cp target/debug/sproyt .ci-browser-server/sproyt
-          strip --strip-debug .ci-browser-server/sproyt
-          tar -czf browser-server.tar.gz .ci-browser-server/sproyt frontend/dist
-
-      - name: Share same-revision browser server
-        if: needs.changes.outputs.browser != 'none'
-        uses: actions/upload-artifact@v7
-        with:
-          name: browser-server-${{ github.sha }}
-          path: browser-server.tar.gz
-          compression-level: 0
-          overwrite: true
-          retention-days: 3
 
       - name: Verify isolated codec runtime and large-image preview
         if: needs.changes.outputs.codec == 'true'
@@ -244,7 +278,7 @@ jobs:
 
   browser:
     name: Browser ${{ matrix.project }} ${{ matrix.shard }}
-    needs: [changes, quality]
+    needs: [changes, browser-server]
     if: needs.changes.outputs.browser != 'none'
     runs-on: ubuntu-24.04
     # WebKit installs additional Ubuntu packages before running the shard.
@@ -269,7 +303,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: browser-server-${{ github.sha }}
-      - name: Unpack tested server
+      - name: Unpack same-revision server
         run: |
           tar -xzf browser-server.tar.gz
           test -x .ci-browser-server/sproyt

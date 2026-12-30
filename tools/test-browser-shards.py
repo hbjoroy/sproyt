@@ -97,7 +97,7 @@ class BrowserShardTests(unittest.TestCase):
     def test_workflow_uses_isolated_jobs_and_fails_closed_at_publication(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
         browser = workflow.split('  browser:\n', 1)[1].split('  browser-gate:\n', 1)[0]
-        self.assertIn('needs: [changes, quality]', browser)
+        self.assertIn('needs: [changes, browser-server]', browser)
         self.assertIn('fromJSON(needs.changes.outputs.browser_matrix)', browser)
         self.assertIn('SPROYT_E2E_SERVER_BINARY:', browser)
         self.assertNotIn('cargo build', browser)
@@ -137,6 +137,27 @@ class BrowserShardTests(unittest.TestCase):
             with self.subTest(heart_publication_condition=condition):
                 self.assertIn(condition, heart_publish)
 
+
+    def test_browser_server_builds_beside_quality_and_never_replaces_its_cache(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        server = workflow.split('  browser-server:\n', 1)[1].split('  quality:\n', 1)[0]
+        quality = workflow.split('  quality:\n', 1)[1].split('  browser:\n', 1)[0]
+        browser = workflow.split('  browser:\n', 1)[1].split('  browser-gate:\n', 1)[0]
+        gate = workflow.split('  browser-gate:\n', 1)[1].split('  postgres-schema:\n', 1)[0]
+        self.assertIn('    needs: changes\n', server)
+        self.assertIn("    if: needs.changes.outputs.browser != 'none'\n", server)
+        self.assertIn('cargo build --bin sproyt --locked\n', server)
+        self.assertLess(server.index('npm --prefix frontend run build'), server.index('cargo build'))
+        self.assertNotIn('cargo build', quality)
+        artifact = 'name: browser-server-${{ github.sha }}\n'
+        self.assertIn(artifact, server)
+        self.assertIn(artifact, browser)
+        self.assertIn('shared-key: linux-checks\n', server)
+        self.assertIn('save-if: false\n', server)
+        self.assertIn('shared-key: linux-checks\n', quality)
+        self.assertIn("save-if: ${{ github.ref == 'refs/heads/main' }}\n", quality)
+        # Browsers may start first, but a failed quality job still closes the gate.
+        self.assertIn('needs: [changes, quality, browser]', gate)
 
     def test_database_job_publication_guards_require_success_or_explicit_scope_skip(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
@@ -179,6 +200,8 @@ class BrowserShardTests(unittest.TestCase):
                 step = quality.split(f'      - name: {name}\n', 1)[1].split('      - name:', 1)[0]
                 self.assertIn(f"if: needs.changes.outputs.{flag} == 'true'\n", step)
                 self.assertIn(command + '\n', step)
+        rust = quality.split('      - name: Install pinned Rust toolchain\n', 1)[1].split('      - name:', 1)[0]
+        self.assertIn("if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.worker == 'true'", rust)
         node = quality.split('      - name: Install pinned Node.js\n', 1)[1].split('      - name:', 1)[0]
         self.assertIn("if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.operations == 'true'", node)
 
