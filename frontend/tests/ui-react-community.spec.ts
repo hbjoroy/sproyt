@@ -57,7 +57,7 @@ async function menu(preview: Locator, label: string) {
   await action.click();
 }
 async function circleSettings(preview: Locator, name: string) {
-  await menu(preview, "Administrer krets");
+  await menu(preview, "Kretsar og kanalar");
   const directory = destinationSurface(preview, "Vel krets", true);
   await directory.getByRole("searchbox", { name: "Finn vennekrets" }).fill(name);
   await directory.getByRole("button", { name, exact: true }).click();
@@ -266,10 +266,10 @@ test("Felles sends a global registration invitation without using a circle endpo
   await menu(preview, "Inviter ny brukar til Sprøyt");
   const invite = destinationSurface(preview, "Inviter ny brukar til Sprøyt", false);
   await invite.getByLabel("E-postadresse").fill("new@example.org");
-  await invite.getByLabel("Namn på ny brukar").fill("Ny på Sprøyt");
-  await invite.getByRole("button", { name: "Send registreringsinvitasjon" }).click();
-  await expect(invite).toContainText("Registreringsinvitasjonen er sendt på e-post.");
-  await expect(invite.getByRole("textbox", { name: "Invitasjonslenkje", exact: true })).toHaveValue("https://auth.example.org/enrollment/global");
+  await invite.getByLabel("Namn (valfritt)").fill("Ny på Sprøyt");
+  await invite.getByRole("button", { name: "Send invitasjon" }).click();
+  await expect(invite).toContainText("Invitasjonen er sendt på e-post.");
+  await expect(invite.getByRole("textbox", { name: "Lenkja i e-posten", exact: true })).toHaveValue("https://auth.example.org/enrollment/global");
   expect(body).toEqual({ email: "new@example.org", display_name: "Ny på Sprøyt" });
   expect(globalRequests).toBe(1);
   expect(circleRequests).toBe(0);
@@ -385,10 +385,10 @@ test("community rejects keep entered values, member loads retry and enrollment k
   });
   const invitation = destinationSurface(preview, "Inviter til Krets etter retry", false);
   await invitation.getByLabel("E-postadresse").fill("invite@example.org");
-  await invitation.getByLabel("Namn (valfritt for nye brukarar)").fill("Ny ven");
+  await invitation.getByLabel("Namn (valfritt)").fill("Ny ven");
   await invitation.getByRole("button", { name: "Send invitasjon" }).click();
   await expect(invitation).toContainText("Invitasjonen er sendt på e-post.");
-  await expect(invitation.getByRole("textbox", { name: "Invitasjonslenkje", exact: true })).toHaveValue("https://auth.example.org/enrollment/test");
+  await expect(invitation.getByRole("textbox", { name: "Lenkja i e-posten", exact: true })).toHaveValue("https://auth.example.org/enrollment/test");
   expect(body).toEqual({ email: "invite@example.org", display_name: "Ny ven" });
   expect(endpoint).toMatch(/\/circles\/[0-9a-f-]{36}\/enrollment-invitations/);
 });

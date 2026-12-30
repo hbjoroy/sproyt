@@ -149,7 +149,7 @@ for (const width of [1280, 390]) test(`moderator sends scoped email invitations 
   // Existing users do not need a new display name or account.
   await invite.getByRole("button", { name: "Send invitasjon", exact: true }).click();
   await expect(invite).toContainText("Invitasjonen er sendt på e-post.");
-  await expect(invite.getByRole("textbox", { name: "Invitasjonslenkje", exact: true })).toHaveValue("https://auth.example.org/invitation/scoped");
+  await expect(invite.getByRole("textbox", { name: "Lenkja i e-posten", exact: true })).toHaveValue("https://auth.example.org/invitation/scoped");
   expect(requests).toHaveLength(1);
   expect(new URL(requests[0]!.url).pathname).toBe(`/api/v1/circles/${circleId}/enrollment-invitations`);
   expect(requests[0]!.body).toEqual({ email: "existing@example.org", display_name: null });

@@ -5,7 +5,8 @@ import { CircleMembers } from "./circle-page";
 import { useOperation } from "./use-operation";
 import { Icon } from "./icons";
 import channelSettingsCss from "./channel-settings.css";
-import { Button, Form, PersonList, Status, TextField } from "@sproyt/ui/react";
+import { Button, Form, PersonList, Section, Status, TextField } from "@sproyt/ui/react";
+import { eventDate, eventMoment } from "../../event-time";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CircleChatAgentApi } from "../../chat-agents";
 import type { AgentMemoryApi } from "../../agent-memory";
@@ -56,9 +57,10 @@ export interface CommunityHost {
 function CreateCircle({ host, onClose }: { host: CommunityHost; onClose(): void }) {
   const [name, setName] = useState(""); const op = useOperation();
   return <Form onSubmit={event => { event.preventDefault(); void op.run(async () => { await host.createCircle(name.trim()); onClose(); }); }}>
-    <p>Prat blir laga automatisk.</p>
-    <TextField label="Namn på vennekrets" value={name} required minLength={2} onChange={event => setName(event.target.value)} />
-    <Button type="submit" variant="primary" busy={op.busy} disabled={name.trim().length < 2}>Opprett vennekrets</Button>{op.feedback}
+    <TextField label="Namn på vennekrets" hint="Kretsen får ein kanal som heiter «Prat», så de kan byrje med ein gong. Etterpå inviterer du folk og lagar fleire kanalar." autoFocus value={name} required minLength={2} onChange={event => setName(event.target.value)} />
+    {op.feedback}
+    <div className="sp-form-actions"><Button type="submit" variant="primary" busy={op.busy} disabled={name.trim().length < 2}>Opprett vennekrets</Button>
+      <Button variant="quiet" onClick={onClose}>Avbryt</Button></div>
   </Form>;
 }
 
@@ -84,48 +86,69 @@ function CircleAdmin({ host, circles, onSelect }: { host: CommunityHost; circles
   </Form>{circles.map(circle => <section key={circle.id}><h3>{circle.name}</h3><Button onClick={() => onSelect(circle.id)}>Administrer {circle.name}</Button></section>)}{op.feedback}</>;
 }
 
-function Invite({ host, circle }: { host: CommunityHost; circle: Readonly<Circle> }) {
-  const [people, setPeople] = useState<UserProfile[]>([]); const [query, setQuery] = useState("");
-  const [email, setEmail] = useState(""); const [name, setName] = useState(""); const [url, setUrl] = useState(""); const [expires, setExpires] = useState("");
+/** A link someone else will open. It is shown where it was made, ready to copy. */
+function InvitationLink({ url, expires, subject }: { url: string; expires?: string; subject: string }) {
   const op = useOperation();
-  const load = () => op.run(async () => {
+  const end = expires ? eventMoment(expires) : null, label = expires ? "Lenkja i e-posten" : "Invitasjonslenkje";
+  return <section className="sp-invitation-link" aria-label={label}>
+    <TextField label={label} readOnly value={url} hint={expires && end ? `Kjem ikkje e-posten fram, kan du sende lenkja sjølv. Ho gjeld til ${eventDate(expires)} kl. ${end.time}.` : undefined} onFocus={event => event.target.select()} />
+    <div className="sp-form-actions"><Button onClick={() => void op.run(() => navigator.clipboard.writeText(url), "Lenkja er kopiert.")}>Kopier lenkje</Button>
+      {typeof navigator.share === "function" && <Button variant="quiet" onClick={() => void op.run(async () => { try { await navigator.share({ title: `Invitasjon til ${subject}`, url }); } catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) throw error; } })}>Del lenkje</Button>}</div>
+    {op.feedback}
+  </section>;
+}
+
+const firstPeople = 6;
+function Invite({ host, circle }: { host: CommunityHost; circle: Readonly<Circle> }) {
+  const [people, setPeople] = useState<UserProfile[] | null>(null); const [query, setQuery] = useState(""); const [everyone, setEveryone] = useState(false);
+  const [invited, setInvited] = useState<ReadonlySet<string>>(new Set());
+  const [email, setEmail] = useState(""); const [name, setName] = useState("");
+  const [link, setLink] = useState(""); const [sent, setSent] = useState<{ url: string; expires: string } | null>(null);
+  const directory = useOperation(), direct = useOperation(), shared = useOperation(), mail = useOperation();
+  const load = () => directory.run(async () => {
     const [users, members] = await Promise.all([host.users(), host.circleMembers(circle.id)]);
     setPeople(users.filter(person => person.id !== host.selfId() && !members.some(member => member.id === person.id)));
   });
   useEffect(() => { void load(); }, [circle.id]);
   if (!["owner", "moderator"].includes(circle.role)) return <Status>Berre eigarar og moderatorar kan invitere til vennekretsen.</Status>;
+  const found = (people ?? []).filter(person => `${person.display_name} ${person.handle ?? ""}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const shown = everyone || query.trim() ? found : found.slice(0, firstPeople);
   return <>
-    <h3>Inviter ein person som er på Sprøyt</h3>
-    <TextField label="Finn person å invitere" type="search" value={query} onChange={event => setQuery(event.target.value)} />
-    <Button busy={op.busy} onClick={() => void load()}>Last personlista på nytt</Button>
-    <PersonList people={people.filter(person => `${person.display_name} ${person.handle ?? ""}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(person => ({ id: person.id, name: person.display_name }))} emptyLabel="Ingen nye personar passar søket." actions={person => <Button disabled={op.busy} onClick={() => void op.run(() => host.invite(circle.id, undefined, person.id), `Invitasjonen til ${person.name} er sendt i direktemelding.`)}>Inviter {person.name}</Button>} />
-    <h3>Del invitasjonslenkje</h3><Button busy={op.busy} onClick={() => void op.run(async () => { setUrl(await host.invite(circle.id)); setExpires(""); }, "Invitasjonslenkja er klar.")}>Lag kretslenkje</Button>
-    <h3>Inviter på e-post</h3><p>For både nye og eksisterande brukarar. Invitasjonen gjev medlemskap i denne kretsen.</p><Form onSubmit={event => { event.preventDefault(); void op.run(async () => { const result = await host.enroll(circle.id, email.trim(), name.trim()); setUrl(result.url); setExpires(result.expiresAt); }, "Invitasjonen er sendt på e-post."); }}>
-      <TextField label="E-postadresse" type="email" required value={email} onChange={event => setEmail(event.target.value)} />
-      <TextField label="Namn (valfritt for nye brukarar)" value={name} onChange={event => setName(event.target.value)} />
-      <Button type="submit" variant="primary" busy={op.busy}>Send invitasjon</Button>
-    </Form>
-    {url && <section aria-label="Invitasjonslenkje"><TextField label="Invitasjonslenkje" readOnly value={url} onFocus={event => event.target.select()} />{expires && <p>Gyldig til {new Date(expires).toLocaleString(["nn-NO", "nb-NO"])}</p>}
-      <Button onClick={() => void op.run(() => navigator.clipboard.writeText(url), "Lenkja er kopiert.")}>Kopier lenkje</Button>
-      {typeof navigator.share === "function" && <Button onClick={() => void op.run(async () => { try { await navigator.share({ title: `Invitasjon til ${circle.name}`, url }); } catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) throw error; } })}>Del lenkje</Button>}
-    </section>}{op.feedback}
+    <Section title="Folk på Sprøyt" description="Dei får invitasjonen som direktemelding frå deg.">
+      <TextField label="Finn person å invitere" type="search" value={query} onChange={event => setQuery(event.target.value)} />
+      {directory.error ? <>{directory.feedback}<Button busy={directory.busy} onClick={() => void load()}>Prøv igjen</Button></> : !people ? <Status>Hentar folk …</Status>
+        : <PersonList people={shown.map(person => ({ id: person.id, name: person.display_name }))} emptyLabel={people.length ? "Ingen passar søket." : "Alle på Sprøyt er med i kretsen alt."}
+          actions={person => invited.has(person.id) ? <span className="sp-help">Invitert</span> : <Button variant="quiet" aria-label={`Inviter ${person.name}`} disabled={direct.busy}
+            onClick={() => void direct.run(async () => { await host.invite(circle.id, undefined, person.id); setInvited(previous => new Set([...previous, person.id])); }, `Invitasjonen til ${person.name} er sendt i direktemelding.`)}>Inviter</Button>} />}
+      {shown.length < found.length && <Button variant="quiet" onClick={() => setEveryone(true)}>Vis alle {found.length}</Button>}
+      {direct.feedback}
+    </Section>
+    <Section title="Invitasjonslenkje" description={`Alle som får lenkja, kan bli med i ${circle.name} dei neste sju dagane.`}>
+      {link ? <InvitationLink url={link} subject={circle.name} /> : <Button busy={shared.busy} onClick={() => void shared.run(async () => setLink(await host.invite(circle.id)))}>Lag kretslenkje</Button>}
+      {shared.feedback}
+    </Section>
+    <Section title="Inviter på e-post" description="Til éin person, anten han er på Sprøyt frå før eller ikkje.">
+      <Form onSubmit={event => { event.preventDefault(); void mail.run(async () => { const result = await host.enroll(circle.id, email.trim(), name.trim()); setSent({ url: result.url, expires: result.expiresAt }); }, "Invitasjonen er sendt på e-post."); }}>
+        <TextField label="E-postadresse" type="email" autoComplete="off" required value={email} onChange={event => setEmail(event.target.value)} />
+        <TextField label="Namn (valfritt)" hint="Blir brukt når personen er ny på Sprøyt." autoComplete="off" value={name} onChange={event => setName(event.target.value)} />
+        <Button type="submit" variant="primary" busy={mail.busy}>Send invitasjon</Button>
+      </Form>
+      {mail.feedback}{sent && <InvitationLink url={sent.url} expires={sent.expires} subject={circle.name} />}
+    </Section>
   </>;
 }
 
 function GlobalInvite({ host }: { host: CommunityHost }) {
-  const [email, setEmail] = useState(""); const [name, setName] = useState(""); const [url, setUrl] = useState(""); const [expires, setExpires] = useState("");
+  const [email, setEmail] = useState(""); const [name, setName] = useState(""); const [sent, setSent] = useState<{ url: string; expires: string } | null>(null);
   const op = useOperation();
   return <>
-    <p>Invitasjonen gjev tilgang til Sprøyt og Felles.</p>
-    <Form onSubmit={event => { event.preventDefault(); void op.run(async () => { const result = await host.enrollGlobal(email.trim(), name.trim()); setUrl(result.url); setExpires(result.expiresAt); }, "Registreringsinvitasjonen er sendt på e-post."); }}>
-      <TextField label="E-postadresse" type="email" required value={email} onChange={event => setEmail(event.target.value)} />
-      <TextField label="Namn på ny brukar" value={name} onChange={event => setName(event.target.value)} />
-      <Button type="submit" variant="primary" busy={op.busy}>Send registreringsinvitasjon</Button>
+    <p className="sp-help">Den du inviterer, får tilgang til Sprøyt og kanalane i Felles. Vennekretsar må ein inviterast til for seg.</p>
+    <Form onSubmit={event => { event.preventDefault(); void op.run(async () => { const result = await host.enrollGlobal(email.trim(), name.trim()); setSent({ url: result.url, expires: result.expiresAt }); }, "Invitasjonen er sendt på e-post."); }}>
+      <TextField label="E-postadresse" type="email" autoComplete="off" required value={email} onChange={event => setEmail(event.target.value)} />
+      <TextField label="Namn (valfritt)" autoComplete="off" value={name} onChange={event => setName(event.target.value)} />
+      <Button type="submit" variant="primary" busy={op.busy}>Send invitasjon</Button>
     </Form>
-    {url && <section aria-label="Invitasjonslenkje"><TextField label="Invitasjonslenkje" readOnly value={url} onFocus={event => event.target.select()} />{expires && <p>Gyldig til {new Date(expires).toLocaleString(["nn-NO", "nb-NO"])}</p>}
-      <Button onClick={() => void op.run(() => navigator.clipboard.writeText(url), "Lenkja er kopiert.")}>Kopier lenkje</Button>
-      {typeof navigator.share === "function" && <Button onClick={() => void op.run(async () => { try { await navigator.share({ title: "Invitasjon til Sprøyt", url }); } catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) throw error; } })}>Del lenkje</Button>}
-    </section>}{op.feedback}
+    {op.feedback}{sent && <InvitationLink url={sent.url} expires={sent.expires} subject="Sprøyt" />}
   </>;
 }
 
