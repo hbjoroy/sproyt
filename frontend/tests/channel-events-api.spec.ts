@@ -145,6 +145,7 @@ test("real event backend and React UI retain rich messages, RSVP, aliases, media
   await app.getByLabel("Legg til bilete", { exact: true }).setInputFiles({ name: "tur.png", mimeType: "image/png", buffer: await eventImage(page) });
   await app.getByRole("button", { name: "Bruk som forside", exact: true }).click();
   await expect(app.getByRole("button", { name: "Fjern forside", exact: true })).toBeVisible();
+  await app.getByRole("button", { name: "Val for arrangementet", exact: true }).click();
   await app.getByRole("button", { name: "Rediger", exact: true }).click();
   await app.getByRole("textbox", { name: "Stad (valfritt)", exact: true }).fill("Uteplassen");
   await app.getByRole("button", { name: "Lagre arrangement" }).click();
@@ -167,7 +168,10 @@ test("real event backend and React UI retain rich messages, RSVP, aliases, media
   await expect(app.getByRole("heading", { name: input.title, exact: true })).toBeVisible();
   await expect(app.getByText(/^Arrangement er slått av i denne kanalen\./u)).toBeVisible();
   await expect(app.getByRole("radio", { name: "Eg kjem", exact: true })).toBeDisabled();
+  await app.getByRole("button", { name: "Val for arrangementet", exact: true }).click();
+  await expect(app.getByRole("button", { name: "Kopier lenkje", exact: true })).toBeVisible();
   await expect(app.getByRole("button", { name: "Rediger", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   const archive = await request.get(`${path}/${event.id}${a.query}`, { headers: a.headers });
   expect(await archive.json()).toMatchObject({ events_enabled: false, my_rsvp: "following", cover_media_id: mediaId, images: expect.arrayContaining([expect.objectContaining({ media_id: mediaId })]) });
   expect((await request.put(`${path}/${event.id}/rsvp${a.query}`, { headers: a.headers, data: { status: "attending" } })).status()).toBe(409);

@@ -386,6 +386,7 @@ function EventDetail({ api, owner, channelId, eventId, refresh, onUpdate, onEdit
       {event.cover_media_id && <PreviewImage className="sp-event-cover" id={event.cover_media_id} name={`Forside for ${event.title}`} />}
       <header className="sp-event-head"><EventLeaf event={event} /><h2 ref={heading} tabIndex={-1}>{event.title}</h2>
         <ActionMenu label="Val for arrangementet">{close => <>
+          {canWrite && event.can_manage && <MenuItem icon={<Icon name="pencil" />} disabled={busy} onClick={() => { close(); onEdit(event); }}>Rediger</MenuItem>}
           <MenuItem onClick={() => { close(); copy(new URL(eventHref(channelId, event.id), window.location.href).href, "Lenkja er kopiert."); }}>Kopier lenkje</MenuItem>
           <MenuItem onClick={() => { close(); copy(`#arr:${event.code}`, `#arr:${event.code} er kopiert. Skriv koden i ei melding for å knyte henne til arrangementet.`); }}>Kopier #arr-kode</MenuItem>
           {canWrite && <MenuItem icon={<Icon name="plus" />} onClick={() => { close(); onNew(); }}>Nytt arrangement</MenuItem>}
@@ -398,8 +399,7 @@ function EventDetail({ api, owner, channelId, eventId, refresh, onUpdate, onEdit
       <ChoiceField compact label="Ditt svar" options={choices} value={event.my_rsvp} disabled={busy || event.cancelled || !canWrite} onChange={response => void mutate(() => api.change(owner, channelId, event.id, "rsvp", { status: response }))} />
       {event.my_rsvp !== "unanswered" && canWrite && !event.cancelled && <Button variant="quiet" className="sp-event-withdraw" disabled={busy} onClick={() => void mutate(() => api.change(owner, channelId, event.id, "rsvp", { status: "unanswered" }))}>Trekk svaret</Button>}
       <MarkdownContent source={event.description} />
-      <div className="sp-event-actions">{!archived && <><Button onClick={() => onConversation(event, true)}>Skriv om arrangementet</Button><Button variant="quiet" onClick={() => onConversation(event, false)}>Vis samtalen</Button></>}
-        {canWrite && event.can_manage && <Button variant="quiet" disabled={busy} onClick={() => onEdit(event)}>Rediger</Button>}</div>
+      <div className="sp-event-actions">{!archived && <><Button onClick={() => onConversation(event, true)}>Skriv om arrangementet</Button><Button variant="quiet" onClick={() => onConversation(event, false)}>Vis samtalen</Button></>}</div>
       {copied && <Status>{copied}</Status>}
       <p className="sp-help">Skriv <code>#arr:{event.code}</code> i ei melding for å knyte henne til arrangementet.</p>
       {confirmCancel && canWrite && <div className="sp-event-notice"><p>Avlyse {event.title}? Arrangementet og tidlegare svar blir bevarte.</p><Button variant="danger" disabled={busy} onClick={() => { setConfirmCancel(false); void mutate(() => api.change(owner, channelId, event.id, "cancel")); }}>Stadfest avlysing</Button><Button onClick={() => setConfirmCancel(false)}>Behald arrangementet</Button></div>}

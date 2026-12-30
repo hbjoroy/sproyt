@@ -120,6 +120,7 @@ for (const edition of ["Kretsrom", "editorial"] as const) for (const [width, the
     await screenshot("detail");
     await app.getByRole("heading", { name: "Bilete", exact: true }).scrollIntoViewIfNeeded();
     await screenshot("gallery");
+    await app.getByRole("button", { name: "Val for arrangementet", exact: true }).click();
     await app.getByRole("button", { name: "Rediger", exact: true }).click();
     await expect(app.getByRole("textbox", { name: "Tittel", exact: true })).toBeVisible();
     await screenshot("editor");
@@ -165,6 +166,8 @@ for (const from of ["detail", "filter"] as const) test(`availability invalidatio
   await expect(app.getByRole("heading", { level: 2, name: /Konsert med/ })).toBeVisible();
   await expect(app.getByText(/^Arrangement er slått av i denne kanalen\./u)).toBeVisible();
   await expect(app.getByText("Lastar arrangement …", { exact: true })).toHaveCount(0);
+  await app.getByRole("button", { name: "Val for arrangementet", exact: true }).click();
+  await expect(app.getByRole("button", { name: "Kopier lenkje", exact: true })).toBeVisible();
   await expect(app.getByRole("button", { name: "Rediger", exact: true })).toHaveCount(0);
   await expect(app.getByRole("radio", { name: "Eg kjem", exact: true })).toBeDisabled();
   server.setEnabled(true);
@@ -198,6 +201,7 @@ test("event deep link reload, editing failure and membership revocation clear pr
   await expect(app.getByRole("heading", { level: 2, name: /Konsert med/ })).toBeVisible();
   await page.reload();
   await expect(app.getByRole("heading", { level: 2, name: /Konsert med/ })).toBeVisible();
+  await app.getByRole("button", { name: "Val for arrangementet", exact: true }).click();
   await app.getByRole("button", { name: "Rediger", exact: true }).click();
   const title = app.getByRole("textbox", { name: "Tittel", exact: true });
   await title.fill("Ny konsert");
@@ -377,6 +381,7 @@ test("a second same-title event gets its own identity, tab opens list, and cance
   const labels = await sameTitlePills.evaluateAll(buttons => buttons.map(button => button.getAttribute("aria-label")));
   expect(new Set(labels).size).toBe(2); // Equal titles retain distinct date/time identities.
   expect(await sameTitlePills.allTextContents()).toEqual([first.title, first.title]);
+  await app.getByRole("button", { name: "Val for arrangementet", exact: true }).click();
   await app.getByRole("button", { name: "Rediger", exact: true }).click();
   await app.getByRole("textbox", { name: "Tittel", exact: true }).fill("Endra berre nummer to");
   await app.locator(".sp-event-form").getByText("Fleire val", { exact: true }).click();
