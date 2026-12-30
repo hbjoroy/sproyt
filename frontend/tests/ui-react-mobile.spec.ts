@@ -205,8 +205,8 @@ test("compact toolbar and writing tools stay accessible without shrinking the co
   const channelMenu = await openChannelMenu(app);
   await expect(channelMenu.getByRole("button", { name: "Om kanalen", exact: true })).toBeVisible();
   await app.getByRole("button", { name: "Innstillingar", exact: true }).click();
-  await app.getByRole("button", { name: "Utsjånad og bruk", exact: true }).click();
-  await app.getByRole("button", { name: "Byt tema", exact: true }).click();
+  await app.getByRole("button", { name: "Utsjånad", exact: true }).click();
+  await app.getByRole("radio", { name: "Mørkt", exact: true }).check();
   await app.getByRole("button", { name: "Tilbake til innstillingar", exact: true }).click();
   const dialog = destinationSurface(app, "Innstillingar", false);
   await dialog.getByRole("button", { name: "Lukk innstillingane" }).click();

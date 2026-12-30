@@ -1,3 +1,4 @@
+import { fillStatus, saveProfile } from "./support/profile";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test } from "@playwright/test";
 
@@ -25,28 +26,26 @@ test("saved statuses survive reload, prefill without publishing, and can be forg
   await page.goto(`/?participant=${participant}&ui=react`);
   let dialog = await open();
   const save = async (text: string) => {
-    await dialog.getByLabel("Statusemoji", { exact: true }).fill("☀️");
-    await dialog.getByLabel("Statusmelding", { exact: true }).fill(text);
-    await dialog.getByRole("button", { name: "Lagre status", exact: true }).click();
-    await expect(dialog).toContainText("Statusen er lagra.");
+    await fillStatus(dialog, text, "☀️");
+    await saveProfile(dialog);
     await expect(dialog.getByRole("button", { name: `Bruk status: ☀️ ${text}`, exact: true, includeHidden: true })).toBeAttached();
   };
   await save("På tur"); await save("Heime");
   await page.reload(); dialog = await open();
-  await dialog.locator("summary").filter({ hasText: "Tidlegare statusar" }).click();
   const before = saves;
   await dialog.getByRole("button", { name: "Bruk status: ☀️ På tur", exact: true }).click();
   await expect(dialog.getByLabel("Statusmelding", { exact: true })).toHaveValue("På tur");
   expect(saves).toBe(before);
   await save("På tur");
-  await expect(dialog.locator(".sp-saved-statuses li").first()).toContainText("På tur");
+  await expect(dialog.getByRole("group", { name: "Tidlegare statusar" }).getByRole("listitem").first()).toContainText("På tur");
+  await dialog.getByRole("button", { name: "Rydd i statusane", exact: true }).click();
   await dialog.getByRole("button", { name: "Gløym status: ☀️ På tur", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "Bruk status: ☀️ På tur", exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Ferdig", exact: true }).click();
   await page.reload(); dialog = await open();
   await expect(dialog.getByLabel("Statusmelding", { exact: true })).toHaveValue("På tur");
-  await dialog.locator("summary").filter({ hasText: "Tidlegare statusar" }).click();
   await expect(dialog.getByRole("button", { name: "Bruk status: ☀️ Heime", exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Tøm status", exact: true }).click();
-  await expect(dialog).toContainText("Statusen er tømd.");
+  await dialog.getByRole("button", { name: "Fjern statusen no", exact: true }).click();
+  await expect(dialog).toContainText("Statusen er fjerna.");
   await expect(dialog.getByRole("button", { name: "Bruk status: ☀️ Heime", exact: true })).toBeVisible();
 });

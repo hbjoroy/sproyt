@@ -1,3 +1,4 @@
+import { fillStatus, saveProfile } from "./support/profile";
 import { readFile } from "node:fs/promises";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator } from "@playwright/test";
@@ -48,11 +49,9 @@ for (const touch of [false, true]) {
 
       await preview.getByRole("button", { name: "Innstillingar", exact: true }).click();
       await preview.getByRole("button", { name: "Profil og status", exact: true }).click();
-      const dialog = destinationSurface(preview, "Profil og status", false);
-      await dialog.getByLabel("Statusemoji", { exact: true }).fill("☀️");
-      await dialog.getByLabel("Statusmelding", { exact: true }).fill("Ute i sola");
-      await dialog.getByRole("button", { name: "Lagre status", exact: true }).click();
-      await expect(dialog).toContainText("Statusen er lagra.");
+      const profile = destinationSurface(preview, "Profil og status", false), dialog = destinationSurface(preview, "Status", false);
+      await fillStatus(profile, "Ute i sola", "☀️");
+      await saveProfile(profile);
       await returnFromProfile(preview);
       const body = `uavhengige statusmål ${touch ? "touch" : "desktop"}`;
       await composer.fill(body);
@@ -77,8 +76,7 @@ for (const touch of [false, true]) {
       await expect(dialog.getByLabel("Statusmelding", { exact: true })).toHaveValue("Ute i sola");
       await expect(message).not.toHaveAttribute("data-early-adopter-open", "true");
       await dialog.getByLabel("Statusmelding", { exact: true }).fill("Tilbake inne");
-      await dialog.getByRole("button", { name: "Lagre status", exact: true }).click();
-      await expect(dialog).toContainText("Statusen er lagra.");
+      await saveProfile(dialog, "Statusen er lagra.");
       await page.keyboard.press("Escape");
       const updated = message.getByRole("button", { name: "Endre status: ☀️ Tilbake inne", exact: true });
       await expect(updated).toBeFocused();
@@ -102,10 +100,8 @@ test("Kretsrom keeps status beside the name and actions compact", async ({ page 
   await preview.getByRole("button", { name: "Innstillingar", exact: true }).click();
   await preview.getByRole("button", { name: "Profil og status", exact: true }).click();
   const dialog = destinationSurface(preview, "Profil og status", false);
-  await dialog.getByLabel("Statusemoji", { exact: true }).fill("☀️");
-  await dialog.getByLabel("Statusmelding", { exact: true }).fill("Ute i sola");
-  await dialog.getByRole("button", { name: "Lagre status", exact: true }).click();
-  await expect(dialog).toContainText("Statusen er lagra.");
+  await fillStatus(dialog, "Ute i sola", "☀️");
+  await saveProfile(dialog);
   await returnFromProfile(preview);
   const body = `Status i Kretsrom ${Date.now()}`;
   await composer.fill(body);
@@ -127,5 +123,5 @@ test("Kretsrom keeps status beside the name and actions compact", async ({ page 
   await expect(detail).toBeVisible();
   await expect(detail).toContainText("Ute i sola");
   await detail.getByRole("button", {name:"Endre status"}).click();
-  await expect(page.getByRole("dialog", {name:"Profil og status"})).toBeVisible();
+  await expect(page.getByRole("dialog", {name:"Status"})).toBeVisible();
 });

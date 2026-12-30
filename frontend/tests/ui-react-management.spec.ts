@@ -24,9 +24,9 @@ test("management directory contains focus, cancels with Escape and does not muta
   await openManagement(preview);
   const dialog = destinationSurface(preview, "Innstillingar", false);
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("Samtalen og utkasta dine blir tekne vare på");
+  await expect(dialog).toContainText("Tema som eininga · Kretsrom");
   await dialog.getByRole("searchbox", { name: "Søk i innstillingar" }).fill("bjelle");
-  await expect(dialog.getByRole("button", { name: "Varslingsinnstillingar", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Varsel", exact: true })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Profil og status", exact: true })).toHaveCount(0);
   await page.keyboard.press("Tab");
   expect(await dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
@@ -41,7 +41,7 @@ test("management directory contains focus, cancels with Escape and does not muta
 for (const [label, title] of [
   ["Ny direktemelding", /Ny direktemelding/],
   ["Om kanalen", /^Om /],
-  ["Administrer krets", /Vel krets/],
+  ["Kretsar og kanalar", /Vel krets/],
 ] as const) {
   test(`management opens ${label} in React without reconnecting or losing draft`, async ({ page }) => {
     let sockets = 0;
@@ -49,7 +49,7 @@ for (const [label, title] of [
     const preview = await openPreview(page, `preview-management-${label}`);
     await preview.getByRole("textbox", { name: "Skriv melding" }).fill("behald administrasjonsutkast");
     await openManagement(preview);
-    if (label !== "Administrer krets") await destinationSurface(preview, "Innstillingar", true).getByRole("searchbox", { name: "Søk i innstillingar" }).fill(label);
+    if (label !== "Kretsar og kanalar") await destinationSurface(preview, "Innstillingar", true).getByRole("searchbox", { name: "Søk i innstillingar" }).fill(label);
     await preview.getByRole("button", { name: label, exact: true }).click();
     const dialog = destinationSurface(preview, title, false);
     await expect(dialog).toBeVisible();
@@ -78,14 +78,14 @@ test("creation, channel membership and enrollment stay in React and retain real 
   await expect(creation).toHaveCount(0);
   preview = await openPreview(page, participant);
   await openManagement(preview);
-  await preview.getByRole("button", { name: "Administrer krets", exact: true }).click();
+  await preview.getByRole("button", { name: "Kretsar og kanalar", exact: true }).click();
   await destinationSurface(preview, "Vel krets", true).getByRole("button", { name: "Krets frå React", exact: true }).click();
   const circle = destinationSurface(preview, "Krets frå React", true);
   await circle.getByRole("button", { name: "Alle kanalar", exact: true }).click();
   await expect(destinationSurface(preview, "Kanalar i Krets frå React", false)).toBeVisible();
   preview = await openPreview(page, participant);
   await openManagement(preview);
-  await preview.getByRole("button", { name: "Administrer krets", exact: true }).click();
+  await preview.getByRole("button", { name: "Kretsar og kanalar", exact: true }).click();
   await preview.getByRole("searchbox", { name: "Finn vennekrets" }).fill("Krets frå React");
   await destinationSurface(preview, "Vel krets", true).getByRole("button", { name: "Krets frå React", exact: true }).click();
   await destinationSurface(preview, "Krets frå React", true)
@@ -96,8 +96,8 @@ test("creation, channel membership and enrollment stay in React and retain real 
 });
 
 for (const [label, field] of [
-  ["Profil og status", "Visningsnamn"],
-  ["Varslingsinnstillingar", "Varslingsmodus"],
+  ["Profil og status", "Visingsnamn"],
+  ["Varsel", "Varsel frå Sprøyt"],
 ] as const) {
   test(`compact management opens ${label} directly in React`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });

@@ -206,7 +206,7 @@ synlege snitt av hovudplanen:
 - Eit fast innstillingssymbol opnar personlege val. Kanalvala ligg ved
   kanalen; kretsval ved kretsen. Ny DM, kanaloppdaging og Nyleg finst ved
   samtalenavigasjonen. Gamle ressursbundne snarvegar er framleis søkbare.
-- Utsjånad og bruk samlar eksisterande tema-/meldingsvising. Hjelp/Om samlar
+- Utsjånad samlar eksisterande tema-/meldingsvising. Hjelp/Om samlar
   Kom i gang, oppdatering og sambandsdetaljar. Dei to nye sidemåla blir
   bevarte gjennom kald innlogging med den eksisterande kvitelistekontrakten.
 - Innboksmerket tel stadfesta uleste omtalar og opnar desse ved nye omtalar.

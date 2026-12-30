@@ -21,7 +21,7 @@ async function createCircle(page: Page, participant: string, name: string) {
 async function openCircle(page: Page, name: string) {
   const app = page.locator("#sproyt-react-preview");
   await app.getByRole("button", { name: "Innstillingar", exact: true }).click();
-  await app.getByRole("button", { name: "Administrer krets", exact: true }).click();
+  await app.getByRole("button", { name: "Kretsar og kanalar", exact: true }).click();
   await destinationSurface(app, "Vel krets").getByRole("button", { name, exact: true }).click();
   const circle = destinationSurface(app, name);
   await expect(circle).toBeVisible();

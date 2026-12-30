@@ -1,7 +1,7 @@
 # M2: innsyn og styring av eige agentminne
 
 Vanlege kretsmedlemmer finn **Mitt agentminne** i kretsen sin `…`-meny,
-eller via **Meny og innstillingar → Kretsadministrasjon og invitasjonskode**.
+eller via **Innstillingar → Kretsar og kanalar**.
 Vel agenten i dialogen. Denne flata viser berre minnet om innlogga brukar;
 moderatorar og eigarar får ikkje velje andre sine profilar.
 

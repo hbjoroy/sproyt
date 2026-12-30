@@ -270,7 +270,7 @@ export function ChannelPage({ host, channel, snapshot, onClose, onNavigate, onSe
       {hidden && <p className="sp-notice"><Icon name="eye-off" /><span>Kanalen er gøymd for alle og ligg under «Skjulte kanalar». Medlemmer, meldingar og varsel står som før.</span></p>}
       <Purpose host={host} channel={channel} op={op} />
       <Section title="For deg">
-        {notifications ? <CheckField toggle label="Varsel frå denne kanalen" hint="Gjeld alle nye meldingar. Når nokon nemner deg, gjeld vala dine under Varslingsinnstillingar."
+        {notifications ? <CheckField toggle label="Varsel frå denne kanalen" hint="Gjeld alle nye meldingar. Når nokon nemner deg, gjeld vala dine under Innstillingar → Varsel."
           checked={notifications.enabled} disabled={notifications.busy} onChange={() => { if (scope.capture()()) notifications.toggle(); }} />
           : <p className="sp-help">Du kan ikkje velje varsel for denne kanalen enno.</p>}
         {notifications?.error && <Status tone="error">{notifications.error}</Status>}

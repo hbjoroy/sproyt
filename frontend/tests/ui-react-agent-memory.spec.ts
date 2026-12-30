@@ -123,8 +123,8 @@ test("ordinary member controls memory with conflict recovery and compact themed 
   await expect(page.getByRole("button", { name: "Val for Testkrets", exact: true })).toBeFocused();
   const preview = page.locator("#sproyt-react-preview");
   await preview.getByRole("button", { name: "Innstillingar", exact: true }).click();
-  await preview.getByRole("button", { name: "Utsjånad og bruk", exact: true }).click();
-  await preview.getByRole("button", { name: "Byt tema", exact: true }).click();
+  await preview.getByRole("button", { name: "Utsjånad", exact: true }).click();
+  await preview.getByRole("radio", { name: "Mørkt", exact: true }).check();
   await preview.getByRole("button", { name: "Tilbake til innstillingar", exact: true }).click();
   await preview.getByRole("button", { name: "Lukk innstillingane", exact: true }).click();
   const darkDialog = await open(page);

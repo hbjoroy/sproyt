@@ -1,10 +1,10 @@
-import { DestinationNavigation, DestinationPage } from "./workspace-page";
-import { Button, Row, Status, TextField } from "@sproyt/ui/react";
+import { DestinationNavigation, DestinationPage, WideDestination } from "./workspace-page";
+import { Button, Form, Row, Status, TextField } from "@sproyt/ui/react";
 import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ConversationSnapshot } from "../../application/conversation-snapshot";
 import { managementParent, type ManagementTarget } from "../../application/management-target";
-import { PreviewSettingsDialog, type PreviewSettingsHost } from "./preview-settings";
+import { PreviewProfile, PreviewSettingsPage, type PreviewSettingsHost } from "./preview-settings";
 import { PreviewCommunity, type CommunityHost, type ChannelNotifications } from "./preview-community";
 import { PreviewAdvanced } from "./preview-advanced";
 import { isWriting } from "./writing-focus";
@@ -21,9 +21,11 @@ import type { ThreadPreviewApi } from "../../thread-previews";
 import { CirclePage } from "./circle-page";
 import { CircleProcesses } from "./circle-processes";
 import { CircleEmojisPage } from "./circle-emojis-page";
+import { Icon, type IconName } from "./icons";
 
 export type { ManagementTarget } from "../../application/management-target";
-type SettingsRow = { label: string; detail: string; target: ManagementTarget; aliases?: string };
+type SettingsRow = { label: string; detail: string; target: ManagementTarget; aliases?: string; icon?: IconName };
+const circlesLabel = "Kretsar og kanalar";
 const directory: ManagementTarget = { kind: "community", destination: { kind: "circles" } };
 const administrator = (role: string) => role === "owner" || role === "moderator";
 const roleName = (role: string) => role === "owner" ? "Eigar" : role === "moderator" ? "Moderator" : "Medlem";
@@ -35,7 +37,7 @@ const processMembershipScope = (snapshot: ConversationSnapshot, circleId: string
 
 /** A single controlled destination, with a local fallback for standalone previews.
  * Opening this directory creates no invitation, credential or process. */
-export function PreviewManagement({ snapshot, capabilities, settings, community, advanced, chatAgents, appUpdate, captureUpdatePosition, target, onNavigate, onBack, onSelectChannel, onRetryDirectory, appearanceContent, helpContent, hideTrigger = false, focusMemberAction = false, channelNotificationsFor, threadPreviews, onRetryThreadSummaries, onOpenThread }: {
+export function PreviewManagement({ snapshot, capabilities, settings, community, advanced, chatAgents, appUpdate, captureUpdatePosition, target, onNavigate, onBack, onSelectChannel, onRetryDirectory, appearanceContent, appearanceSummary, helpContent, hideTrigger = false, focusMemberAction = false, channelNotificationsFor, threadPreviews, onRetryThreadSummaries, onOpenThread }: {
   snapshot: ConversationSnapshot;
   capabilities: { agent: boolean; heart: boolean };
   settings: PreviewSettingsHost;
@@ -50,6 +52,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
   onSelectChannel?: (channelId: string) => void;
   onRetryDirectory?: () => void;
   appearanceContent?: ReactNode;
+  appearanceSummary?: string;
   helpContent?: ReactNode;
   hideTrigger?: boolean;
   focusMemberAction?: boolean;
@@ -96,6 +99,8 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
   }, [snapshot.circles, agentDrafts]);
   const [owner, setOwner] = useState(selfId);
   const [query, setQuery] = useState("");
+  /** A wide overview opens with the profile beside the list. */
+  const [profileBeside, setProfileBeside] = useState(false);
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [portalHost, setPortalHost] = useState<Element | null>(null);
@@ -159,13 +164,14 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
       }
     };
   };
-  const row = ({ label, detail, target: destination }: SettingsRow, scope = "content") => {
+  const row = ({ label, detail, target: destination, icon }: SettingsRow, scope = "content") => {
     const key = JSON.stringify(destination);
     const circleAdministration = active?.kind === "circle" || active?.kind === "memory" || active?.kind === "emojis" || active?.kind === "chat-agents"
       || (active?.kind === "community" && (active.destination.kind === "circles" || "circleId" in active.destination && Boolean(active.destination.circleId)));
-    const selected = label === "Administrer krets" ? circleAdministration
-      : JSON.stringify(destination) === JSON.stringify(directory) ? false : JSON.stringify(active) === key;
-    return <Row key={`${scope}:${key}:${label}`} label={label} detail={detail} aria-current={selected ? "page" : undefined} {...link(destination, label, scope)} />;
+    const selected = label === circlesLabel ? circleAdministration
+      : JSON.stringify(destination) === JSON.stringify(directory) ? false
+        : JSON.stringify(active) === key || profileBeside && active?.kind === "overview" && destination.kind === "profile";
+    return <Row key={`${scope}:${key}:${label}`} label={label} detail={detail} leading={icon && <Icon name={icon} />} aria-current={selected ? "page" : undefined} {...link(destination, label, scope)} />;
   };
   const circle = active && "circleId" in active ? snapshot.circles.find(circle => circle.id === active.circleId) : undefined;
   const threadChannelId = active?.kind === "community" && active.destination.kind === "channel-threads"
@@ -190,18 +196,19 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
     available = capabilities[active.feature] && (active.feature === "agent" || Boolean(channel));
   }
   const isDirectory = active?.kind === "community" && (active.destination.kind === "circles" || active.destination.kind === "accept-invitation");
+  const profile = settings.profile();
   const groups: { title: string; rows: SettingsRow[] }[] = [
-    { title: "Dine innstillingar", rows: [
-      { label: "Profil og status", detail: "Namn og status · kontoen din", target: { kind: "profile" }, aliases: "namn emoji" },
-      { label: "Varslingsinnstillingar", detail: "Varsel og push · kontoen din og denne eininga", target: { kind: "notifications" }, aliases: "bjelle varsling push" },
-      { label: "Utsjånad og bruk", detail: "Tema og korleis samtalane blir viste", target: { kind: "appearance" }, aliases: "tema mørk lys råtekst utsjånad" },
-      ...(community.agentMemory ? [{ label: "Personvern og mitt agentminne", detail: "Vel krets for å sjå og styre ditt eige minne", target: directory, aliases: "minne samtykke personvern" }] : [])
+    { title: "Deg", rows: [
+      { label: "Profil og status", detail: profile ? [profile.display_name, [profile.status_emoji, profile.status_text].filter(Boolean).join(" ")].filter(Boolean).join(" · ") : "Namn, portrett og status", target: { kind: "profile" }, aliases: "namn emoji portrett avatar bilete", icon: "user" },
+      { label: "Varsel", detail: "Kva du får vite om, og på kva einingar", target: { kind: "notifications" }, aliases: "bjelle varsling varslingsinnstillingar push", icon: "bell" },
+      { label: "Utsjånad", detail: appearanceSummary ?? "Tema og drakt", target: { kind: "appearance" }, aliases: "tema mørk lys drakt kretsrom redaksjonell råtekst bruk", icon: "palette" },
+      ...(community.agentMemory ? [{ label: "Agentminne og personvern", detail: "Kva agentane hugsar om deg, krets for krets", target: directory, aliases: "minne samtykke personvern mitt", icon: "shield" } as SettingsRow] : [])
     ] },
-    { title: "Kretsadministrasjon", rows: [
-      { label: "Administrer krets", detail: "Vel krets for medlemmer, kanalar og agentar", target: directory, aliases: "kretsadministrasjon bot agent invitere" }
+    { title: "Kretsane dine", rows: [
+      { label: circlesLabel, detail: snapshot.circles.length === 1 ? "Éin krets" : `${snapshot.circles.length} kretsar`, target: directory, aliases: "administrer kretsadministrasjon medlemmer bot agent invitere", icon: "users" }
     ] },
-    { title: "Hjelp", rows: [
-      { label: "Hjelp og om Sprøyt", detail: "Kom i gang, versjon, oppdatering og tilkopling", target: { kind: "help" }, aliases: "hjelp help om versjon oppdatering samband tilkopling" }
+    { title: "Sprøyt", rows: [
+      { label: "Hjelp og om Sprøyt", detail: "Kom i gang, versjon og tilkopling", target: { kind: "help" }, aliases: "hjelp help om versjon oppdatering samband tilkopling", icon: "circle-help" }
     ] }
   ];
   // Preserve old entry points as searchable, resource-bound destinations. The
@@ -218,7 +225,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
       ...(snapshot.activeChannel ? [{ label: "Om kanalen", aliases: "kanaldetaljar kanalinnstillingar medlemmer varsel agentar integrasjonar", detail: `${snapshot.activeChannel.circle_id ? snapshot.circles.find(circle => circle.id === snapshot.activeChannel!.circle_id)?.name ?? "Krets" : "Felles"} / ${snapshot.activeChannel.name}`, target: { kind: "community", destination: { kind: "channel", channelId: snapshot.activeChannel.id } } } as SettingsRow] : [])
     ] },
     { title: "Integrasjonar og prosessar", rows: [
-      ...(capabilities.agent ? [{ label: "Tilgang for eksterne agentar", detail: "Kanalrettar og nøklar for MCP-klientar", target: { kind: "advanced", feature: "agent", channelId: snapshot.activeChannel?.id }, aliases: "agenttilgang credential" } as SettingsRow] : []),
+      ...(capabilities.agent ? [{ label: "Tilgang for eksterne agentar", detail: "Slepp program du styrer sjølv inn i ein kanal", target: { kind: "advanced", feature: "agent", channelId: snapshot.activeChannel?.id }, aliases: "agenttilgang credential mcp nøkkel kanalrettar" } as SettingsRow] : []),
       ...(capabilities.heart && snapshot.activeChannel ? [{ label: "Heart og planlegging", detail: `Prosessar i ${snapshot.activeChannel.name}`, target: { kind: "advanced", feature: "heart", channelId: snapshot.activeChannel.id }, aliases: "prosess event" } as SettingsRow] : [])
     ] },
     { title: "Snarvegar", rows: [
@@ -237,11 +244,10 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
   const matchedGroups = (normalizedQuery ? [...groups, ...shortcuts, { title: "I kretsane dine", rows: scopedResults }] : groups).map(group => ({ ...group, rows: group.rows.filter(matches) })).filter(group => group.rows.length);
   const settingsNavigation = (
       <div className="sp-settings-page">
-        <p className="sp-settings-intro">Dine personlege val. Samtalen og utkasta dine blir tekne vare på medan du er her.</p>
-        <TextField label="Søk i innstillingar" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Til dømes varsel, tema eller hjelp" />
+        <TextField label="Søk i innstillingar" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Søk, til dømes varsel" />
         {matchedGroups.map(group => <section className="sp-settings-group" aria-label={group.title} key={group.title}><h3>{group.title}</h3>{group.rows.map(item => row(item, "navigation"))}</section>)}
         {!matchedGroups.length && <p role="status">Ingen innstillingar passar søket.</p>}
-        {!normalizedQuery && <section className="sp-settings-group" aria-label="Konto"><h3>Konto</h3><a className="sp-settings-link" href="/auth/logout">Logg ut</a></section>}
+        {!normalizedQuery && <a className="sp-item sp-settings-logout" href="/auth/logout"><span className="sp-item-leading" aria-hidden="true"><Icon name="log-out" /></span><span className="sp-item-copy"><span className="sp-item-label">Logg ut</span></span></a>}
       </div>
   );
   return <>
@@ -253,9 +259,9 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
       <div className="sp-settings-page"><Status>Du har ikkje tilgang til denne sida no. Kretsen, kanalen eller rettane dine kan ha endra seg.</Status><Button onClick={() => navigate({ kind: "overview" })}>Til innstillingar</Button></div>
     </DestinationPage>}
     {active?.kind === "overview" && <DestinationPage open title="Innstillingar" closeLabel="Lukk innstillingane" onClose={close}>
-      <div className="sp-settings-overview"><h2>Vel ei innstilling</h2><p>Vel ein kategori til venstre for å sjå og endre innstillingane dine.</p></div>
+      <WideDestination onShow={setProfileBeside}><h2>Profil og status</h2><PreviewProfile key={selfId ?? ""} host={settings} /></WideDestination>
     </DestinationPage>}
-    {active?.kind === "appearance" && <DestinationPage open title="Utsjånad og bruk" closeLabel="Tilbake til innstillingar" onClose={close}>
+    {active?.kind === "appearance" && <DestinationPage open title="Utsjånad" closeLabel="Tilbake til innstillingar" onClose={close}>
       <div className="sp-settings-page">{appearanceContent}</div>
     </DestinationPage>}
     {active?.kind === "help" && <DestinationPage open title="Hjelp og om Sprøyt" closeLabel="Tilbake til innstillingar" onClose={close}>
@@ -277,7 +283,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
         admitted={() => agentScopeCurrent(circle.id, accessEpoch)
           && processMembershipScope(latestSnapshot.current, circle.id) === processMembership} /> : undefined} />}
     {isDirectory && available && <CircleDirectory key={`${selfId}:${activeKey}`} onRetry={onRetryDirectory} invitationOnly={active?.kind === "community" && active.destination.kind === "accept-invitation"} snapshot={snapshot} host={community} onClose={close} row={row} />}
-    {active && available && (active.kind === "profile" || active.kind === "notifications") && <PreviewSettingsDialog key={`${selfId}:${active.kind}`} kind={active.kind} host={settings} onClose={close} />}
+    {active && available && (active.kind === "profile" || active.kind === "notifications") && <PreviewSettingsPage key={`${selfId}:${active.kind}`} kind={active.kind} host={settings} onClose={close} />}
     {threadChannelId && available && threadPreviews && selfId &&
       <ThreadDirectory key={`${selfId}:${threadChannelId}`} owner={selfId} channelId={threadChannelId}
         channelName={snapshot.channels.find(channel => channel.id === threadChannelId)?.name ?? "Samtale"}
@@ -315,7 +321,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
       circleId={circle.id} circleName={circle.name} selfId={selfId} moderator={administrator(circle.role)} onClose={close} />}
     {active?.kind === "chat-agents" && available && circle && <CircleChatAgentsDialog key={`${selfId}:${circle.id}:${accessEpoch}`} api={chatAgents} circleId={circle.id} circleName={circle.name}
       channels={snapshot.channels.filter(channel => channel.circle_id === circle.id)} preferredChannelId={snapshot.activeChannel?.id}
-      target={active} onNavigate={navigate} ownerId={selfId!} role={circle.role} drafts={agentDrafts}
+      target={active} onNavigate={navigate} ownerId={selfId!} drafts={agentDrafts}
       admitted={() => agentScopeCurrent(circle.id, accessEpoch)} onClose={close} />}
     </DestinationNavigation>, portalHost)}
   </>;
@@ -334,6 +340,17 @@ function CircleDirectory({ snapshot, host, onClose, row, invitationOnly = false,
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const visible = snapshot.circles.filter(circle => circle.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const invitation = <>
+      <Form onSubmit={async event => {
+        event.preventDefault(); if (busy) return; setBusy(true); setError(""); setNotice("");
+        try { await host.accept(token); if (live.current) { setToken(""); setNotice("Invitasjonen er godteken. Samtalane blir lasta inn."); } }
+        catch (error) { if (live.current) setError(error instanceof Error ? error.message : "Kunne ikkje godta invitasjonen. Prøv igjen."); }
+        finally { if (live.current) setBusy(false); }
+      }}><TextField label="Invitasjonskode eller lenkje" hint="Lim inn heile lenkja du fekk, eller berre koden." autoFocus={invitationOnly} value={token} onChange={event => setToken(event.target.value)} required />
+        <Button type="submit" variant="primary" busy={busy} disabled={!token.trim()}>Godta invitasjon</Button>
+      </Form>
+      {error && <Status tone="error">{error}</Status>}{notice && <Status>{notice}</Status>}
+  </>;
   return <DestinationPage open title={invitationOnly ? "Bruk invitasjon" : "Vel krets"} closeLabel="Tilbake til innstillingar" onClose={onClose}><div className="sp-settings-page">
     {!invitationOnly && <>
     <p className="sp-settings-intro">Vel kva krets du vil sjå. Du finn medlemmer, kanalar, agentar og ditt eige agentminne inne i kretsen.</p>
@@ -345,16 +362,6 @@ function CircleDirectory({ snapshot, host, onClose, row, invitationOnly = false,
     {row({ label: "Ny vennekrets", detail: "Samle folk i din eigen krets", target: { kind: "community", destination: { kind: "create-circle" } } })}
     </>}
     </>}
-    <details className="sp-settings-invitation" open={invitationOnly || undefined}><summary>Bruk invitasjonskode</summary>
-      <form onSubmit={async event => {
-        event.preventDefault(); if (busy) return; setBusy(true); setError(""); setNotice("");
-        try { await host.accept(token); if (live.current) { setToken(""); setNotice("Invitasjonen er godteken. Samtalane blir lasta inn."); } }
-        catch (error) { if (live.current) setError(error instanceof Error ? error.message : "Kunne ikkje godta invitasjonen. Prøv igjen."); }
-        finally { if (live.current) setBusy(false); }
-      }}><TextField label="Invitasjonskode eller lenkje" value={token} onChange={event => setToken(event.target.value)} required />
-        <Button type="submit" busy={busy} disabled={!token.trim()}>Godta invitasjon</Button>
-      </form>
-      {error && <Status tone="error">{error}</Status>}{notice && <Status>{notice}</Status>}
-    </details>
+    {invitationOnly ? invitation : <details className="sp-settings-invitation"><summary>Bruk invitasjonskode</summary>{invitation}</details>}
   </div></DestinationPage>;
 }

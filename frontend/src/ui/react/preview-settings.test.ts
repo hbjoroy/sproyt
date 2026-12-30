@@ -15,7 +15,7 @@ function host(user: UserProfile): PreviewSettingsHost {
   return {
     profile: () => user,
     profileFor: () => user,
-    async saveName() {}, async saveStatus() {}, async saveNotifications() {}, async enablePush() {},
+    async saveName() {}, async saveStatus() {}, async saveNotifications() {}, async enablePush() {}, async deviceRegistered() { return false; },
     async loadStatuses() { return []; }, async removeStatus() {},
     async loadNotifications() { throw new Error("unused"); }
   };

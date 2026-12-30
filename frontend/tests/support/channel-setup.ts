@@ -18,7 +18,7 @@ export async function createChannelViaUi(page: Page, name: string, options: {
   const menu = destinationSurface(app, "Innstillingar", true);
   const scope = options.circleName ?? "Felles";
   if (options.circleName) {
-    await menu.getByRole("button", { name: "Administrer krets", exact: true }).click();
+    await menu.getByRole("button", { name: "Kretsar og kanalar", exact: true }).click();
     const directory = destinationSurface(app, "Vel krets", true);
     await directory.getByRole("searchbox", { name: "Finn vennekrets", exact: true }).fill(options.circleName);
     await directory.getByRole("button", { name: options.circleName, exact: true }).click();

@@ -27,6 +27,22 @@ export function WorkspacePageOutlet() {
   return <div ref={context?.attach} className="sp-workspace-outlet" hidden={!context?.pageKey} />;
 }
 
+/** What an overview shows beside its list. A narrow screen has only the list, and must not load the rest unseen. */
+export function WideDestination({ children, onShow }: { children: ReactNode; onShow(shown: boolean): void }) {
+  const outlet = useContext(PageContext)?.outlet;
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    if (!outlet) return;
+    const measure = () => setWide(outlet.clientWidth >= 900);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(outlet);
+    return () => observer.disconnect();
+  }, [outlet]);
+  useEffect(() => { onShow(wide); return () => onShow(false); }, [wide, onShow]);
+  return wide ? <>{children}</> : null;
+}
+
 export type DestinationPageProps = {
   open: boolean; title: string; closeLabel?: string; onClose(): void; children: ReactNode; focusHeading?: boolean;
   /** Commands for the whole page, beside its title. */

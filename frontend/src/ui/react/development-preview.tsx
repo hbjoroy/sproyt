@@ -2,7 +2,8 @@ import { FactoryMessageMenuAction } from "./factory-message-action";
 import { isWriting } from "./writing-focus";
 import { existingDirectChannel } from "../../direct-conversation";
 import type { LoadPersonCard } from "../../person-card";
-import { Button, CheckField, Dialog, Status, TextField } from "@sproyt/ui/react";
+import { Button, Dialog, Status, TextField } from "@sproyt/ui/react";
+import { AppearanceSettings, appearanceSummary } from "./appearance-settings";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { ConversationSnapshot } from "../../application/conversation-snapshot";
 import type { ApplicationRuntime } from "../../application/runtime";
@@ -115,7 +116,7 @@ interface DevelopmentPreviewHost extends PreviewReactionHost, PreviewComposerHos
   readonly runtime: ApplicationRuntime;
   readonly snapshot: () => ConversationSnapshot;
   readonly theme: () => SproytThemeMode;
-  readonly cycleTheme: () => void;
+  readonly setTheme: (mode: SproytThemeMode) => void;
   readonly renderMode: () => "view" | "raw";
   readonly setRenderMode: (mode: "view" | "raw") => void;
   readonly settings: PreviewSettingsHost;
@@ -748,12 +749,8 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
         focusMemberAction={!!memberFocus && memberFocus.owner === owner && memberFocus.historyEntryId === historyState.entryId
           && historyState.target?.kind === "management" && historyState.target.page.kind === "community"
           && historyState.target.page.destination.kind === "channel" && historyState.target.page.destination.channelId === memberFocus.channelId}
-        appearanceContent={<><p className="sp-help">Desse visingsvala gjeld denne nettlesaren.</p>
-          <section className="sp-settings-group"><h2>Tema</h2><p>Gjeldande tema: {host.theme() === "system" ? "Følg systemet" : host.theme() === "dark" ? "Mørkt" : "Lyst"}.</p><Button onClick={host.cycleTheme}>Byt tema</Button></section>
-          <section className="sp-settings-group"><h2>Drakt</h2>
-            <CheckField label="Bruk den redaksjonelle drakta" hint="Den tidlegare utsjånaden, med meir luft rundt kvar melding." checked={!kretsrom} onChange={event => changeDesign(!event.currentTarget.checked)} />
-          </section>
-          <section className="sp-settings-group"><h2>Meldingsvising</h2><Button onClick={() => host.setRenderMode(host.renderMode() === "raw" ? "view" : "raw")}>{host.renderMode() === "raw" ? "Vis formatert" : "Vis råtekst"}</Button></section></>}
+        appearanceSummary={appearanceSummary(host.theme(), kretsrom)}
+        appearanceContent={<AppearanceSettings host={host} kretsrom={kretsrom} onDesign={changeDesign} />}
         helpContent={<><ConnectionHealth key={owner ?? "signed-out"} details state={host.connectionHealth()} onRetry={host.retryConnection}
           onLogin={host.reauthenticateNow} onReload={() => { void host.appUpdate.run(captureUpdatePosition); }} />{explicitPreview && <section><h2>Utviklarførehandsvising</h2>{fullInterface()}</section>}</>}
         captureUpdatePosition={() => {

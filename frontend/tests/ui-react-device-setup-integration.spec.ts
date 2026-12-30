@@ -123,7 +123,7 @@ test("device reminders preserve draft, require a gesture and stay independently 
   expect(await counters()).toEqual([null, null, null]);
 
   await notifications.getByRole("button", { name: "Opne varslingsinnstillingar" }).click();
-  await expect(preview.getByRole("heading", { name: "Varslingsinnstillingar", exact: true })).toBeVisible();
+  await expect(preview.getByRole("heading", { name: "Varsel", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(composer).toHaveValue("Eit utkast som skal bli verande");
   expect(await counters()).toEqual([null, null, null]);

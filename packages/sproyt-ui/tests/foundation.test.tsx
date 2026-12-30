@@ -41,7 +41,8 @@ describe('React form and structure parts',()=>{
   const kind=r.getByLabelText('Kind');fireEvent.change(kind,{target:{value:'b'}});expect(choose).toHaveBeenCalledTimes(1);
   expect(document.getElementById(kind.getAttribute('aria-describedby')!)?.textContent).toBe('Who can join');
   const about=r.getByLabelText('About');expect(about.getAttribute('aria-invalid')).toBe('true');expect(r.getByRole('alert').textContent).toBe('Too long');
-  expect(r.getByLabelText('Photo').getAttribute('type')).toBe('file');
+  const photo=r.getByLabelText('Photo');expect(photo.getAttribute('type')).toBe('file');expect(r.getByText('Ingen fil vald')).toBeTruthy();
+  fireEvent.change(photo,{target:{files:[new File(['x'],'me.png',{type:'image/png'})]}});expect(r.getByText('me.png')).toBeTruthy();
   const mentions=r.getByRole('checkbox',{name:'Mentions'});fireEvent.click(mentions);expect(toggle).toHaveBeenCalledTimes(1);
   expect(r.getByRole('switch',{name:'Events'})).toBeTruthy();
  });

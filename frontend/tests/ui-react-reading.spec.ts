@@ -665,16 +665,16 @@ test("channel return waits for a media-clamped anchor instead of following the t
   // Remove the fixture layout before saving the return anchor.
   await viewport(page).evaluate(element => element.querySelectorAll<HTMLElement>("[data-message-id]").forEach(message => { message.style.paddingBottom = ""; }));
   await expect.poll(() => viewport(page).evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(2);
-  const theme = page.getByRole("button", { name: "Byt tema", exact: true });
+  const theme = page.getByRole("radio", { name: "Mørkt", exact: true });
   await page.getByRole("button", { name: "Innstillingar", exact: true }).click();
-  await page.getByRole("button", { name: "Utsjånad og bruk", exact: true }).click();
+  await page.getByRole("button", { name: "Utsjånad", exact: true }).click();
   await expect(theme).toBeVisible();
   // Theme changes publish synchronously through the real host. A publication
   // before ResizeObserver must not save this temporary distance from bottom.
   await theme.evaluate(button => {
     const timeline = document.querySelector<HTMLElement>("#sproyt-react-preview .sp-channel-pane .sp-timeline[aria-label='Meldingar']")!;
     [...timeline.querySelectorAll<HTMLElement>("[data-message-id]")].at(-1)!.style.paddingBottom = "160px";
-    (button as HTMLButtonElement).click();
+    (button as HTMLInputElement).click();
   });
   await viewport(page).evaluate(element => element.querySelectorAll<HTMLElement>("[data-message-id]").forEach(message => { message.style.paddingBottom = ""; }));
   await page.getByRole("button", { name: "Tilbake til innstillingar", exact: true }).click();

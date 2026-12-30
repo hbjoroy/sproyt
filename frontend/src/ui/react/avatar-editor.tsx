@@ -1,5 +1,5 @@
 import { Avatar, Button, FileField, Form, SelectField, Status } from "@sproyt/ui/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { avatarChanged, ProfileAvatar } from "./profile-avatar";
 
 export type AvatarStyle = "pencil" | "comic" | "oil";
@@ -11,7 +11,9 @@ export interface AvatarActions {
   review(owner: string, job: string, approve: boolean): Promise<void>;
 }
 
-export function AvatarEditor({ owner, name, actions }: { owner: string; name: string; actions: AvatarActions }) {
+/** `children` is who the portrait belongs to. The form stays out of the way until somebody wants a new portrait. */
+export function AvatarEditor({ owner, name, actions, children }: { owner: string; name: string; actions: AvatarActions; children?: ReactNode }) {
+  const [opened, setOpened] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [style, setStyle] = useState<AvatarStyle>("pencil");
   const [draft, setDraft] = useState<AvatarDraft | null>(null);
@@ -38,7 +40,7 @@ export function AvatarEditor({ owner, name, actions }: { owner: string; name: st
         if (candidate && !["ready", "failed"].includes(candidate.state)) timer = window.setTimeout(check, 3000);
       } catch (cause) {
         if (!controller.signal.aborted) {
-          setReadError(cause instanceof Error ? cause.message : "Kunne ikkje hente avatarutkastet.");
+          setReadError(cause instanceof Error ? cause.message : "Fekk ikkje kontakt med portrettenesta.");
           timer = window.setTimeout(check, delay);
           delay = Math.min(delay * 2, 30000);
         }
@@ -54,7 +56,7 @@ export function AvatarEditor({ owner, name, actions }: { owner: string; name: st
     try {
       const candidate = await actions.generate(owner, file, style, request);
       setDraft(candidate); setFile(null); setRefresh(value => value + 1);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Kunne ikkje lage avataren."); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Kunne ikkje lage portrettet."); }
     finally { setBusy(false); }
   }
 
@@ -74,36 +76,37 @@ export function AvatarEditor({ owner, name, actions }: { owner: string; name: st
     try {
       await actions.review(owner, draft.id, approve);
       if (approve) avatarChanged(owner, draft.id);
-      setNotice(approve ? "Avataren er i bruk." : "Utkastet er forkasta.");
-      setDraft(null); setFile(null); setRequest(crypto.randomUUID());
+      setNotice(approve ? "Portrettet er i bruk." : "Utkastet er forkasta.");
+      setDraft(null); setFile(null); setOpened(false); setRequest(crypto.randomUUID());
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Kunne ikkje lagre valet."); }
     finally { setBusy(false); }
   }
 
-  return <section className="sp-avatar-editor" aria-label="Profilavatar">
-    <h3>Profilavatar</h3>
-    <ProfileAvatar person={owner} fallback={<Avatar name={name} />} />
-    {!draft && <Form onSubmit={event => { event.preventDefault(); void generate(); }}>
-      <p>Vel eit tydeleg portrett teke framanfrå. Når du lagar ei førehandsvising, blir portrettet stilisert på Santorini.</p>
-      <FileField label="Vel eit foto av deg sjølv" accept="image/jpeg,image/png,image/webp" disabled={busy || checking}
+  const open = opened || Boolean(draft);
+  return <section className="sp-avatar-editor" aria-label="Portrett">
+    <div className="sp-profile-intro">
+      <ProfileAvatar person={owner} fallback={<Avatar name={name} />} />{children}
+      {!draft && <Button aria-expanded={open} onClick={() => { setOpened(value => !value); setError(""); }}>{open ? "Avbryt" : "Lag nytt portrett"}</Button>}
+    </div>
+    {open && !draft && <Form className="sp-avatar-form" onSubmit={event => { event.preventDefault(); void generate(); }}>
+      <p className="sp-help">Vel eit tydeleg foto teke framanfrå. Santorini teiknar det om, og du ser resultatet før nokon andre gjer det.</p>
+      <FileField label="Foto av deg sjølv" accept="image/jpeg,image/png,image/webp" disabled={busy || checking}
         onChange={event => { setFile(event.target.files?.[0] ?? null); setRequest(crypto.randomUUID()); setError(""); setNotice(""); }} />
       <SelectField label="Stil" value={style} disabled={busy} onChange={event => { setStyle(event.target.value as AvatarStyle); setRequest(crypto.randomUUID()); }}>
         <option value="pencil">Fargeblyant</option><option value="comic">Teikneserie</option><option value="oil">Oljemåleri</option>
       </SelectField>
-      <Button type="submit" busy={busy} disabled={!file || busy || checking}>Lag førehandsvising</Button>
+      <div className="sp-form-actions"><Button type="submit" variant="primary" busy={busy} disabled={!file || busy || checking}>Teikn portrettet</Button></div>
     </Form>}
-    {draft?.state === "ready" && draft.preview && <>
-      <img key={draft.id + ":" + refresh} className="sp-avatar-preview" src={draft.preview} alt="Førehandsvising av den nye avataren"
-        onLoad={() => setPreviewLoaded(draft.id)} onError={() => { setPreviewLoaded(""); setError("Kunne ikkje vise førehandsvisinga."); }} />
-      <Button variant="primary" disabled={busy || previewLoaded !== draft.id} onClick={() => void review(true)}>Bruk denne avataren</Button>
-    </>}
-    {draft?.state === "failed" && <Status tone="error">Avataren kunne ikkje lagast. Prøv igjen med same foto og stil.</Status>}
-    {draft && !["ready", "failed"].includes(draft.state) && <Status>Lagar avataren …</Status>}
-    {draft && ["ready", "failed"].includes(draft.state) && <>
-      <Button disabled={busy} onClick={() => void retry()}>Prøv igjen</Button>
-      <Button variant="quiet" disabled={busy} onClick={() => void review(false)}>Forkast utkast</Button>
-    </>}
-    {(error || readError) && <Status tone="error">{error || readError} <Button variant="quiet" disabled={busy} onClick={() => { setError(""); setRefresh(value => value + 1); }}>Hent status på nytt</Button></Status>}
+    {draft?.state === "ready" && draft.preview && <img key={draft.id + ":" + refresh} className="sp-avatar-preview" src={draft.preview} alt="Førehandsvising av det nye portrettet"
+      onLoad={() => setPreviewLoaded(draft.id)} onError={() => { setPreviewLoaded(""); setError("Kunne ikkje vise førehandsvisinga."); }} />}
+    {draft?.state === "failed" && <Status tone="error">Portrettet kunne ikkje lagast. Prøv igjen med same foto og stil.</Status>}
+    {draft && !["ready", "failed"].includes(draft.state) && <Status>Teiknar portrettet …</Status>}
+    {draft && ["ready", "failed"].includes(draft.state) && <div className="sp-form-actions">
+      {draft.state === "ready" && draft.preview && <Button variant="primary" disabled={busy || previewLoaded !== draft.id} onClick={() => void review(true)}>Bruk portrettet</Button>}
+      <Button disabled={busy} onClick={() => void retry()}>Teikn på nytt</Button>
+      <Button variant="quiet" disabled={busy} onClick={() => void review(false)}>Forkast</Button>
+    </div>}
+    {open && (error || readError) && <Status tone="error">{error || readError} <Button variant="quiet" disabled={busy} onClick={() => { setError(""); setRefresh(value => value + 1); }}>Prøv igjen</Button></Status>}
     {notice && <Status>{notice}</Status>}
   </section>;
 }

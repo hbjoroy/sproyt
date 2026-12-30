@@ -85,18 +85,18 @@ test("Kretsrom persists across reload and reopens the hidden private workshop fr
   const button = (name: string) => app.getByRole("button", { name, exact: true });
   const appearance = async () => {
     await button("Innstillingar").click();
-    await button("Utsjånad og bruk").click();
+    await button("Utsjånad").click();
   };
   // Kretsrom is the standard; the editorial edition is a choice in this browser.
   await expect(app).toHaveAttribute("data-design", "kretsrom");
   await appearance();
-  await app.getByLabel("Bruk den redaksjonelle drakta").check();
+  await app.getByRole("radio", { name: "Redaksjonell", exact: true }).check();
   await button("Tilbake til innstillingar").click();
   await button("Lukk innstillingane").click();
   await page.reload();
   await expect(app).toHaveAttribute("data-design", "editorial");
   await appearance();
-  await app.getByLabel("Bruk den redaksjonelle drakta").uncheck();
+  await app.getByRole("radio", { name: "Kretsrom", exact: true }).check();
   await button("Tilbake til innstillingar").click();
   await button("Lukk innstillingane").click();
   await page.reload();
@@ -119,7 +119,7 @@ test("Kretsrom persists across reload and reopens the hidden private workshop fr
   await expect(app.locator(".kr-workshop-host").getByRole("region", { name: "Private biletmeldingar" })).toBeVisible();
   await button("Skjul").click();
   await appearance();
-  await app.getByLabel("Bruk den redaksjonelle drakta").check();
+  await app.getByRole("radio", { name: "Redaksjonell", exact: true }).check();
   await expect(app).toHaveAttribute("data-design", "editorial");
 });
 

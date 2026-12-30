@@ -18,16 +18,16 @@ export function viewTargetLabel(target: ViewTarget, snapshot: ConversationSnapsh
   if ("circleId" in page && !snapshot.circles.some(c => c.id === page.circleId)) return null;
   if (page.kind === "overview") return "Innstillingar";
   if (page.kind === "welcome") return "Kom i gang";
-  if (page.kind === "appearance") return "Utsjånad og bruk";
+  if (page.kind === "appearance") return "Utsjånad";
   if (page.kind === "help") return "Hjelp og om Sprøyt";
   if (page.kind === "profile") return "Profil og status";
-  if (page.kind === "notifications") return "Varslingsinnstillingar";
+  if (page.kind === "notifications") return "Varsel";
   if (page.kind === "circle" || page.kind === "chat-agents" || page.kind === "memory" || page.kind === "emojis") {
     const circle = snapshot.circles.find(c => c.id === page.circleId)!;
     if (page.kind === "chat-agents" && !["owner", "moderator"].includes(circle.role)) return null;
     if (page.kind === "chat-agents") {
       if (page.channelId && !snapshot.channels.some(c => c.id === page.channelId && c.circle_id === page.circleId)) return null;
-      const panel = page.panel ? { overview: "Oversikt", behaviour: "Oppførsel", skills: "Ferdigheiter", memory: "Minne",
+      const panel = page.panel ? { overview: "Oversikt", behaviour: "Namn og svarstil", skills: "Ferdigheiter", memory: "Minne",
         vision: "Bilettolking", images: "Biletskaping", weather: "Vêr", sea: "Sjøtemperatur", ferry: "Ferger",
         handoff: "Samarbeid", channels: "Kanalar og tilgang" }[page.panel] : null;
       return [circle.name, "Agentar", page.agentId === "new" ? "Ny agent" : page.agentId ? "Agent" : null, panel].filter(Boolean).join(" · ");

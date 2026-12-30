@@ -15,7 +15,8 @@
       import { deviceInstall } from "./device-install";
       import { devicePushStatus } from "./device-push";
       import { SavedEmojiApi } from "./saved-emojis";
-      import { PersonalEmoji } from "./personal-emoji";
+      import { nextStatusExpiry, withoutExpiredStatus } from "./profile-status";
+import { PersonalEmoji } from "./personal-emoji";
       import { CircleEmojiStore } from "./circle-emojis";
       import { CircleFavorites, ProfileCircleFavoritesApi } from "./circle-favorites";
       import { SavedStatusApi } from "./saved-statuses";
@@ -334,13 +335,15 @@
         themeModeToggle.title = `Brukar ${label}. Byt tema`;
       }
       renderThemeMode();
-      const cycleThemeMode = () => {
-        const modes: readonly SproytThemeMode[] = ["system", "light", "dark"];
-        const position = modes.indexOf(themeMode);
-        themeMode = modes[(position + 1) % modes.length] ?? "system";
+      const chooseThemeMode = (mode: SproytThemeMode) => {
+        themeMode = mode;
         setSproytTheme(sproytApp, themeMode);
         renderThemeMode();
         refreshDevelopmentPreview();
+      };
+      const cycleThemeMode = () => {
+        const modes: readonly SproytThemeMode[] = ["system", "light", "dark"];
+        chooseThemeMode(modes[(modes.indexOf(themeMode) + 1) % modes.length] ?? "system");
       };
       // The legacy header can be rebuilt while connection state changes. Keep
       // this control delegated until that view is fully migrated to React.
@@ -2197,6 +2200,23 @@
         return Uint8Array.from(raw, (character) => character.charCodeAt(0));
       }
 
+      let statusExpiryTimer: ReturnType<typeof setTimeout> | undefined;
+      /** Clears a status when its time is up, also in a window that has been open since before. */
+      function watchStatusExpiry(): void {
+        clearTimeout(statusExpiryTimer);
+        const next = nextStatusExpiry(knownUsers);
+        // A longer timer would overflow and fire at once; look again after an hour instead.
+        if (next !== null) statusExpiryTimer = setTimeout(() => {
+          const before = knownUsers;
+          knownUsers = withoutExpiredStatus(knownUsers);
+          for (const known of [knownCircleUsers, knownChannelUsers]) {
+            for (const [id, users] of known) known.set(id, withoutExpiredStatus(users));
+          }
+          if (knownUsers !== before) { refreshVisibleProfileStatuses(); renderConversationIdentity(); refreshDevelopmentPreview(); }
+          watchStatusExpiry();
+        }, Math.min(Math.max(next - Date.now(), 1000), 3_600_000));
+      }
+
       function savePreviewProfile(type: "profile_updated" | "status_updated", send: () => string | null): Promise<void> {
         if ([...previewProfileRequests.values()].some(request => request.type === type)) {
           return Promise.reject(new Error("Ei lagring ventar framleis på svar. Vent litt og prøv igjen."));
@@ -2235,6 +2255,17 @@
           }, 20_000);
           previewInboxRequests.set(requestId, { expected, resolve, reject, timer });
         });
+      }
+
+      async function browserPushSubscription(): Promise<PushSubscription | null> {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const registration = await Promise.race([serviceWorkerReady, new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error("Service worker er ikkje klar")), 5000);
+          })]);
+          if (!registration?.pushManager) throw new Error("Push er ikkje tilgjengeleg");
+          return await registration.pushManager.getSubscription();
+        } finally { if (timer) clearTimeout(timer); }
       }
 
       async function registerBrowserPush(publicKey: string): Promise<void> {
@@ -3590,6 +3621,7 @@
 
         if (event.type === "users_listed") {
           knownUsers = event.payload.users;
+          watchStatusExpiry();
           renderKnownUsers();
           if (knownChannels.length > 0) renderChannels();
           renderConversationIdentity();
@@ -3630,6 +3662,7 @@
 
         if (event.type === "status_updated" || event.type === "profile_updated") {
           knownUsers = [event.payload.profile, ...knownUsers.filter((user) => user.id !== event.payload.profile.id)];
+          watchStatusExpiry();
           for (const [circleId, users] of knownCircleUsers) {
             if (users.some((user) => user.id === event.payload.profile.id)) {
               knownCircleUsers.set(circleId, [event.payload.profile, ...users.filter((user) => user.id !== event.payload.profile.id)]);
@@ -6651,20 +6684,25 @@
             snapshot: getConversationSnapshot,
             retryThreadSummaries: () => requestThreadSummaries(),
             theme: () => themeMode,
-            cycleTheme: cycleThemeMode,
+            setTheme: chooseThemeMode,
             renderMode: () => renderMode,
             setRenderMode: mode => { setRenderMode(mode); refreshDevelopmentPreview(); },
             settings: {
               profile: () => activeProfile(currentParticipantId),
               avatars,
+              emoji: personalEmoji,
               profileFor: userId => activeProfile(userId),
               saveName: name => savePreviewProfile("profile_updated", () => sendCommand("update_profile", { display_name: name })),
-              saveStatus: (text, emoji) => savePreviewProfile("status_updated", () => sendCommand("set_status", { text, emoji, expires_at: null })),
+              saveStatus: (text, emoji, expires_at) => savePreviewProfile("status_updated", () => sendCommand("set_status", { text, emoji, expires_at })),
               loadStatuses: () => savedStatusesApi.list(),
               removeStatus: status => savedStatusesApi.remove(status),
               loadNotifications: () => notificationsApi.get(),
               saveNotifications: async preferences => { await notificationsApi.save(preferences); await loadNotificationSettings(); window.dispatchEvent(new Event("sproyt:push-settings-changed")); },
-              enablePush: async publicKey => { await registerBrowserPush(publicKey); await loadNotificationSettings(); }
+              enablePush: async publicKey => { await registerBrowserPush(publicKey); await loadNotificationSettings(); },
+              deviceRegistered: async () => {
+                const subscription = await browserPushSubscription();
+                return !!subscription && notificationsApi.checkPush(subscription.endpoint, () => true);
+              }
             },
             deviceInstall,
             checkDevicePush: (owner, isCurrent) => {
@@ -6672,16 +6710,7 @@
               const supported = "Notification" in window && "PushManager" in window && "serviceWorker" in navigator;
               return devicePushStatus({ supported, permission: supported ? Notification.permission : "unsupported", admitted,
                 settings: () => notificationsApi.get(admitted),
-                subscription: async () => {
-                  let timer: ReturnType<typeof setTimeout> | undefined;
-                  try {
-                    const registration = await Promise.race([serviceWorkerReady, new Promise<never>((_, reject) => {
-                      timer = setTimeout(() => reject(new Error("Service worker er ikkje klar")), 5000);
-                    })]);
-                    if (!registration?.pushManager) throw new Error("Push er ikkje tilgjengeleg");
-                    return await registration.pushManager.getSubscription();
-                  } finally { if (timer) clearTimeout(timer); }
-                },
+                subscription: browserPushSubscription,
                 registered: endpoint => notificationsApi.checkPush(endpoint, admitted)
               });
             },

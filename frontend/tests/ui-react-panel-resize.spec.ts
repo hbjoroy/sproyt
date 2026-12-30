@@ -221,8 +221,8 @@ test("Kretsrom keeps the remembered sidebar width, thread control and channel to
   const view = await openConversation(page);
   await view.sidebar.press("End");
   await view.app.getByRole("button", { name: "Innstillingar", exact: true }).click();
-  await view.app.getByRole("button", { name: "Utsjånad og bruk" }).click();
-  await view.app.getByLabel("Bruk den redaksjonelle drakta").uncheck();
+  await view.app.getByRole("button", { name: "Utsjånad" }).click();
+  await view.app.getByRole("radio", { name: "Kretsrom", exact: true }).check();
   await view.app.getByRole("button", { name: "Tilbake til innstillingar" }).click();
   await view.app.getByRole("button", { name: "Lukk innstillingane" }).click();
   await expect(view.sidebar).toHaveAttribute("aria-valuenow", "420");

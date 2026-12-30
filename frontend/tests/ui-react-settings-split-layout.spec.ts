@@ -11,7 +11,7 @@ for (const compact of [false, true]) {
     await preview.getByRole("button", { name: "Innstillingar", exact: true }).click();
     const navigation = preview.getByRole("navigation", { name: "Innstillingskategoriar" });
     await expect(navigation).toBeVisible();
-    await navigation.getByRole("button", { name: "Utsjånad og bruk", exact: true }).click();
+    await navigation.getByRole("button", { name: "Utsjånad", exact: true }).click();
     const content = preview.locator(".sp-workspace-page-body");
     await expect(content).toBeVisible();
     if (compact) {
@@ -20,12 +20,12 @@ for (const compact of [false, true]) {
       await expect(navigation).toBeVisible();
     } else {
       await expect(navigation).toBeVisible();
-      await expect(navigation.getByRole("button", { name: "Utsjånad og bruk", exact: true })).toHaveAttribute("aria-current", "page");
+      await expect(navigation.getByRole("button", { name: "Utsjånad", exact: true })).toHaveAttribute("aria-current", "page");
       const categoryBounds = await navigation.boundingBox();
       const contentBounds = await content.boundingBox();
       expect(categoryBounds!.x + categoryBounds!.width).toBeLessThan(contentBounds!.x);
-      await navigation.getByRole("button", { name: "Varslingsinnstillingar", exact: true }).click();
-      await expect(content.getByLabel("Varslingsmodus", { exact: true })).toBeVisible();
+      await navigation.getByRole("button", { name: "Varsel", exact: true }).click();
+      await expect(content.getByRole("switch", { name: "Varsel frå Sprøyt", exact: true })).toBeVisible();
       await page.goBack();
       await expect(preview.locator(".sp-workspace-page-header").getByRole("heading", { name: "Innstillingar", exact: true })).toBeVisible();
     }
@@ -50,7 +50,7 @@ test("circle settings retain their category while channel details use their own 
   await expect(preview.getByRole("textbox", { name: "Skriv melding" })).toBeEnabled({ timeout: 15_000 });
   await preview.getByRole("button", { name: "Innstillingar", exact: true }).click();
   navigation = preview.getByRole("navigation", { name: "Innstillingskategoriar" });
-  const administration = navigation.getByRole("button", { name: "Administrer krets", exact: true });
+  const administration = navigation.getByRole("button", { name: "Kretsar og kanalar", exact: true });
   await administration.click();
   await expect(administration).toHaveAttribute("aria-current", "page");
   await preview.locator(".sp-workspace-page-body").getByRole("button", { name: "Kategorikrets", exact: true }).click();

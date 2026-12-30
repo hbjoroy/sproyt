@@ -287,7 +287,7 @@ test("compact logo leaves an empty directory open when there is no previous conv
 test("canonical circle settings survive reload with one modal and no mutation", async ({ page }) => {
   const { app, commands, errors } = await fixture(page);
   await openSettings(app);
-  await destinationSurface(app, "Innstillingar", true).getByRole("button", { name: "Administrer krets", exact: true }).click();
+  await destinationSurface(app, "Innstillingar", true).getByRole("button", { name: "Kretsar og kanalar", exact: true }).click();
   await destinationSurface(app, "Vel krets", true).getByRole("button", { name: "Paros", exact: true }).click();
   const canonical = page.url();
   expect(new URL(canonical).searchParams.get("view")).toBe("settings");

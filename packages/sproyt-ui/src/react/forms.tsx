@@ -1,4 +1,4 @@
-import {forwardRef,useId,type FormHTMLAttributes,type InputHTMLAttributes,type ReactNode,type SelectHTMLAttributes,type TextareaHTMLAttributes} from 'react';
+import {forwardRef,useId,useState,type FormHTMLAttributes,type InputHTMLAttributes,type ReactNode,type SelectHTMLAttributes,type TextareaHTMLAttributes} from 'react';
 
 const cx=(...parts:(string|undefined|false)[])=>parts.filter(Boolean).join(' ')||undefined;
 interface FieldText {label:string;hint?:string;error?:string}
@@ -33,12 +33,17 @@ export const TextAreaField=forwardRef<HTMLTextAreaElement,TextAreaFieldProps>(fu
   </Field>;
 });
 
-export interface FileFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>,'type'>,FieldText {}
-export const FileField=forwardRef<HTMLInputElement,FileFieldProps>(function FileField({label,hint,error,id,className,...props},ref){
+export interface FileFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>,'type'>,FieldText {buttonLabel?:string;emptyLabel?:string}
+/** The native input covers the visible parts, so the browser owns the file dialog, drops and focus while the words stay ours. */
+export const FileField=forwardRef<HTMLInputElement,FileFieldProps>(function FileField({label,hint,error,id,className,buttonLabel='Vel fil',emptyLabel='Ingen fil vald',onChange,...props},ref){
   const generated=useId(),key=id||generated;
+  const [chosen,setChosen]=useState('');
   return <Field id={key} label={label} hint={hint} error={error}>
-    <input {...props} type="file" ref={ref} id={key} className={cx('sp-file',className)} aria-invalid={!!error||undefined}
-      aria-describedby={described(key,props['aria-describedby'],error||hint)}/>
+    <div className="sp-file-box"><span className="sp-file-button" aria-hidden="true">{buttonLabel}</span>
+      <span className="sp-file-name" aria-hidden="true">{chosen||emptyLabel}</span>
+      <input {...props} type="file" ref={ref} id={key} className={cx('sp-file',className)} aria-invalid={!!error||undefined}
+        onChange={event=>{setChosen(Array.from(event.target.files??[],file=>file.name).join(', '));onChange?.(event);}}
+        aria-describedby={described(key,props['aria-describedby'],error||hint)}/></div>
   </Field>;
 });
 
@@ -54,11 +59,11 @@ export const CheckField=forwardRef<HTMLInputElement,CheckFieldProps>(function Ch
 });
 
 export interface ChoiceOption<T extends string=string> {value:T;label:string;hint?:string}
-export interface ChoiceFieldProps<T extends string=string> {label:string;options:readonly ChoiceOption<T>[];value:T;onChange:(value:T)=>void;disabled?:boolean;id?:string}
-/** One of a few choices, each with its consequence in words. Use SelectField for a long or self-explanatory list. */
-export function ChoiceField<T extends string>({label,options,value,onChange,disabled,id}:ChoiceFieldProps<T>){
+export interface ChoiceFieldProps<T extends string=string> {label:string;options:readonly ChoiceOption<T>[];value:T;onChange:(value:T)=>void;disabled?:boolean;id?:string;compact?:boolean}
+/** One of a few choices, each with its consequence in words. `compact` puts two to four single words side by side. Use SelectField for a long or self-explanatory list. */
+export function ChoiceField<T extends string>({label,options,value,onChange,disabled,id,compact}:ChoiceFieldProps<T>){
   const generated=useId(),key=id||generated;
-  return <fieldset className="sp-choice" id={key} disabled={disabled}><legend className="sp-label">{label}</legend>
+  return <fieldset className="sp-choice" data-compact={compact||undefined} id={key} disabled={disabled}><legend className="sp-label">{label}</legend>
     {options.map(option=><div className="sp-check" key={option.value}>
       <label><input type="radio" name={key} value={option.value} checked={option.value===value} onChange={()=>onChange(option.value)}
         aria-describedby={option.hint?`${key}-${option.value}`:undefined}/><span>{option.label}</span></label>

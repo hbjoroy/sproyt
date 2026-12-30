@@ -209,12 +209,12 @@ for (const width of [1280, 390]) {
     await expect(app.locator(".sp-discussion")).toBeHidden();
     await region.getByRole("button", { name: "Profil og status", exact: false }).click();
     region = await ordinaryPage(page, "Profil og status");
-    await expect(region.getByLabel("Visningsnamn", { exact: true })).toHaveValue("Kari");
+    await expect(region.getByLabel("Visingsnamn", { exact: true })).toHaveValue("Kari");
     await page.goBack();
     region = await ordinaryPage(page, "Innstillingar");
-    await region.getByRole("button", { name: "Varslingsinnstillingar", exact: false }).click();
-    region = await ordinaryPage(page, "Varslingsinnstillingar");
-    await expect(region.getByLabel("Varslingsmodus", { exact: true })).toHaveValue("instant");
+    await region.getByRole("button", { name: "Varsel", exact: false }).click();
+    region = await ordinaryPage(page, "Varsel");
+    await expect(region.getByRole("switch", { name: "Varsel frå Sprøyt", exact: true })).toBeChecked();
     const incoming = append();
     await expect(timeline(page).locator(`[data-message-id="${incoming.id}"]`)).toBeAttached();
     await expect(region.getByRole("heading", { level: 1 })).toBeFocused();

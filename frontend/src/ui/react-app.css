@@ -1,10 +1,33 @@
 /* Sprøyt React application styles built on the design-system tokens. */
-.sp-saved-statuses summary { min-height: 44px; cursor: pointer; display: list-item; padding-block: .6rem; }
-.sp-saved-statuses ul { list-style: none; padding: 0; margin: .4rem 0; max-height: 12rem; overflow-y: auto; }
-.sp-saved-statuses li { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .25rem; }
-.sp-saved-statuses li > .sp-button { min-height: 44px; }
-.sp-saved-statuses li > .sp-button:first-child { justify-content: flex-start; text-align: start; overflow-wrap: anywhere; }
-.sp-saved-statuses li > .sp-button:last-child { min-width: 44px; }
+/* Profile and status */
+.sp-profile-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-space-5); max-inline-size: var(--sp-form-width); }
+.sp-profile-page .sp-section { margin-block: var(--sp-space-2) 0; gap: var(--sp-space-3); }
+.sp-profile-intro { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-space-3) var(--sp-space-4); }
+.sp-profile-intro > :is(.sp-avatar, .sp-profile-avatar) { inline-size: 72px; block-size: 72px; font-size: 1.75rem; }
+.sp-profile-intro-text { display: grid; flex: 1 1 12rem; min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--sp-type-help); color: var(--sp-muted); }
+.sp-profile-intro-text strong { font-size: var(--sp-type-head); line-height: 1.3; color: var(--sp-text); }
+.sp-status-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: var(--sp-space-2); }
+.sp-status-line > .sp-status-emoji { inline-size: 48px; block-size: var(--sp-control-size, 48px); padding: 0; font-size: 1.375rem; }
+.sp-status-choices { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-space-1) var(--sp-space-3); }
+.sp-status-choices ul { display: flex; flex-wrap: wrap; gap: var(--sp-space-2); min-inline-size: 0; margin: 0; padding: 0; list-style: none; }
+.sp-status-choices > .sp-button { margin-inline: -.8rem; font-size: var(--sp-type-label); }
+.sp-status-choices li { min-inline-size: 0; max-inline-size: 100%; }
+.sp-status-choice {
+  display: flex; align-items: center; gap: var(--sp-space-2); max-inline-size: 100%; min-block-size: 36px; padding: 0 var(--sp-space-3);
+  border: 1px solid var(--sp-line); border-radius: 999px; background: transparent; color: var(--sp-text); font: inherit; font-size: var(--sp-type-label); cursor: pointer;
+}
+.sp-status-choice > span:first-child { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-status-choice:hover { background: var(--sp-wash); }
+.sp-status-choice:disabled { opacity: .5; cursor: default; }
+@media (pointer: coarse) { .sp-status-choice { min-block-size: 44px; } }
+.sp-notification-page, .sp-appearance-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-space-5); max-inline-size: var(--sp-form-width); }
+:is(.sp-notification-page, .sp-appearance-page) > * { margin-block: 0; }
+.sp-device-state {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-space-2) var(--sp-space-3);
+  padding: var(--sp-space-3) var(--sp-space-4); border-radius: var(--sp-radius-control); background: var(--sp-wash);
+}
+.sp-device-state p { margin: 0; font-size: var(--sp-type-help); color: var(--sp-muted); }
+@media (max-width: 430px) { .sp-device-state > .sp-button { grid-column: 2; justify-self: start; } }
 /* The bundled conversation row has one primary action. Sprøyt also needs the
    host-owned per-channel notification command beside that primary action. */
 .sp-conversation-row {
@@ -86,11 +109,6 @@
 }
 .sp-message-early-adopter { cursor: help; }
 .sp-message-profile-status { order: 2; flex-basis: 100%; min-width: 0; max-width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; font-size: var(--sp-type-meta); color: var(--sp-muted); }
-.sp-profile-early-adopter {
-  width: fit-content; margin: 0; padding: .3rem .55rem;
-  border: 1px solid var(--sp-rule); background: var(--sp-wash);
-  font-size: var(--sp-type-help); font-weight: 700; letter-spacing: .02em;
-}
 #sproyt-react-preview .sp-date { margin-top: .65rem; }
 #sproyt-react-preview .sp-unread-boundary {
   margin-block: .5rem;
@@ -345,6 +363,8 @@
 .sp-agent-location-details dt { color: var(--sp-muted); font-size: var(--sp-type-label); }
 .sp-agent-location-details dd { margin: 0; }
 .sp-community-dialog { display: grid; gap: .75rem; min-width: 0; }
+.sp-community-dialog > .sp-section > .sp-button { justify-self: start; }
+.sp-invitation-link { display: grid; gap: var(--sp-space-3); margin-block-start: var(--sp-space-3); }
 .sp-community-dialog .sp-person-info { overflow-wrap: normal; word-break: normal; }
 .sp-community-direct.sp-button {
   display: inline-flex; align-items: center; justify-content: center;
@@ -502,8 +522,6 @@
 .sp-agent-memory summary { cursor: pointer; padding-block: 12px; }
 
 .sp-channel-agent-list { display: grid; gap: 4px; }
-.sp-channel-agent-choice { display: flex; align-items: center; gap: 12px; min-height: 44px; border-bottom: 1px solid var(--sp-line); padding-block: 6px; }
-.sp-channel-agent-choice small { display: block; color: var(--sp-muted); }
 .sp-theme .sp-view-history { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .sp-theme .sp-view-history > button { min-width: 36px; min-height: 36px; padding: 4px; }
 .sp-theme .sp-recent-views { position: relative; font-size: var(--sp-type-label); }
@@ -652,8 +670,8 @@
 .sp-person-card-action { padding: .35rem .5rem; color: var(--sp-muted); }
 .sp-direct-picker-list li:has(.sp-person-card-action) { display: flex; align-items: center; }
 .sp-direct-picker-list .sp-direct-person { flex: 1; min-width: 0; }
-.sp-avatar-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
-.sp-avatar-editor > .sp-button { justify-self: start; }
+.sp-avatar-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-space-4); }
+.sp-avatar-form { padding: var(--sp-space-4); border: 1px solid var(--sp-line); border-radius: var(--sp-radius-control); }
 .sp-avatar-preview { width: min(12rem, 100%); aspect-ratio: 1; object-fit: cover; border-radius: 50%; }
 .sp-profile-avatar { width: 2rem; height: 2rem; object-fit: cover; border-radius: 50%; vertical-align: middle; }
 .sp-profile-avatar[hidden] { display: none; }

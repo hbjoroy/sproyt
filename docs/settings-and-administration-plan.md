@@ -135,7 +135,7 @@ ikkje påstandar om at alle klientversjonar har identisk plassering.
 | Handling i dagens overgangsmeny | Fast heim i målarkitekturen |
 | --- | --- |
 | Profil/status, varsling, personvern og eige agentminne | Personlege innstillingar; kretsval for minne opnar same personlege mål. |
-| Byt tema og rå/formaterte meldingar | Utsjånad og bruk, med korrekt klient-/kontomerking. |
+| Byt tema og rå/formaterte meldingar | Utsjånad, med korrekt klient-/kontomerking. |
 | Logg ut | Konto / kort personleg meny. Ingen ny øktadministrasjon. |
 | Ny DM og finn person | Direktemeldingsoversikta. |
 | Finn/opprett krets, bruk invitasjon og finn kanalar | Samtaleoversikta med tydelege neste handlingar. |
@@ -162,7 +162,7 @@ kontekstmeny er ulike vegar til den same sida, med same ressurs-ID og utkast.
 
 | Inngang | Undersider | Kven vala gjeld |
 | --- | --- | --- |
-| **Innstillingar** | Profil og status; Varsel; Utsjånad og bruk; Personvern og minne; Konto og tryggleik | Deg, med tydeleg merke for konto eller denne eininga. |
+| **Innstillingar** | Profil og status; Varsel; Utsjånad; Personvern og minne; Konto og tryggleik | Deg, med tydeleg merke for konto eller denne eininga. |
 | **Krets → Om kretsen / Kretsinnstillingar** | Oversikt; Medlemmer og roller; Kanalar; Invitasjonar; Agentar; Prosessar og integrasjonar | Den namngjevne kretsen. Administrasjon krev eksisterande rettar. |
 | **Kanal → Om kanalen / Kanalinnstillingar** | Om og medlemmer; Tilgang; Agentar; Prosessar og integrasjonar; Dine kanalvarsel | Den namngjevne kanalen, eller dine personlege val for kanalen. |
 | **Felles → Om Felles / Administrasjon** | Kanalar og invitasjonar med dagens autorisasjon | Sprøyt sitt fellesområde, ikkje ein oppdikta vennekrets. |

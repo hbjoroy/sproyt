@@ -1,6 +1,6 @@
 # Kretsrom
 
-Kretsrom er standarddrakta til Sprøyt, med eige oppsett frå `@sproyt/ui`. Den redaksjonelle drakta er framleis eit val. Slå på **Bruk den redaksjonelle drakta** under **Innstillingar → Utsjånad og bruk**. Valet gjeld denne nettlesaren og kan endrast medan ein brukar appen. Sprøyt deler samtaledata, handlingar og kladdar mellom begge visingane. Den som slo av Kretsrom medan drakta var på prøve, held fram med den redaksjonelle.
+Kretsrom er standarddrakta til Sprøyt, med eige oppsett frå `@sproyt/ui`. Den redaksjonelle drakta er framleis eit val. Vel **Redaksjonell** under **Innstillingar → Utsjånad**. Valet gjeld denne nettlesaren og kan endrast medan ein brukar appen. Sprøyt deler samtaledata, handlingar og kladdar mellom begge visingane. Den som slo av Kretsrom medan drakta var på prøve, held fram med den redaksjonelle.
 
 Målet er at ein ven skal kjenne att gjengen, sjå kven som sa kva og svare med éi hand. Varm papirflate og kolgrått mørkt tema, bølgja og nynorsken er vidareførte kjenneteikn. Kretsen grupperer kanalane. Tekst, fokusmarkeringar og trykkflater skal halde seg lesbare når det vert trongt.
 
