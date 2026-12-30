@@ -29,13 +29,23 @@ sets. Removed frontend files and changed nested specs use full selection. Missin
 suite references fail selection. Missing, invalid or non-ancestor baselines,
 version tags, scheduled runs and `force_full=true` select full regression.
 Full means all Chromium specs and the maintained iPhone WebKit suite, split
-across four and two isolated jobs.
+across eight and four isolated jobs. The selector gives each job whole spec files
+so that measured time, not test count, is even.
+[browser-timings.json](../tools/browser-timings.json) holds the seconds per file.
+It never decides what runs: an unmeasured spec counts as an average one and is
+still scheduled. Refresh it from the browser artifacts of one complete green run
+when the jobs drift apart:
+`python3 tools/summarize-browser-tests.py --update-timings <results.json> ...`.
 Bounded browser selections run in Chromium and intersect with the maintained
 WebKit suite. Quality builds the frontend and browser server once for all
 shards. Each job installs its selected engine, uses the same-run artifact and
 starts its own temporary SQLite database and server. Keep one worker per job
 because tests within a file can share server state. Retain timing reports on
-every run and traces and reports on failure. Backend selections also run the
+every run and reports on failure. Tests run without traces. When a shard fails,
+the runner repeats up to ten of its failed tests with a trace and uploads it
+next to the first report. The shard stays failed even if the repeat passes.
+Installing the browser has a five-minute limit, so a stalled mirror fails the
+job early. Backend selections also run the
 frontend build and boundary checks. The dedicated
 [native interoperability workflow](../.github/workflows/native-probe.yml)
 has its own path-filtered PR and main-push triggers.

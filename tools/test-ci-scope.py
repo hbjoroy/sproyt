@@ -16,6 +16,11 @@ ci_scope = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci_scope)
 
 
+def engine_files(result, engine):
+    """Every spec the jobs of one engine run together."""
+    return {f for row in result['browser_matrix']['include'] if row['engine'] == engine for f in row['files']}
+
+
 class ScopeTests(unittest.TestCase):
     def test_profile_delivery_range_keeps_browser_and_storage_contracts(self):
         paths = ['docs/image-generation.md', 'frontend/src/imagegen.ts',
@@ -38,7 +43,7 @@ class ScopeTests(unittest.TestCase):
                 self.assertTrue(all(selection[k] == 'true' for k in ('backend', 'postgres', 'codec')))
                 rows = selection['browser_matrix']['include']
                 self.assertEqual(len(rows), 3)
-                self.assertEqual({r['engine']: len(r['files']) for r in rows}, {'chromium': 5, 'webkit': 2})
+                self.assertEqual({e: len(engine_files(selection, e)) for e in ('chromium', 'webkit')}, {'chromium': 5, 'webkit': 2})
         graph = ci_scope.scope(['crates/sproyt-image-profiles/src/lib.rs'])
         self.assertEqual((graph['browser'], graph['backend'], graph['postgres']), ('none', 'true', 'true'))
         self.assertEqual(ci_scope.scope(['crates/sproyt-image-profiles/src/unknown.rs'])['browser'], 'full')
@@ -206,18 +211,19 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual((result['browser'], result['backend'], result['recovery']), ('layout', 'false', 'false'))
         matrix = result['browser_matrix']['include']
         self.assertEqual({row['engine'] for row in matrix}, {'chromium', 'webkit'})
-        for row in matrix:
-            self.assertIn('ui-react-direct-message-picker.spec.ts', row['files'])
-            self.assertIn('ui-react-channel-popover-navigation.spec.ts', row['files'])
-            self.assertIn('ui-react-mobile.spec.ts', row['files'])
-            self.assertFalse(row['all'])
+        for engine in ('chromium', 'webkit'):
+            files = engine_files(result, engine)
+            self.assertIn('ui-react-direct-message-picker.spec.ts', files)
+            self.assertIn('ui-react-channel-popover-navigation.spec.ts', files)
+            self.assertIn('ui-react-mobile.spec.ts', files)
+            self.assertLessEqual(files, set(ci_scope.SUITES['layout']))
 
     def test_changed_browser_contract_is_selected_exactly_without_backend(self):
         result = ci_scope.scope(['frontend/tests/sse-fallback.spec.ts'])
         self.assertEqual((result['browser'], result['backend']), ('related', 'false'))
-        chromium = next(r for r in result['browser_matrix']['include'] if r['engine'] == 'chromium')
-        self.assertIn('sse-fallback.spec.ts', chromium['files'])
-        self.assertIn('ui-react-preview.spec.ts', chromium['files'])
+        chromium = engine_files(result, 'chromium')
+        self.assertIn('sse-fallback.spec.ts', chromium)
+        self.assertIn('ui-react-preview.spec.ts', chromium)
 
     def test_skill_bundle_is_not_a_database_or_application_change(self):
         paths = ['.agents/skills/sproyt-ui/assets/sproyt-ui-0.1.3.tgz', '.agents/skills/sproyt-ui/SKILL.md']
@@ -232,8 +238,8 @@ class ScopeTests(unittest.TestCase):
         result = ci_scope.scope([], True)
         self.assertEqual((result['backend'], result['recovery']), ('true', 'false'))
         rows = result['browser_matrix']['include']
-        self.assertEqual([r['shard'] for r in rows if r['engine'] == 'chromium'], ['1/4', '2/4', '3/4', '4/4'])
-        self.assertEqual([r['shard'] for r in rows if r['engine'] == 'webkit'], ['1/2', '2/2'])
+        self.assertEqual([r['shard'] for r in rows if r['engine'] == 'chromium'], [f'{n}/8' for n in range(1, 9)])
+        self.assertEqual([r['shard'] for r in rows if r['engine'] == 'webkit'], ['1/4', '2/4', '3/4', '4/4'])
 
     def test_css_mixed_with_backend_migration_does_not_skip_backend(self):
         result = ci_scope.scope(['frontend/src/ui/react-app.css', 'migrations/0071_next.sql'])
@@ -247,7 +253,7 @@ class ScopeTests(unittest.TestCase):
         paths = ['frontend/src/direct-activity.ts', 'frontend/src/ui/react/preview-reactions.tsx']
         result = ci_scope.scope(paths)
         self.assertEqual(result['browser'], 'related')
-        files = set(result['browser_matrix']['include'][0]['files'])
+        files = engine_files(result, 'chromium')
         self.assertTrue({'ui-react-direct-message-picker.spec.ts', 'ui-react-reactions.spec.ts'} <= files)
         self.assertEqual(ci_scope.scope(paths + ['frontend/src/ui/react/development-preview.tsx'])['browser'], 'full')
 
@@ -266,7 +272,7 @@ class ScopeTests(unittest.TestCase):
                 result = ci_scope.scope([path])
                 self.assertEqual((result['browser'], result['frontend'], result['backend'], result['recovery']),
                                  ('related', 'true', 'false', 'false'))
-                matrix = {row['engine']: set(row['files']) for row in result['browser_matrix']['include']}
+                matrix = {row['engine']: engine_files(result, row['engine']) for row in result['browser_matrix']['include']}
                 self.assertEqual(matrix, {'chromium': smoke | contracts, 'webkit': {'ui-touch-controls.spec.ts'} | webkit})
 
     def test_mixed_layout_features_and_changed_specs_preserve_their_union(self):
@@ -281,11 +287,11 @@ class ScopeTests(unittest.TestCase):
                   'ui-react-saved-emojis.spec.ts', 'ui-touch-controls.spec.ts'}
         chromium_only = {'ui-react-invitations.spec.ts', 'ui-react-settings-split-layout.spec.ts',
                          'imagegen.spec.ts', 'ui-react-preview.spec.ts'}
-        for row in result['browser_matrix']['include']:
-            with self.subTest(engine=row['engine'], shard=row['shard']):
-                files = set(row['files'])
+        for engine in ('chromium', 'webkit'):
+            with self.subTest(engine=engine):
+                files = engine_files(result, engine)
                 self.assertTrue(common <= files)
-                if row['engine'] == 'chromium':
+                if engine == 'chromium':
                     self.assertTrue(chromium_only <= files)
                 else:
                     self.assertFalse(chromium_only & files)
@@ -313,9 +319,8 @@ class ScopeTests(unittest.TestCase):
                     exists if path == ci_scope.ROOT / nested else is_file(path)):
                 result = ci_scope.scope([root_spec, nested])
                 self.assertEqual(result['browser'], 'full')
-                chromium = [row for row in result['browser_matrix']['include'] if row['engine'] == 'chromium']
-                self.assertEqual(len(chromium), 4)
-                self.assertTrue(all(row['all'] for row in chromium))
+                every = {p.name for p in (ci_scope.ROOT / 'frontend/tests').glob('*.spec.ts')}
+                self.assertEqual(engine_files(result, 'chromium'), every)
 
     def test_canonical_design_system_requires_browser_without_database_restore(self):
         for path in ('packages/sproyt-ui/src/react/index.tsx', 'packages/sproyt-ui/src/vue/index.ts',

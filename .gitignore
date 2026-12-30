@@ -12,7 +12,9 @@
 frontend/node_modules/
 frontend/dist/
 frontend/test-results/
+frontend/test-results-trace/
 frontend/playwright-report/
+frontend/playwright-report-trace/
 frontend/.playwright/
 .DS_Store
 Thumbs.db

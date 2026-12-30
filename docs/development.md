@@ -79,7 +79,8 @@ Each run reserves a free local port and creates an isolated database below
 `frontend/.playwright/run-*/sproyt.sqlite`. The harness stops its complete
 server process tree and removes that directory after success or failure. The
 full local entry point is `npm --prefix frontend run test:e2e`. CI installs the
-engine each job uses and collects timing reports, plus traces on failures.
+engine each job uses and collects timing reports. Traces are off by default. Add
+`--trace on` to a local run to record one. CI does this for failed tests only.
 
 ## Local and pull request checks
 

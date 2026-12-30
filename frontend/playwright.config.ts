@@ -17,7 +17,8 @@ export default defineConfig({
   failOnFlakyTests: true,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }],
     ["json", { outputFile: "test-results/results.json" }]] : "list",
-  use: { baseURL, serviceWorkers: "block", trace: "retain-on-failure" },
+  // Recording every test is costly. CI repeats only the failed ones with --trace on.
+  use: { baseURL, serviceWorkers: "block", trace: "off" },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     ...(process.env.SPROYT_E2E_WEBKIT === "1" ? [{

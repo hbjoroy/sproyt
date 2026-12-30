@@ -15,8 +15,11 @@ import delivery
 
 ROOT = Path(__file__).resolve().parent.parent
 SUITES = json.loads((ROOT / 'tools/browser-suites.json').read_text(encoding='utf-8'))
+# Measured seconds per spec. They only balance the jobs, never select tests.
+TIMINGS = json.loads((ROOT / 'tools/browser-timings.json').read_text(encoding='utf-8'))
+FULL_JOBS = {'chromium': 8, 'webkit': 4}
 POLICY = {'.github/workflows/ci.yml', 'tools/ci-scope.py', 'tools/test-ci-scope.py',
-          'tools/browser-suites.json', 'tools/run-browser-shard.py',
+          'tools/browser-suites.json', 'tools/browser-timings.json', 'tools/run-browser-shard.py',
           'tools/test-browser-shards.py', 'tools/summarize-browser-tests.py'}
 EXECUTION = {'frontend/playwright.config.ts', 'frontend/tests/global-setup.ts',
              'frontend/scripts/test-e2e.mjs'}
@@ -110,10 +113,23 @@ FEATURES = [
 ]
 
 
+def balanced(files, count, seconds):
+    """Split whole spec files into `count` jobs of similar measured time."""
+    # A new spec has no measurement yet, so it counts as an average one.
+    typical = sum(seconds.values()) / len(seconds) if seconds else 1
+    jobs = [[0, []] for _ in range(count)]
+    for file in sorted(files, key=lambda f: (-seconds.get(f, typical), f)):
+        job = min(jobs, key=lambda j: (j[0], len(j[1])))
+        job[0] += seconds.get(file, typical)
+        job[1].append(file)
+    return [sorted(job[1]) for job in jobs]
+
+
 def browser_matrix(browser, extra=()):
     if browser == 'none':
         return {'include': []}
-    available = {p.name for p in (ROOT / 'frontend/tests').glob('*.spec.ts')}
+    tests = ROOT / 'frontend/tests'
+    available = {p.relative_to(tests).as_posix() for p in tests.rglob('*.spec.ts')}
     required = set().union(*map(set, SUITES.values()))
     if required - available:
         raise ValueError(f'Browser suite references missing tests: {sorted(required - available)}')
@@ -122,16 +138,15 @@ def browser_matrix(browser, extra=()):
         raise ValueError(f'Changed browser tests are missing: {sorted(selected - available)}')
     rows = []
     for project, engine in [('chromium', 'chromium'), ('webkit-iphone', 'webkit')]:
-        all_tests = browser == 'full' and engine == 'chromium'
-        files = [] if all_tests else sorted(set(SUITES['webkit']) if browser == 'full'
-            else selected if engine == 'chromium' else selected & set(SUITES['webkit']))
-        if not all_tests and not files:
+        wanted = available if browser == 'full' else selected
+        files = wanted if engine == 'chromium' else wanted & set(SUITES['webkit'])
+        if not files:
             continue
         # Isolate databases per job instead of racing several workers on one DB.
-        count = (4 if engine == 'chromium' else 2) if browser == 'full' else (2 if len(files) >= 5 else 1)
-        for index in range(1, count + 1):
+        count = FULL_JOBS[engine] if browser == 'full' else (2 if len(files) >= 5 else 1)
+        for index, part in enumerate(balanced(files, count, TIMINGS[project]), 1):
             rows.append({'project': project, 'engine': engine, 'shard': f'{index}/{count}',
-                         'index': index, 'all': all_tests, 'files': files})
+                         'index': index, 'files': part})
     return {'include': rows}
 
 

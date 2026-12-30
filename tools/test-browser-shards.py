@@ -1,10 +1,13 @@
 """Check selection, isolation and publication gates before using CI output."""
 import importlib.util
+import json
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,22 +28,71 @@ class BrowserShardTests(unittest.TestCase):
     def test_every_matrix_entry_has_a_valid_exact_selection(self):
         for profile in ('none', 'layout', 'imagegen', 'related', 'full'):
             for row in selector.browser_matrix(profile)['include']:
-                args = runner.command(row['project'], row['shard'], row['files'], row['all'])
+                args = runner.command(row['project'], row['files'])
                 self.assertIn('--project=' + row['project'], args)
-                for file, pattern in zip(row['files'], args[4:]):
+                for file, pattern in zip(row['files'], args[3:], strict=True):
                     self.assertRegex('tests/' + file, pattern)
                     self.assertRegex('tests\\' + file, pattern)
                     self.assertIsNone(re.search(pattern, 'tests/prefix-' + file))
+                    self.assertIsNone(re.search(pattern, 'tests/nested/' + file))
+
+    def test_full_regression_runs_every_spec_exactly_once_per_engine(self):
+        specs = sorted(p.name for p in (ROOT / 'frontend/tests').rglob('*.spec.ts'))
+        for engine, expected in (('chromium', specs), ('webkit', sorted(selector.SUITES['webkit']))):
+            rows = [r for r in selector.browser_matrix('full')['include'] if r['engine'] == engine]
+            self.assertEqual(sorted(f for r in rows for f in r['files']), expected)
+            self.assertTrue(all(r['files'] for r in rows))
+
+    def test_nested_and_unmeasured_specs_are_still_scheduled(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tests = Path(folder) / 'frontend/tests'
+            (tests / 'nested').mkdir(parents=True)
+            names = {f for suite in selector.SUITES.values() for f in suite} | {'new.spec.ts', 'nested/new.spec.ts'}
+            for name in names:
+                (tests / name).touch()
+            with patch.object(selector, 'ROOT', Path(folder)), patch.object(runner, 'FRONTEND', Path(folder) / 'frontend'):
+                rows = [r for r in selector.browser_matrix('full')['include'] if r['engine'] == 'chromium']
+                self.assertEqual(sorted(f for r in rows for f in r['files']), sorted(names))
+                pattern = runner.command('chromium', ['nested/new.spec.ts'])[3]
+                self.assertRegex('tests/nested/new.spec.ts', pattern)
+                self.assertRegex('tests\\nested\\new.spec.ts', pattern)
+
+    def test_jobs_are_balanced_by_measured_time(self):
+        jobs = selector.balanced(['a', 'b', 'c', 'd', 'new'], 2, {'a': 90, 'b': 40, 'c': 30, 'd': 20})
+        self.assertEqual(jobs, [['a', 'd'], ['b', 'c', 'new']])
+        for engine, project in (('chromium', 'chromium'), ('webkit', 'webkit-iphone')):
+            measured = selector.TIMINGS[project]
+            loads = [sum(measured.get(f, 0) for f in r['files'])
+                     for r in selector.browser_matrix('full')['include'] if r['engine'] == engine]
+            self.assertLess(max(loads), 1.5 * sum(loads) / len(loads), 'refresh tools/browser-timings.json')
+
+    def test_only_failed_tests_are_repeated_with_a_trace(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as folder:
+            frontend = Path(folder)
+            runner.trace_failures(['node'], frontend, lambda *a, **k: calls.append((a, k)))
+            self.assertEqual(calls, [])
+            (frontend / 'test-results').mkdir()
+            first = frontend / 'test-results/.last-run.json'
+            first.write_text(json.dumps({'status': 'failed', 'failedTests': [str(n) for n in range(30)]}))
+            runner.trace_failures(['node'], frontend, lambda *a, **k: calls.append((a, k)))
+            self.assertEqual(len(json.loads(first.read_text())['failedTests']), 30)
+            repeated = json.loads((frontend / 'test-results-trace/.last-run.json').read_text())
+            self.assertEqual(len(repeated['failedTests']), runner.TRACED_FAILURES)
+        (args,), options = calls[0]
+        self.assertEqual(args, ['node', '--last-failed', '--trace=on', '--output=test-results-trace'])
+        self.assertIn('test-results-trace', options['env']['PLAYWRIGHT_JSON_OUTPUT_FILE'])
+        self.assertIn('playwright-report-trace', options['env']['PLAYWRIGHT_HTML_OUTPUT_DIR'])
 
     def test_empty_related_missing_spec_and_injected_arguments_fail(self):
         for files in ([], ['missing.spec.ts'], ['../smoke.spec.ts'], ['--pass-with-no-tests'], 'smoke.spec.ts'):
             with self.assertRaises(ValueError):
-                runner.command('chromium', '1/1', files)
-        for project, shard in (('other', '1/1'), ('chromium', '0/4'), ('chromium', '4/2'), ('chromium', '1/1; echo bad')):
+                runner.command('chromium', files)
+        for project in ('other', 'chromium; echo bad'):
             with self.assertRaises(ValueError):
-                runner.command(project, shard, ['smoke.spec.ts'])
+                runner.command(project, ['smoke.spec.ts'])
         with self.assertRaises(ValueError):
-            runner.command('webkit-iphone', '1/1', [], True)
+            runner.command('webkit-iphone', [])
 
     def test_workflow_uses_isolated_jobs_and_fails_closed_at_publication(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
@@ -50,6 +102,8 @@ class BrowserShardTests(unittest.TestCase):
         self.assertIn('SPROYT_E2E_SERVER_BINARY:', browser)
         self.assertNotIn('cargo build', browser)
         self.assertNotIn('run test:e2e', browser)
+        install = browser.split('- name: Install only the requested engine', 1)[1].split('- name:', 1)[0]
+        self.assertIn('timeout-minutes: 5', install)
         gate = workflow.split('  browser-gate:\n', 1)[1].split('  postgres-schema:\n', 1)[0]
         shell = gate.split('        run: |\n', 1)[1]
         script = '\n'.join(line[10:] for line in shell.splitlines() if line.startswith('          '))
