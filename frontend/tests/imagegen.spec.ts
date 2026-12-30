@@ -38,6 +38,8 @@ test("draft photos are sent as references and remain unpublished attachments", a
   await page.goto("/?participant=imagegen-draft-test&ui=legacy");
   await expect(page.locator("#status")).toHaveText(/Tilkopla/, { timeout: 15000 });
   for (let i = 0; i < 2; i++) {
+    // The button is locked until the channel is ready. A file set earlier is ignored.
+    await expect(page.locator("#attach-media")).toBeEnabled();
     await page.locator("#media-input").setInputFiles({ name: `ref-${i}.png`, mimeType: "image/png", buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]) });
     await expect(page.locator(".media-preview-label")).toHaveCount(i + 1);
   }
