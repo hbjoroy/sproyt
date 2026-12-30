@@ -67,13 +67,15 @@ apk mkpkg --sign-key /tmp/media.rsa --files /tmp/media-apk --output /tmp/vips-pr
     -I origin:vips -I url:https://www.libvips.org/ -I 'description:Sproyt build of the libvips preview codecs' \
     -I "depends:$needed"
 printf '%s\n' '@glibfix https://dl-cdn.alpinelinux.org/alpine/edge/main' >>/worker-root/etc/apk/repositories
+# glib asks for a /bin/sh for its package scripts. A plain shell answers that, so
+# the worker does not carry BusyBox with its web server and other network tools.
 apk --root /worker-root --arch "$arch" --initdb --no-scripts --no-cache add \
     /tmp/vips-preview.apk 'glib@glibfix=2.90.2-r0' 'libexpat=2.11.0-r0' 'zlib=1.4-r0' \
-    'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35'
+    dash-binsh '!busybox'
 rm /tmp/media.rsa /worker-root/etc/apk/keys/media.rsa.pub
 cp -L /etc/os-release /worker-root/etc/os-release
 cp -L /etc/alpine-release /worker-root/etc/alpine-release
-if grep -Eq '^P:(libcrypto3|libssl3|libxml2)$' /worker-root/lib/apk/db/installed; then
-    echo 'Unexpected TLS or XML dependency in preview runtime' >&2
+if grep -Eq '^P:(libcrypto3|libssl3|libxml2|busybox)$' /worker-root/lib/apk/db/installed; then
+    echo 'Unexpected TLS, XML or BusyBox dependency in preview runtime' >&2
     exit 1
 fi

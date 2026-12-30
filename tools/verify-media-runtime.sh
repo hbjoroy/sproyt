@@ -16,7 +16,7 @@ docker run --rm --entrypoint /bin/sh local/sproyt-media-runtime-arm64 -ec '
   apk --root /worker-root --no-network info -e "glib=2.90.2-r0"
   apk --root /worker-root --no-network info -e "libexpat=2.11.0-r0"
   apk --root /worker-root --no-network info -e "zlib=1.4-r0"
-  if grep -Eq "^P:(libcrypto3|libssl3|libxml2)$" /worker-root/lib/apk/db/installed; then exit 1; fi
+  if grep -Eq "^P:(libcrypto3|libssl3|libxml2|busybox)$" /worker-root/lib/apk/db/installed; then exit 1; fi
   test -n "$(find /worker-root/usr/lib -name "*heif*.so*" -print -quit)"
 '
 docker build -f media-worker/Dockerfile --target media-runtime-builder --build-arg TARGETARCH=amd64 -t local/sproyt-media-runtime .
@@ -24,7 +24,7 @@ docker run --rm --mount "type=bind,source=$PWD/tools/media-fixtures,target=/test
   apk --root /worker-root --no-network info -e "glib=2.90.2-r0"
   apk --root /worker-root --no-network info -e "libexpat=2.11.0-r0"
   apk --root /worker-root --no-network info -e "zlib=1.4-r0"
-  if grep -Eq "^P:(libcrypto3|libssl3|libxml2)$" /worker-root/lib/apk/db/installed; then exit 1; fi
+  if grep -Eq "^P:(libcrypto3|libssl3|libxml2|busybox)$" /worker-root/lib/apk/db/installed; then exit 1; fi
   mkdir -p /worker-root/tmp
   chroot /worker-root /usr/bin/vips black /tmp/large.v 10000 10000 --bands 3
   chroot /worker-root /usr/bin/vips jpegsave /tmp/large.v /tmp/original.jpg
