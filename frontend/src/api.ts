@@ -58,16 +58,25 @@ export class HttpClient {
     this.#participant = dependencies.participant ?? (() => null);
   }
 
+  /** Browsers word a lost connection in English, each in its own way. */
+  async #reach(url: string, init: RequestInit): Promise<Response> {
+    try { return await this.#fetch(url, init); }
+    catch (cause) {
+      if (cause instanceof TypeError) throw new TypeError("Får ikkje kontakt med Sprøyt. Sjå om du er på nett, og prøv igjen.", { cause });
+      throw cause;
+    }
+  }
+
   async request(path: string, options: RequestInit = {}, admitted: () => boolean = () => true): Promise<Response> {
     if (!admitted()) throw new Error("Innlogginga vart endra. Prøv igjen på rett konto.");
     const participant = this.#participant();
     const separator = path.includes("?") ? "&" : "?";
     const url = participant ? `${path}${separator}participant=${encodeURIComponent(participant)}` : path;
     const init: RequestInit = { credentials: "same-origin", cache: "no-store", ...options };
-    let response = await this.#fetch(url, init);
+    let response = await this.#reach(url, init);
     if (response.status === 401 && this.#refreshSession && await this.#refreshSession()) {
       if (!admitted()) throw new Error("Innlogginga vart endra. Prøv igjen på rett konto.");
-      response = await this.#fetch(url, init);
+      response = await this.#reach(url, init);
     }
     return response;
   }

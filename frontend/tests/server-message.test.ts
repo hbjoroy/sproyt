@@ -23,3 +23,10 @@ test("an empty or proxied error page keeps its status for support without showin
   assert.doesNotMatch(error.message, /</u);
   assert.equal((await HttpClient.error(new Response("permission denied", { status: 403 }))).message, "Du har ikkje tilgang til dette.");
 });
+
+test("a lost connection is told in Nynorsk, and a cancelled request stays cancelled", async () => {
+  const offline = new HttpClient({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
+  await assert.rejects(offline.request("/api/v1/me"), { name: "TypeError", message: "Får ikkje kontakt med Sprøyt. Sjå om du er på nett, og prøv igjen." });
+  const cancelled = new HttpClient({ fetch: async () => { throw new DOMException("Aborted", "AbortError"); } });
+  await assert.rejects(cancelled.request("/api/v1/me"), { name: "AbortError" });
+});
