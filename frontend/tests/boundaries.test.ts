@@ -23,6 +23,7 @@ import "./chat-agent-handoff.test";
 import "./agent-settings-drafts.test";
 import "../src/direct-conversation.test";
 import "../src/profile-status.test";
+import "../src/event-time.test";
 import "./community-scope.test";
 import "./chat-agent-images.test";
 import "./agent-memory.test";

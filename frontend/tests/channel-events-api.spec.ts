@@ -121,7 +121,7 @@ test("real event backend and React UI retain rich messages, RSVP, aliases, media
   await app.getByRole("textbox", { name: "Kode i kanalen", exact: true }).fill("friluft");
   await app.getByRole("textbox", { name: "Tidssone", exact: true }).fill("Europe/Oslo");
   await app.getByLabel("Start", { exact: true }).fill("2027-06-02T19:00");
-  await app.getByRole("textbox", { name: "Omtale (Markdown)", exact: true }).fill("**Tur frå ekte grensesnitt**");
+  await app.getByRole("textbox", { name: "Omtale (valfritt)", exact: true }).fill("**Tur frå ekte grensesnitt**");
   await app.getByRole("button", { name: "Lagre arrangement" }).click();
   await expect(app.getByRole("heading", { level: 2, name: "Oppretta i grensesnittet" })).toBeVisible();
   const secondId = new URL(page.url()).searchParams.get("event");
@@ -140,8 +140,8 @@ test("real event backend and React UI retain rich messages, RSVP, aliases, media
   await page.goto(`/?participant=${owner}&channel=${channel}&event=${secondId}&ui=react`);
   await expect(app.getByRole("heading", { level: 2, name: "Oppretta i grensesnittet" })).toBeVisible();
   expect(await (await request.get(`${root}/topics${a.query}`, { headers: a.headers })).json()).toMatchObject({ enabled: false });
-  await app.getByRole("radio", { name: "Deltek", exact: true }).click();
-  await expect(app.getByRole("radio", { name: "Deltek", exact: true })).toBeChecked();
+  await app.getByRole("radio", { name: "Eg kjem", exact: true }).click();
+  await expect(app.getByRole("radio", { name: "Eg kjem", exact: true })).toBeChecked();
   await app.getByLabel("Legg til bilete", { exact: true }).setInputFiles({ name: "tur.png", mimeType: "image/png", buffer: await eventImage(page) });
   await app.getByRole("button", { name: "Bruk som forside", exact: true }).click();
   await expect(app.getByRole("button", { name: "Fjern forside", exact: true })).toBeVisible();
@@ -149,6 +149,7 @@ test("real event backend and React UI retain rich messages, RSVP, aliases, media
   await app.getByRole("textbox", { name: "Stad (valfritt)", exact: true }).fill("Uteplassen");
   await app.getByRole("button", { name: "Lagre arrangement" }).click();
   await expect(app.getByText("Uteplassen", { exact: true })).toBeVisible();
+  await app.getByRole("button", { name: "Val for arrangementet", exact: true }).click();
   await app.getByRole("button", { name: "Avlys arrangement", exact: true }).click();
   await app.getByRole("button", { name: "Stadfest avlysing", exact: true }).click();
   await expect(app.getByText("Arrangementet er avlyst.", { exact: true })).toBeVisible();
@@ -165,7 +166,7 @@ test("real event backend and React UI retain rich messages, RSVP, aliases, media
   await page.goto(`/?participant=${owner}&channel=${channel}&event=${event.id}&ui=react`);
   await expect(app.getByRole("heading", { name: input.title, exact: true })).toBeVisible();
   await expect(app.getByText(/^Arrangement er slått av i denne kanalen\./u)).toBeVisible();
-  await expect(app.getByRole("radio", { name: "Deltek", exact: true })).toBeDisabled();
+  await expect(app.getByRole("radio", { name: "Eg kjem", exact: true })).toBeDisabled();
   await expect(app.getByRole("button", { name: "Rediger", exact: true })).toHaveCount(0);
   const archive = await request.get(`${path}/${event.id}${a.query}`, { headers: a.headers });
   expect(await archive.json()).toMatchObject({ events_enabled: false, my_rsvp: "following", cover_media_id: mediaId, images: expect.arrayContaining([expect.objectContaining({ media_id: mediaId })]) });

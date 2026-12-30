@@ -2,13 +2,16 @@ import { createPortal } from "react-dom";
 import { KretsromContext } from "./kretsrom-layout";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { navigateTabList } from "./tab-navigation";
-import { Button, Status } from "@sproyt/ui/react";
+import { Button, ChoiceField, MenuItem, Section, Status, TextAreaField, TextField } from "@sproyt/ui/react";
 import { HttpError } from "../../api";
 import { EventReferenceDiscovery, eventResponses, type ChannelEvent, type ChannelEventsApi, type EventCollectionSummary, type EventInput, type EventMessages, type EventPerson, type EventResponse } from "../../channel-events";
 import { ConversationTimeline, type TimelineProps } from "./conversation-view";
 import { composeEventInChat, EventBridgeContext, EventReferencesContext } from "./event-references";
 import { MarkdownContent } from "./markdown-content";
 import { ImageViewer } from "./image-viewer";
+import { ActionMenu } from "./action-menu";
+import { Icon } from "./icons";
+import { eventDate, eventLeaf, eventMoment, eventWhen } from "../../event-time";
 import { PreviewImage } from "./preview-media";
 import css from "./channel-events.css";
 
@@ -17,7 +20,7 @@ export const ChannelEventFilterContext = createContext<{
   selected: boolean; available: boolean; clear(): void; controls: ReactNode; results: ReactNode;
 } | null>(null);
 
-export const responseLabels: Record<EventResponse, string> = { attending: "Deltek", declined: "Deltek ikkje", following: "Følgjer", unanswered: "Ikkje svart" };
+export const responseLabels: Record<EventResponse, string> = { attending: "Eg kjem", declined: "Kan ikkje", following: "Følgjer", unanswered: "Ikkje svart" };
 type Scope = { api: ChannelEventsApi; owner: string; channelId: string };
 const denied = (error: unknown) => error instanceof HttpError && [401, 403, 404].includes(error.status);
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Prøv igjen.";
@@ -31,12 +34,10 @@ function mediaUrl(id: string, original = false) {
   const participant = new URL(window.location.href).searchParams.get("participant");
   return `/api/v1/media/${encodeURIComponent(id)}${original ? "" : "/preview"}${participant ? `?participant=${encodeURIComponent(participant)}` : ""}`;
 }
-export function eventWhen(event: ChannelEvent) {
-  try {
-    const format = new Intl.DateTimeFormat(["nb-NO", "en-GB"], { dateStyle: "medium", timeStyle: "short", timeZone: event.timezone, hourCycle: "h23" });
-    return `${format.format(new Date(event.starts_at))}${event.ends_at ? ` – ${format.format(new Date(event.ends_at))}` : ""} · ${event.timezone}`;
-  } catch { return `${event.starts_at} · ${event.timezone}`; }
-}
+/** The same answers, about other people. */
+const peopleLabels: Record<EventResponse, string> = { attending: "Kjem", declined: "Kan ikkje", following: "Følgjer", unanswered: "Har ikkje svart" };
+/** «Ikkje svart» is where everyone starts, not something to choose. */
+const choices = eventResponses.filter(value => value !== "unanswered").map(value => ({ value, label: responseLabels[value] }));
 
 /** Both panes stay mounted: drafts, attachment state and timeline scroll survive tab switches. */
 export function ChannelEventSpace({ api, owner, channelId, enabled: channelEnabled, work, chat, composer, timeline, uploadImage, onTabChange }: Scope & {
@@ -189,7 +190,7 @@ export function ChannelEventSpace({ api, owner, channelId, enabled: channelEnabl
         {work && <button type="button" id={`${id}-work-tab`} role="tab" tabIndex={tab === "work" ? 0 : -1}
           aria-selected={tab === "work"} aria-controls={`${id}-work`} onClick={() => { setTab("work"); updateUrl(null); }}>Arbeid</button>}
       </div>{enabled && next && <button type="button" className="sp-events-next" onClick={() => open(next)} title={`${ongoing ? "Pågår" : "Neste"}: ${next.title}`}>
-        <span>{ongoing ? "Pågår" : `Neste: ${new Intl.DateTimeFormat("nb-NO", { day: "numeric", month: "short", timeZone: next.timezone }).format(new Date(next.starts_at))}`}</span><span> · {next.title}</span>
+        <span>{ongoing ? "Pågår" : `Neste: ${eventDate(next.starts_at, next.timezone)}`}</span><span> · {next.title}</span>
       </button>}</div>;
   return <EventReferencesContext.Provider value={{ events: referenceEvents, collect, search: referencesAllowed ? search : undefined, suggest: referencesAllowed ? suggest : undefined, href: event => eventHref(channelId, event.id), open }}>
     <style>{css}</style>
@@ -219,18 +220,15 @@ export function ChannelEventSpace({ api, owner, channelId, enabled: channelEnabl
               refresh={revision} onUpdate={upsert} onEdit={setEditing} onNew={() => setEditing("new")} uploadImage={uploadImage} readOnly={!enabled}
               onConversation={(event, compose) => { setFilter(event.id); setTab("chat"); updateUrl(null); if (compose) composeEventInChat(event); requestAnimationFrame(() => root.current?.querySelector<HTMLTextAreaElement>(".sp-composer textarea")?.focus({ preventScroll: true })); }}
               onDenied={revoke} onBack={() => { setSelectedId(null); if (!enabled) setTab("chat"); updateUrl(null); }} /> : <>
-            <div className="sp-event-actions"><h2 tabIndex={-1}>Arrangement</h2><Button className="sp-event-list-create" variant="primary" onClick={() => setEditing("new")} disabled={Boolean(error)}>Nytt arrangement</Button>
-              {after !== null && <Button onClick={() => { setAfter(null); reload(); }}>Oppdater arrangement</Button>}</div>
-            <p>Alle i kanalen kan opprette arrangement og bidra med bilete.</p>
-            {loaded && !events.length && !error && <p>Ingen arrangement enno. Lag det første og inviter kanalen.</p>}
+            <header className="sp-event-head"><h2 tabIndex={-1}>Arrangement</h2>
+              {after !== null && <Button variant="quiet" onClick={() => { setAfter(null); reload(); }}>Oppdater arrangement</Button>}
+              <Button className="sp-event-list-create" variant="primary" onClick={() => setEditing("new")} disabled={Boolean(error)}><Icon name="plus" />Nytt arrangement</Button></header>
+            {loaded && !events.length && !error && <div className="sp-event-empty"><strong>Ingen arrangement enno</strong><p>Alle i kanalen kan lage eit arrangement, svare og leggje til bilete.</p></div>}
             {(["Komande", "Tidlegare", "Avlyste"] as const).map(group => {
               const items = events.filter(event => group === "Avlyste" ? event.cancelled : !event.cancelled && (Date.parse(event.ends_at ?? event.starts_at) < Date.now()) === (group === "Tidlegare"))
                 .sort((a, b) => group === "Komande" ? Date.parse(a.starts_at) - Date.parse(b.starts_at) : Date.parse(b.starts_at) - Date.parse(a.starts_at));
-              return items.length ? <section key={group} aria-label={group}><h3>{group}</h3><ul className="sp-event-list">{items.map(event => <li key={event.id}>
-                <h3><a href={eventHref(channelId, event.id)} onClick={action => { if (!action.ctrlKey && !action.metaKey && !action.shiftKey && action.button === 0) { action.preventDefault(); open(event); } }}>{event.title}</a></h3>
-                <p>{eventWhen(event)}</p>{event.location && <p>{event.location}</p>}<p>{responseLabels[event.my_rsvp]} · #arr:{event.code}</p>
-                {event.needs_attention && <p className="sp-event-notice">Arrangementet er endra sidan du svarte.</p>}
-              </li>)}</ul></section> : null;
+              return items.length ? <Section key={group} title={group}><ul className="sp-event-list">{items.map(event => <EventRow key={event.id} event={event} href={eventHref(channelId, event.id)} onOpen={() => open(event)}
+                onAnswer={group === "Komande" ? async status => { const value = await api.change(owner, channelId, event.id, "rsvp", { status }); if (current.current) upsert(value); } : undefined} />)}</ul></Section> : null;
             })}
             {nextAfter && <Button disabled={loadingMore} onClick={() => setAfter(nextAfter)}>Last fleire arrangement</Button>}
           </>}
@@ -238,6 +236,33 @@ export function ChannelEventSpace({ api, owner, channelId, enabled: channelEnabl
       </section>
     </div>
   </EventReferencesContext.Provider>;
+}
+
+function EventLeaf({ event }: { event: ChannelEvent }) {
+  const moment = eventMoment(event.starts_at, event.timezone);
+  if (!moment) return <span className="sp-event-leaf" aria-hidden="true"><Icon name="calendar" /></span>;
+  const leaf = eventLeaf(moment);
+  return <span className="sp-event-leaf" aria-hidden="true"><small>{leaf.month}</small><strong>{leaf.day}</strong></span>;
+}
+
+/** One event in the list. People can answer here, without opening it first. */
+function EventRow({ event, href, onOpen, onAnswer }: { event: ChannelEvent; href: string; onOpen(): void; onAnswer?: (status: EventResponse) => Promise<void> }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const answer = (status: EventResponse) => {
+    if (!onAnswer || busy) return;
+    setBusy(true); setError("");
+    void onAnswer(status).catch(cause => setError(`Svaret vart ikkje lagra. ${errorText(cause)}`)).finally(() => setBusy(false));
+  };
+  return <li className="sp-event-row"><EventLeaf event={event} />
+    <div className="sp-event-row-copy">
+      <h4><a href={href} onClick={action => { if (!action.ctrlKey && !action.metaKey && !action.shiftKey && action.button === 0) { action.preventDefault(); onOpen(); } }}>{event.title}</a></h4>
+      <p>{eventWhen(event)}{event.location && <> · {event.location}</>}</p>
+      {event.needs_attention && <p className="sp-event-changed">Endra sidan du svarte</p>}
+      {onAnswer ? <ChoiceField compact label={`Svaret ditt på ${event.title}`} options={choices} value={event.my_rsvp} disabled={busy} onChange={answer} />
+        : event.my_rsvp !== "unanswered" && <p>Du svarte: {responseLabels[event.my_rsvp]}</p>}
+      {error && <Status tone="error">{error}</Status>}
+    </div>
+  </li>;
 }
 
 export function EventPills({ events, selected, onSelect, more: hasMore, loading, onLoadMore }: { events: readonly ChannelEvent[]; selected: string | null; onSelect(id: string | null): void; more?: boolean; loading?: boolean; onLoadMore?(): void }) {
@@ -314,7 +339,8 @@ function EventDetail({ api, owner, channelId, eventId, refresh, onUpdate, onEdit
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState("");
+  const copy = (text: string, done: string) => { setCopied(""); void navigator.clipboard.writeText(text).then(() => setCopied(done), () => setError(`Kopieringa gjekk ikkje. Du kan kopiere dette sjølv: ${text}`)); };
   const [lightbox, setLightbox] = useState<string>();
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [featureDisabled, setFeatureDisabled] = useState(false);
@@ -352,39 +378,42 @@ function EventDetail({ api, owner, channelId, eventId, refresh, onUpdate, onEdit
   const archived = readOnly || featureDisabled || event?.events_enabled === false;
   const canWrite = !readOnly && !featureDisabled && event?.events_enabled === true;
   return <article className="sp-event-detail">
-    <Button variant="quiet" onClick={onBack}>{readOnly ? "← Tilbake til meldingane" : "← Alle arrangement"}</Button>
-    {canWrite && <Button variant="primary" onClick={onNew}>Nytt arrangement</Button>}
+    <Button variant="quiet" className="sp-event-back" onClick={onBack}><Icon name="chevron-left" />{readOnly ? "Tilbake til meldingane" : "Alle arrangement"}</Button>
     {archived && <Status>Arrangement er slått av i denne kanalen. Du kan lese arkivet, men ikkje endre arrangement eller svar.</Status>}
     {error && <Status tone="error">{error} <Button onClick={() => setAttempt(value => value + 1)}>Prøv igjen</Button></Status>}
     {!event && !error && <Status>Lastar arrangement …</Status>}
     {event && <>
-      <h2 ref={heading} tabIndex={-1}>{event.title}</h2>
+      {event.cover_media_id && <PreviewImage className="sp-event-cover" id={event.cover_media_id} name={`Forside for ${event.title}`} />}
+      <header className="sp-event-head"><EventLeaf event={event} /><h2 ref={heading} tabIndex={-1}>{event.title}</h2>
+        <ActionMenu label="Val for arrangementet">{close => <>
+          <MenuItem onClick={() => { close(); copy(new URL(eventHref(channelId, event.id), window.location.href).href, "Lenkja er kopiert."); }}>Kopier lenkje</MenuItem>
+          <MenuItem onClick={() => { close(); copy(`#arr:${event.code}`, `#arr:${event.code} er kopiert. Skriv koden i ei melding for å knyte henne til arrangementet.`); }}>Kopier #arr-kode</MenuItem>
+          {canWrite && <MenuItem icon={<Icon name="plus" />} onClick={() => { close(); onNew(); }}>Nytt arrangement</MenuItem>}
+          {canWrite && event.can_manage && !event.cancelled && <><hr className="sp-menu-rule" />
+            <MenuItem tone="danger" disabled={busy} onClick={() => { close(); setConfirmCancel(true); }}>Avlys arrangement</MenuItem></>}
+        </>}</ActionMenu></header>
       {event.cancelled && <Status>Arrangementet er avlyst.</Status>}
       {event.needs_attention && <div className="sp-event-notice" role="status"><p>Arrangementet er endra sidan du svarte. Sjå gjennom tid, stad og omtale.</p>{canWrite && <Button disabled={busy} onClick={() => void mutate(() => api.change(owner, channelId, event.id, "acknowledge"))}>Markér som lesen</Button>}</div>}
-      <p>{eventWhen(event)}</p>{event.location && <p>{event.location}</p>}
-      <fieldset className="sp-event-response" disabled={busy || event.cancelled || !canWrite}><legend>Ditt svar</legend>{eventResponses.map(response => <label key={response}>
-        <input type="radio" name={`rsvp-${event.id}`} value={response} checked={event.my_rsvp === response} onChange={() => void mutate(() => api.change(owner, channelId, event.id, "rsvp", { status: response }))} />{responseLabels[response]}</label>)}</fieldset>
-      {!archived && <div className="sp-event-actions"><Button onClick={() => onConversation(event, false)}>Vis samtalen</Button><Button onClick={() => onConversation(event, true)}>Skriv om arrangementet</Button></div>}
-      <p>Bruk <code>#arr:{event.code}</code> for å merke ei melding med dette arrangementet.</p>
-      {event.cover_media_id && <PreviewImage className="sp-event-cover" id={event.cover_media_id} name={`Forside for ${event.title}`} />}
+      <ul className="sp-event-facts"><li><Icon name="calendar" /><time dateTime={event.starts_at}>{eventWhen(event)}</time></li>{event.location && <li><Icon name="map-pin" />{event.location}</li>}</ul>
+      <ChoiceField compact label="Ditt svar" options={choices} value={event.my_rsvp} disabled={busy || event.cancelled || !canWrite} onChange={response => void mutate(() => api.change(owner, channelId, event.id, "rsvp", { status: response }))} />
+      {event.my_rsvp !== "unanswered" && canWrite && !event.cancelled && <Button variant="quiet" className="sp-event-withdraw" disabled={busy} onClick={() => void mutate(() => api.change(owner, channelId, event.id, "rsvp", { status: "unanswered" }))}>Trekk svaret</Button>}
       <MarkdownContent source={event.description} />
-      <div className="sp-event-actions"><Button onClick={() => { void navigator.clipboard.writeText(`#arr:${event.code}`).then(() => setCopied(true), () => setError("Kopiering feila. Marker og kopier koden ovanfor.")); }}>{copied ? "Kopiert" : "Kopier #arr-kode"}</Button>
-        <a href={eventHref(channelId, event.id)}>Detaljlenkje</a>
-        {canWrite && event.can_manage && <><Button disabled={busy} onClick={() => onEdit(event)}>Rediger</Button>{!event.cancelled && <Button disabled={busy} onClick={() => setConfirmCancel(true)}>Avlys arrangement</Button>}</>}
-      </div>
+      <div className="sp-event-actions">{!archived && <><Button onClick={() => onConversation(event, true)}>Skriv om arrangementet</Button><Button variant="quiet" onClick={() => onConversation(event, false)}>Vis samtalen</Button></>}
+        {canWrite && event.can_manage && <Button variant="quiet" disabled={busy} onClick={() => onEdit(event)}>Rediger</Button>}</div>
+      {copied && <Status>{copied}</Status>}
+      <p className="sp-help">Skriv <code>#arr:{event.code}</code> i ei melding for å knyte henne til arrangementet.</p>
       {confirmCancel && canWrite && <div className="sp-event-notice"><p>Avlyse {event.title}? Arrangementet og tidlegare svar blir bevarte.</p><Button variant="danger" disabled={busy} onClick={() => { setConfirmCancel(false); void mutate(() => api.change(owner, channelId, event.id, "cancel")); }}>Stadfest avlysing</Button><Button onClick={() => setConfirmCancel(false)}>Behald arrangementet</Button></div>}
-      <section aria-label="Deltakarsvar"><h3>Deltakarsvar</h3>{peopleError ? <Status tone="error">Deltakarsvara kunne ikkje lastast. <Button onClick={() => setAttempt(value => value + 1)}>Prøv igjen</Button></Status> : eventResponses.map(response => {
+      <Section title="Deltakarsvar">{peopleError ? <Status tone="error">Deltakarsvara kunne ikkje lastast. <Button onClick={() => setAttempt(value => value + 1)}>Prøv igjen</Button></Status> : eventResponses.map(response => {
         const respondents = people.filter(person => person.status === response);
-        return <details key={response}><summary>{responseLabels[response]} ({peopleCounts?.[response] ?? respondents.length}{!peopleCounts && peopleNext ? "+" : ""})</summary>{respondents.length ? <ul>{respondents.map(person => <li key={person.user_id}>{person.display_name}</li>)}</ul> : <p>{peopleNext ? "Last fleire for å sjå fleire namn." : "Ingen registrerte svar."}</p>}</details>;
+        return <details key={response}><summary>{peopleLabels[response]} ({peopleCounts?.[response] ?? respondents.length}{!peopleCounts && peopleNext ? "+" : ""})</summary>{respondents.length ? <ul>{respondents.map(person => <li key={person.user_id}>{person.display_name}</li>)}</ul> : <p>{peopleNext ? "Last fleire for å sjå fleire namn." : "Ingen registrerte svar."}</p>}</details>;
       })}{peopleNext && <Button disabled={busy} onClick={() => {
         peopleRequest.current?.abort(); const controller = new AbortController(); peopleRequest.current = controller; setBusy(true);
         void api.responses(owner, channelId, eventId, controller.signal, peopleNext).then(page => {
           if (!controller.signal.aborted) { setPeople(previous => [...new Map([...previous, ...page.responses].map(person => [person.user_id, person])).values()]); setPeopleNext(page.next_after); setPeopleCounts(page.counts); }
         }, cause => { if (!controller.signal.aborted) { setPeopleError(true); if (denied(cause)) { setEvent(undefined); setPeople([]); onDenied(); } } })
           .finally(() => { if (!controller.signal.aborted) setBusy(false); });
-      }}>Vis fleire deltakarar</Button>}</section>
-      <section aria-label="Biletbibliotek"><h3>Biletbibliotek</h3><p>Alle i kanalen kan bidra. Du kan fjerne eigne bilete; arrangementsansvarlege kan administrere alle.</p>
-        {canWrite && <Button disabled={busy} onClick={() => fileInput.current?.click()}>Legg til bilete</Button>}
+      }}>Vis fleire deltakarar</Button>}</Section>
+      <Section title="Bilete" action={canWrite && <Button disabled={busy} onClick={() => fileInput.current?.click()}><Icon name="plus" />Legg til bilete</Button>}>
         <input ref={fileInput} aria-label="Legg til bilete" hidden type="file" accept="image/*" multiple disabled={busy || !canWrite} onChange={action => {
           const files = [...(action.currentTarget.files ?? [])]; action.currentTarget.value = "";
           if (!files.length) return;
@@ -400,7 +429,7 @@ function EventDetail({ api, owner, channelId, eventId, refresh, onUpdate, onEdit
           });
         }} />
         {status && <Status>{status}</Status>}
-        {!event.images.length && <p>Ingen bilete enno.</p>}
+        {!event.images.length && <p className="sp-help">Ingen bilete enno. Alle i kanalen kan leggje til.</p>}
         <div className="sp-event-gallery">{event.images.map(image => <figure key={image.media_id}><Button variant="quiet" aria-label="Opne bilete" onClick={() => setLightbox(image.media_id)}><PreviewImage id={image.media_id} name="Bilete frå arrangementet" /></Button><figcaption>
           {event.cover_media_id === image.media_id && <span>Forside</span>}
           {canWrite && event.can_manage && <Button variant="quiet" disabled={busy} onClick={() => void mutate(() => api.change(owner, channelId, event.id, "cover", { media_id: event.cover_media_id === image.media_id ? null : image.media_id }))}>{event.cover_media_id === image.media_id ? "Fjern forside" : "Bruk som forside"}</Button>}
@@ -413,7 +442,7 @@ function EventDetail({ api, owner, channelId, eventId, refresh, onUpdate, onEdit
           }, cause => { if (!controller.signal.aborted) { setError(errorText(cause)); if (denied(cause)) { setEvent(undefined); onDenied(); } } })
             .finally(() => { if (!controller.signal.aborted) setBusy(false); });
         }}>Fleire bilete</Button>}
-      </section>
+      </Section>
       {lightbox && <ImageViewer src={mediaUrl(lightbox, true)} downloadSrc={mediaUrl(lightbox, true)} name={event.title} onClose={() => setLightbox(undefined)} />}
     </>}
   </article>;
@@ -433,7 +462,7 @@ export function eventInstant(local: string, timezone: string): string {
   let candidate = desired;
   for (let attempt = 0; attempt < 4; attempt++) {
     const formatted = localInput(new Date(candidate).toISOString(), timezone);
-    if (!formatted) throw new Error("Vel ei gyldig IANA-tidssone, til dømes Europe/Oslo.");
+    if (!formatted) throw new Error("Vel ei gyldig tidssone under «Fleire val», til dømes Europe/Oslo.");
     if (formatted === local) return new Date(candidate).toISOString();
     candidate += desired - Date.parse(`${formatted}Z`);
   }
@@ -443,7 +472,7 @@ function EventEditor({ event, onSave, onClose }: { event?: ChannelEvent; onSave(
   const timezone = event?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "Europe/Oslo";
   const [draft, setDraft] = useState({ title: event?.title ?? "", code: event?.code ?? "", timezone, location: event?.location ?? "", description: event?.description ?? "",
     start: event ? localInput(event.starts_at, timezone) : "", end: event?.ends_at ? localInput(event.ends_at, timezone) : "" });
-  const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const id = useId();
+  const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const [requestId] = useState(() => event ? undefined : crypto.randomUUID());
   const [uncertain, setUncertain] = useState(false);
   const attemptedInput = useRef<EventInput | null>(null);
@@ -465,19 +494,20 @@ function EventEditor({ event, onSave, onClose }: { event?: ChannelEvent; onSave(
     });
   }}>
     <h2 tabIndex={-1}>{event ? "Rediger arrangement" : "Nytt arrangement"}</h2>
-    {!event && <p>Lag eit nytt arrangement i denne kanalen. Arrangement med same tittel får kvar sin kode.</p>}
-    {event && <p>Vesentlege endringar får ein ny versjon synleg for dei som deltek eller følgjer arrangementet.</p>}
-    <label htmlFor={`${id}-title`}>Tittel<input autoFocus id={`${id}-title`} required maxLength={160} value={draft.title} disabled={locked} onChange={action => field("title", action.currentTarget.value)} /></label>
+    {event && <p className="sp-help">Dei som har svart, får sjå at tid, stad eller omtale er endra.</p>}
+    <TextField label="Tittel" autoFocus required maxLength={160} value={draft.title} disabled={locked} onChange={action => field("title", action.currentTarget.value)} />
+    <div className="sp-event-times">
+      <TextField label="Start" type="datetime-local" required value={draft.start} disabled={locked} onChange={action => field("start", action.currentTarget.value)} />
+      <TextField label="Slutt (valfritt)" type="datetime-local" value={draft.end} disabled={locked} onChange={action => field("end", action.currentTarget.value)} />
+    </div>
+    <TextField label="Stad (valfritt)" maxLength={300} value={draft.location} disabled={locked} onChange={action => field("location", action.currentTarget.value)} />
+    <TextAreaField label="Omtale (valfritt)" rows={5} maxLength={20000} value={draft.description} disabled={locked} onChange={action => field("description", action.currentTarget.value)} />
     <details className="sp-event-options"><summary>Fleire val</summary>
-      <label htmlFor={`${id}-code`}>Kode i kanalen<input id={`${id}-code`} aria-label="Kode i kanalen" required={Boolean(event)} pattern="[a-z0-9-]{1,48}" maxLength={48} placeholder="Laga automatisk" value={draft.code} disabled={locked} onChange={action => field("code", action.currentTarget.value.toLowerCase())} aria-describedby={`${id}-code-help`} /><span id={`${id}-code-help`}>Unik kode med små bokstavar, tal og bindestrek. {event ? "Eksisterande kode blir bevart når du endrar tittelen." : "La feltet stå tomt for å lage ein kode automatisk."}</span></label>
+      <TextField label="Tidssone" hint="Klokkeslettet gjeld denne tidssona, til dømes Europe/Oslo." required value={draft.timezone} disabled={locked} onChange={action => field("timezone", action.currentTarget.value)} />
+      <TextField label="Kode i kanalen" hint="Skriv #arr: og koden i ei melding for å knyte henne til arrangementet. Små bokstavar, tal og bindestrek." required={Boolean(event)} pattern="[a-z0-9-]{1,48}" maxLength={48} placeholder="Laga automatisk" value={draft.code} disabled={locked} onChange={action => field("code", action.currentTarget.value.toLowerCase())} />
     </details>
-    <label htmlFor={`${id}-zone`}>Tidssone<input id={`${id}-zone`} required value={draft.timezone} disabled={locked} onChange={action => field("timezone", action.currentTarget.value)} placeholder="Europe/Oslo" /></label>
-    <label htmlFor={`${id}-start`}>Start<input id={`${id}-start`} type="datetime-local" required value={draft.start} disabled={locked} onChange={action => field("start", action.currentTarget.value)} /></label>
-    <label htmlFor={`${id}-end`}>Slutt (valfritt)<input id={`${id}-end`} type="datetime-local" value={draft.end} disabled={locked} onChange={action => field("end", action.currentTarget.value)} /></label>
-    <label htmlFor={`${id}-place`}>Stad (valfritt)<input id={`${id}-place`} maxLength={300} value={draft.location} disabled={locked} onChange={action => field("location", action.currentTarget.value)} /></label>
-    <label htmlFor={`${id}-description`}>Omtale (Markdown)<textarea id={`${id}-description`} maxLength={20000} value={draft.description} disabled={locked} onChange={action => field("description", action.currentTarget.value)} /></label>
     {draft.description && <details><summary>Førehandsvis omtale</summary><MarkdownContent source={draft.description} /></details>}
     {error && <Status tone="error">{error}</Status>}
-    <div className="sp-event-actions"><Button type="submit" variant="primary" busy={busy}>Lagre arrangement</Button><Button disabled={busy} onClick={onClose}>Avbryt</Button></div>
+    <div className="sp-event-actions"><Button type="submit" variant="primary" busy={busy}>Lagre arrangement</Button><Button variant="quiet" disabled={busy} onClick={onClose}>Avbryt</Button></div>
   </form>;
 }

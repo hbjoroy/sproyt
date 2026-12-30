@@ -118,15 +118,15 @@ for (const edition of ["Kretsrom", "editorial"] as const) for (const [width, the
       if (process.env.SPROYT_EVENT_SCREENSHOTS) await app.screenshot({ path: `${process.env.SPROYT_EVENT_SCREENSHOTS}/events-${part}-${width}-${theme}.png` });
     };
     await screenshot("detail");
-    await app.getByRole("heading", { name: "Biletbibliotek", exact: true }).scrollIntoViewIfNeeded();
+    await app.getByRole("heading", { name: "Bilete", exact: true }).scrollIntoViewIfNeeded();
     await screenshot("gallery");
     await app.getByRole("button", { name: "Rediger", exact: true }).click();
     await expect(app.getByRole("textbox", { name: "Tittel", exact: true })).toBeVisible();
     await screenshot("editor");
     await app.getByRole("button", { name: "Avbryt", exact: true }).click();
     await app.getByRole("button", { name: "Markér som lesen" }).click();
-    await app.getByRole("radio", { name: "Deltek", exact: true }).click();
-    await expect(app.getByRole("radio", { name: "Deltek", exact: true })).toBeChecked();
+    await app.getByRole("radio", { name: "Eg kjem", exact: true }).click();
+    await expect(app.getByRole("radio", { name: "Eg kjem", exact: true })).toBeChecked();
     await app.getByRole("button", { name: "Alle arrangement", exact: false }).click();
     await screenshot("list");
     await app.getByRole("tab", { name: /Arrangement/ }).focus();
@@ -166,7 +166,7 @@ for (const from of ["detail", "filter"] as const) test(`availability invalidatio
   await expect(app.getByText(/^Arrangement er slått av i denne kanalen\./u)).toBeVisible();
   await expect(app.getByText("Lastar arrangement …", { exact: true })).toHaveCount(0);
   await expect(app.getByRole("button", { name: "Rediger", exact: true })).toHaveCount(0);
-  await expect(app.getByRole("radio", { name: "Deltek", exact: true })).toBeDisabled();
+  await expect(app.getByRole("radio", { name: "Eg kjem", exact: true })).toBeDisabled();
   server.setEnabled(true);
   await expect(app.getByRole("button", { name: "Rediger", exact: true })).toBeVisible();
   await app.getByRole("tab", { name: "Meldingar", exact: true }).click();
@@ -177,7 +177,7 @@ test("an off deep link opens a read-only archive while messages and work remain 
   await expect(app.getByRole("heading", { name: /Konsert med/, level: 2 })).toBeVisible();
   await expect(app.getByRole("tablist", { name: "Innhald i kanalen" }).getByRole("tab")).toHaveText(["Meldingar", "Arbeid"]);
   await expect(app.getByText("Lastar arrangement …", { exact: true })).toHaveCount(0);
-  await expect(app.getByRole("radio", { name: "Deltek", exact: true })).toBeDisabled();
+  await expect(app.getByRole("radio", { name: "Eg kjem", exact: true })).toBeDisabled();
   await expect(app.getByRole("button", { name: "Legg til bilete", exact: true })).toHaveCount(0);
   await app.getByRole("button", { name: "Tilbake til meldingane", exact: false }).click();
   await expect(app.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeVisible();
@@ -351,6 +351,7 @@ test("a second same-title event gets its own identity, tab opens list, and cance
     }
     return route.fallback();
   });
+  await app.getByRole("button", { name: "Val for arrangementet", exact: true }).click();
   await app.getByRole("button", { name: "Nytt arrangement", exact: true }).click();
   await expect(app.getByRole("textbox", { name: "Tittel", exact: true })).toHaveValue("");
   await app.getByRole("button", { name: "Avbryt", exact: true }).click();
@@ -504,4 +505,19 @@ test("an explicit HTTP disable clears event navigation and context before channe
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(app.getByRole("tab", { name: /1 komande arrangement/ })).toBeVisible();
   await expect(composer).toHaveValue("Bevar dette utkastet");
+});
+
+test("people answer in the list, and a refused answer stays where it was", async ({ page }) => {
+  const { app } = await setup(page);
+  await app.getByRole("tab", { name: /Arrangement/ }).click();
+  const row = app.locator(".sp-event-row").first(), answers = row.getByRole("group", { name: /^Svaret ditt på / });
+  await expect(row).toContainText("fredag 1. januar");
+  await expect(answers.getByRole("radio", { name: "Følgjer", exact: true })).toBeChecked();
+  await page.route(/\/rsvp(?:\?|$)/, route => route.fulfill({ status: 503, json: { error: "Mellombels feil" } }), { times: 1 });
+  await answers.getByRole("radio", { name: "Kan ikkje", exact: true }).click();
+  await expect(row).toContainText("Svaret vart ikkje lagra.");
+  await expect(answers.getByRole("radio", { name: "Følgjer", exact: true })).toBeChecked();
+  await answers.getByRole("radio", { name: "Eg kjem", exact: true }).click();
+  await expect(answers.getByRole("radio", { name: "Eg kjem", exact: true })).toBeChecked();
+  await expect(row).not.toContainText("Svaret vart ikkje lagra.");
 });
