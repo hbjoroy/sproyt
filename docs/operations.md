@@ -416,7 +416,7 @@ With `SPROYT_UI_AGENT_ENABLED=true`, open **Innstillingar → Tilgang for ekster
 Choose a channel you own or moderate, name the agent, and select history only or history
 and sending. Use **30 minutt** for a short test. For a weekly job choose **180 dagar**.
 The initial key lasts 90 days. Each permission ends at the earliest of its channel grant,
-agent profile and key expiry. **Dine agenttilgangar** shows that date for each permission.
+agent profile and key expiry. **Tilgangane dine** shows that date for each permission.
 
 Configure the external client's Streamable HTTP transport with the instance's HTTPS
 `/mcp` endpoint. Supply the key as an `Authorization: Bearer` header from the job's
@@ -431,14 +431,14 @@ Use `list_channels` to obtain the granted channel ID. Call `read_messages` with
 (for example `weekly-report-2026-W48`). Reuse the ID and payload for retries.
 The external client owns the schedule.
 
-Return to **Dine agenttilgangar** under the same account to rotate the key and
+Return to **Tilgangane dine** under the same account to rotate the key and
 replace it in the job's secret store. Rotation immediately invalidates the old key
 and issues a new 90-day key within the existing profile and grant deadlines.
 At the end of the 180 days, create a new bounded access. **Trekk tilbake** stops
 the agent immediately.
 
-For the load exercise, choose a quiet test channel, **Les historikk og send meldingar**
-and **Lag kortliva tilgang**. Copy the key, then run Node.js 24 or newer and paste it
+For the load exercise, choose a quiet test channel, **Lese og skrive i kanalen**
+and **Lag nøkkel**. Copy the key, then run Node.js 24 or newer and paste it
 only into the silent prompt.
 
 ```sh

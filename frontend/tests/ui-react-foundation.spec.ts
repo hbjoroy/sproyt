@@ -1,3 +1,4 @@
+import { fillStatus, saveProfile } from "./support/profile";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openChannelMenu } from "./support/channel-menu";
 import { createChannelViaUi } from "./support/channel-setup";
@@ -47,20 +48,20 @@ for (const width of [320, 390]) test(`external agent access and a new channel fi
   await createChannelViaUi(page, `ein-uvanleg-lang-kanal-for-smal-skjerm-${Date.now()}`, { kind: "private" });
   await enableAgentAccess(page);
   app = await openApp(page, participant, "&view=settings&section=advanced&feature=agent");
-  const access = destinationSurface(app, "Agenttilgang", true);
-  await expect(access.getByLabel("Kanalrettar", { exact: true })).toBeVisible();
+  const access = destinationSurface(app, "Tilgang for eksterne agentar", true);
+  await expect(access.getByRole("group", { name: "Kva får agenten gjere?", exact: true })).toBeVisible();
   expect(await outside(access)).toEqual([]);
 
-  app = await openApp(page, participant, "&view=settings&section=notifications");
-  const notifications = destinationSurface(app, "Varslingsinnstillingar", true);
-  const mode = notifications.getByLabel("Varslingsmodus", { exact: true });
-  await expect(mode).toBeVisible();
+  app = await openApp(page, participant, "&view=settings&section=profile");
+  const profile = destinationSurface(app, "Profil og status", true);
+  const end = profile.getByLabel("Fjern statusen", { exact: true });
+  await expect(end).toBeVisible();
   // A label sits above its control, and the control fills the form.
-  const label = (await notifications.getByText("Varslingsmodus", { exact: true }).boundingBox())!, control = (await mode.boundingBox())!;
+  const label = (await profile.getByText("Fjern statusen", { exact: true }).boundingBox())!, control = (await end.boundingBox())!;
   expect(label.y + label.height).toBeLessThanOrEqual(control.y + 1);
   expect(Math.abs(label.x - control.x)).toBeLessThanOrEqual(1);
   expect(control.height).toBeGreaterThanOrEqual(44);
-  expect(await outside(notifications)).toEqual([]);
+  expect(await outside(profile)).toEqual([]);
 });
 
 for (const design of ["editorial", "kretsrom"] as const) test(`dialogs, links and a long status follow the ${design} edition on a phone`, async ({ page }) => {
@@ -69,12 +70,9 @@ for (const design of ["editorial", "kretsrom"] as const) test(`dialogs, links an
   const participant = `foundation-${design}-${Date.now()}`;
   let app = await openApp(page, participant, "&view=settings&section=profile");
   const profile = destinationSurface(app, "Profil og status", true);
-  await profile.getByRole("textbox", { name: "Visningsnamn", exact: true }).fill("Ingrid Marie");
-  await profile.getByRole("button", { name: "Lagre namn", exact: true }).click();
-  await expect(profile).toContainText(/lagra/i);
-  await profile.getByRole("textbox", { name: "Statusmelding", exact: true }).fill("Heime med sjukt barn heile veka");
-  await profile.getByRole("button", { name: "Lagre status", exact: true }).click();
-  await expect(profile.getByRole("button", { name: "Tøm status", exact: true })).toBeEnabled();
+  await profile.getByRole("textbox", { name: "Visingsnamn", exact: true }).fill("Ingrid Marie");
+    await fillStatus(profile, "Heime med sjukt barn heile veka");
+  await saveProfile(profile);
 
   // Everyone meets in the first channel in Felles; somebody else reads what Ingrid Marie wrote.
   app = await openApp(page, participant);

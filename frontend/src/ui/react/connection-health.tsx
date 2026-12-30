@@ -27,13 +27,13 @@ export function ConnectionHealth({ state, onRetry, onLogin, onReload, details = 
     catch (cause) { setError(cause instanceof Error ? cause.message : "Kunne ikkje kople til att. Prøv igjen."); }
     finally { setPending(false); }
   };
-  const transport = state.transport === "sse" ? "Transport: strauming (SSE)." : state.transport === "websocket" ? "Transport: WebSocket." : "Ingen aktiv transport.";
+  const transport = state.transport === "sse" ? "Meldingane kjem med strauming (SSE)." : state.transport === "websocket" ? "Meldingane kjem over WebSocket." : "Ingen meldingar kjem inn no.";
   return <div className={details ? "sp-connection-health sp-connection-health-details" : "sp-connection-health"}>
     <style>{connectionCss}</style>
     <div className="sp-connection-health-copy" role="status">
       <strong>{state.label}</strong>
       {state.phase === "authentication" && <p>Utkasta dine blir lagra først når du går vidare til innlogging.</p>}
-      {details && <><p>{state.detail}</p><p>{transport}</p></>}
+      {details && <><p>{state.detail}</p><p className="sp-help">{transport}</p></>}
     </div>
     <div className="sp-connection-health-actions">
       {state.phase === "authentication" ? <Button variant="quiet" onClick={onLogin}>Logg inn på nytt</Button>
