@@ -73,7 +73,8 @@ export function openReactionPicker(anchor: HTMLElement, options: ReactionPickerO
 
   const close = (restore = true) => {
     if (closed) return;
-    closed = true; release(); current?.close(); current?.remove();
+    // Safari returns focus to the opener when a dialog closes, also when the person has moved on to the draft.
+    closed = true; release(); if (restore) current?.close(); current?.remove();
     if (restore) (previous?.isConnected ? previous : anchor.matches('button') ? anchor : anchor.querySelector('button'))?.focus({ preventScroll: true });
     options.onClose?.();
   };

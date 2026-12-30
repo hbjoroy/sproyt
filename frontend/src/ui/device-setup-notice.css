@@ -49,3 +49,7 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+/* A reminder can wait until there is room for it beside the conversation. */
+@media (max-height: 420px) {
+  .sp-theme .sp-device-notice { display: none; }
+}

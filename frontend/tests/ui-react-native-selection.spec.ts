@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { replyInThread } from "./support/conversation";
+import { openReactions, replyInThread } from "./support/conversation";
 
 async function prepareMessage(page: Page, participant: string) {
   await page.goto(`/?participant=${participant}&ui=react`, { waitUntil: "domcontentloaded" });
@@ -39,7 +39,7 @@ test("Native message text selection survives long press; explicit reactions work
   await page.waitForTimeout(550);
   await body.dispatchEvent("pointercancel", { pointerType: "touch" });
   await expect(picker).toHaveCount(0);
-  await message.getByRole("button", { name: "Legg til reaksjon" }).click();
+  await openReactions(message);
   await picker.getByRole("button", { name: "Tommel opp", exact: true }).click();
   await expect(message.getByRole("button", { name: "👍: 1 reaksjonar" })).toBeVisible();
   await replyInThread(message);
@@ -53,11 +53,11 @@ test("Native message text selection survives long press; explicit reactions work
   // Keyboard submit preserves focus; a native touch on Send may blur the textarea.
   if (!isMobile) await expect(reply).toBeFocused();
   const replyMessage = thread.locator("[data-message-id]").filter({ hasText: replyBody });
-  await replyMessage.getByRole("button", { name: "Legg til reaksjon" }).click();
+  await openReactions(replyMessage);
   expect(errors).toEqual([]);
   await picker.getByRole("button", { name: "Feiring", exact: true }).click();
   await expect(replyMessage.getByRole("button", { name: "🎉: 1 reaksjonar" })).toBeVisible();
-  await replyMessage.getByRole("button", { name: "Legg til reaksjon" }).click();
+  await openReactions(replyMessage);
   await picker.getByRole("button", { name: "Fleire emoji" }).click();
   await page.keyboard.press("Escape");
   await expect(thread).toBeVisible();

@@ -3,7 +3,8 @@
 .sp-button > .sp-line-icon { inline-size: 18px; block-size: 18px; }
 
 .sp-theme .sp-action-menu { position: fixed; inset: auto; margin: 0; box-sizing: border-box; max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; }
-.sp-theme .sp-action-menu:popover-open { display: grid; }
+/* Safari spreads the rows over all the height a popover may take unless they are packed at the start. */
+.sp-theme .sp-action-menu:popover-open { display: grid; align-content: start; }
 .sp-button.sp-action-menu-trigger { flex: none; inline-size: var(--sp-target); min-block-size: var(--sp-target); padding: 0; border-color: transparent; color: var(--sp-muted); }
 .sp-button.sp-action-menu-trigger:is(:hover, [aria-expanded=true]) { color: var(--sp-text); background: var(--sp-wash); }
 

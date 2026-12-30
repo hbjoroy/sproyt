@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { openMessageMenu } from "./support/conversation";
+import { openMessageMenu, openReactions } from "./support/conversation";
 
 test("source message opens the published issue and retries the owner's exact assessment", async ({ page }) => {
   const bundle = await readFile(new URL("../dist/app.js", import.meta.url));
@@ -38,7 +38,7 @@ test("source message opens the published issue and retries the owner's exact ass
   const messageId = await row.getAttribute("data-message-id");
   const sourceReads = () => reads.filter(path => path.endsWith(`/messages/${messageId}/feedback-issue`));
   expect(sourceReads()).toHaveLength(0);
-  await row.getByRole("button", { name: "Legg til reaksjon", exact: true }).click();
+  await openReactions(row);
   const picker = app.getByRole("dialog", { name: "Reager på meldinga" });
   await picker.getByRole("button", { name: "Fleire emoji" }).click();
   await picker.getByRole("searchbox", { name: "Finn emoji" }).fill("📋");
@@ -137,12 +137,12 @@ test("the product owner can activate a selected older message once", async ({ pa
   const source = "Tidlegare melding for vurdering";
   await app.getByRole("textbox", { name: "Skriv melding", exact: true }).fill(source);
   await app.getByRole("button", { name: /^Send / }).click();
-  const menu = app.locator("[data-message-id]").filter({hasText:source}).first().getByRole("button",{name:"Fleire meldingsval"});
-  await menu.click();
+  const message = app.locator("[data-message-id]").filter({hasText:source}).first();
+  await openMessageMenu(message);
   await app.getByRole("button",{name:"Aktiver tilbakemeldinga"}).click();
   await expect(app.getByText("Meldinga er i kø for vurdering")).toBeVisible();
   await page.keyboard.press("Escape");
-  await menu.click();
+  await openMessageMenu(message);
   await expect(app.getByText("Meldinga er i kø for vurdering")).toBeVisible();
   expect(activated).toBe(1);
 });

@@ -77,8 +77,9 @@
 .kr-directory .sp-product-nav-layout { grid-template-rows: auto minmax(0, 1fr) auto; }
 .kr-directory-controls { min-width: 0; padding-inline: 4px; }
 .kr-directory-switcher { display: grid; grid-template-columns: minmax(0, 1fr) 44px; border-bottom: 1px solid var(--sp-line); }
-.kr-directory-switcher .sp-product-nav-tabs { grid-template-columns: minmax(max-content, .8fr) minmax(0, 1.2fr); border: 0; }
+.kr-directory-switcher .sp-product-nav-tabs { grid-template-columns: max-content minmax(0, 1fr); border: 0; }
 .kr-directory-switcher .sp-product-nav-tabs > button { flex-wrap: nowrap; padding-inline: 2px; }
+.kr-directory-switcher .sp-product-nav-tabs > button:first-child { padding-inline: 6px; }
 .kr-directory-switcher [role=tab] > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kr-directory-search { display: grid; place-items: center; min-height: 44px; border: 0; background: transparent; color: var(--sp-text); cursor: pointer; }
 .kr-directory-search:is(:hover,[aria-expanded=true]) { background: var(--sp-wash); }
@@ -111,6 +112,11 @@
 @container sp-app (max-width: 360px) {
   .kr-shell[data-view=detail] .kr-directory .sp-product-nav-tabs > button { position: relative; padding-inline: 5px; }
   .kr-shell[data-view=detail] .kr-directory .kr-unread-dot { position: absolute; inset: 8px 0 auto auto; width: 6px; height: 6px; }
+  /* The phone picks the typeface, so the tabs need slack rather than a perfect fit. */
+  .kr-room-tabs { padding-inline-start: 6px; }
+  .kr-room-tabs .sp-channel-tabs { flex: 0 1 auto; gap: 4px; }
+  .kr-room-tabs .sp-channel-tabs > button { flex: 0 1 auto; min-width: 0; padding-inline: 6px; overflow: hidden; text-overflow: ellipsis; }
+  .kr-room-tabs .sp-channel-tabs > button:first-child { flex-shrink: 0; }
 }
 /* Beside a list this narrow only the tabs fit; the next event is in its own tab. */
 @container sp-app (max-width: 1000px) { .kr-room-tabs .sp-events-next { display: none; } }

@@ -37,6 +37,16 @@ export async function showMessageActions(message: Locator): Promise<void> {
   if (await show.isVisible() && await show.getAttribute("aria-expanded") !== "true") await show.click();
 }
 
+/** Opens the row of reactions. On a Kretsrom phone it comes with the actions behind ⋯. */
+export async function openReactions(message: Locator): Promise<void> {
+  const show = message.getByRole("button", { name: "Vis meldingshandlingar", exact: true });
+  const reaction = message.getByRole("button", { name: "Legg til reaksjon", exact: true });
+  await expect(show.or(reaction).filter({ visible: true }).first()).toBeVisible();
+  if (!await show.isVisible()) return reaction.click();
+  if (await show.getAttribute("aria-expanded") === "true") await show.click();
+  await show.click();
+}
+
 /** Opens a thread the way a person does, also where the actions wait behind ⋯. */
 export async function replyInThread(message: Locator): Promise<void> {
   await showMessageActions(message);

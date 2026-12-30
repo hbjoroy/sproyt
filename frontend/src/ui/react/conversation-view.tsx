@@ -250,9 +250,13 @@ export function ConversationMessage(props: MessagePresentation & { readonly mess
   }, [actionsOpen]);
   useEffect(() => {
     if (!actionsOpen) return;
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Element && !event.target.closest("dialog") &&
-          !wrapper.current?.contains(event.target)) setActionsOpen(false);
+    // Folding the actions away moves everything below them. Wait until the press has landed,
+    // or the finger misses what it was on. A press on plain text may never become a click.
+    let timer: number | undefined;
+    const outside = (event: Event) => {
+      if (!(event.target instanceof Element) || event.target.closest("dialog") || wrapper.current?.contains(event.target)) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setActionsOpen(false), event.type === "click" ? 0 : 400);
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
@@ -260,10 +264,13 @@ export function ConversationMessage(props: MessagePresentation & { readonly mess
         menuTrigger.current?.focus();
       }
     };
-    document.addEventListener("pointerdown", outside);
+    document.addEventListener("pointerup", outside, true);
+    document.addEventListener("click", outside, true);
     document.addEventListener("keydown", escape);
     return () => {
-      document.removeEventListener("pointerdown", outside);
+      window.clearTimeout(timer);
+      document.removeEventListener("pointerup", outside, true);
+      document.removeEventListener("click", outside, true);
       document.removeEventListener("keydown", escape);
     };
   }, [actionsOpen]);

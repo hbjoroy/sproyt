@@ -413,6 +413,10 @@ for (const width of [320, 390, 1440]) test(`whole-channel summary stays in the e
   }
   expect((await navigation.boundingBox())!.height).toBe(before);
   expect(await app.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  // Phones bring their own typeface; a somewhat wider one must not push the page sideways.
+  const wider = await page.addStyleTag({ content: "* { letter-spacing: .04em; }" });
+  expect(await app.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await wider.evaluate(element => (element as Element).remove());
   server.setSummary({ as_of: "2026-11-13T14:00:00Z", upcoming_count: 0, ongoing_count: 0, next_event: null });
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(app.getByRole("tab", { name: /0 komande arrangement/ })).toBeVisible();

@@ -1,7 +1,7 @@
 import { openPersonMenu } from "./support/person-menu";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
-import { openMessageMenu, replyInThread } from "./support/conversation";
+import { openMessageMenu, openReactions, replyInThread } from "./support/conversation";
 
 const circleId = "00000000-0000-7000-8000-000000000001";
 const channelId = "00000000-0000-7000-8000-000000000002";
@@ -171,7 +171,9 @@ for (const hasReplies of [false, true]) test(`ordinary members have useful overf
   await page.route(/\/feedback-issue(?:\/(?:intake|activation))?(?:\?|$)/, route => route.fulfill({ json: null }));
   const server = await fixture(page, "member", "peer-message", hasReplies);
   const message = server.preview.locator('[data-message-id="peer-message"]');
-  await expect(message.getByRole("button", { name: "Legg til reaksjon", exact: true })).toBeVisible();
+  await openReactions(message);
+  await expect(server.preview.getByRole("dialog", { name: "Reager på meldinga", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   const expectMenu = async (entry: Locator, threadAction?: string) => {
     await openMessageMenu(entry);
     const menu = entry.getByRole("dialog", { name: "Meldingsval", exact: true });

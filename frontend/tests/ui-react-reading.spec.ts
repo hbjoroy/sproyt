@@ -520,9 +520,11 @@ for (const height of [700, 360]) test(`native touch over thread messages scrolls
     const box = (await thread.boundingBox())!;
     const input = await context.newCDPSession(page);
     const point = { x: box.x + box.width / 2, y: box.y + box.height * .25 };
-    await input.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-    for (let step = 1; step <= 12; step++) {
-      await input.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: point.x, y: point.y + step * box.height * .045 }] });
+    const moveTo = (step: number) => input.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: point.x, y: point.y + step * box.height * .045 }] });
+    // A swipe leaves the spot at once. A finger that rests there is a long press, which opens the message's actions.
+    await Promise.all([input.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] }), moveTo(1), moveTo(2)]);
+    for (let step = 3; step <= 12; step++) {
+      await moveTo(step);
       if (step === 6) server.appendReply();
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
     }
@@ -731,7 +733,7 @@ test("channel return waits for a media-clamped anchor instead of following the t
   if (isMobile) {
     // Playwright's mobile WebKit has no wheel support; End at the same bottom
     // exercises the identical no-scroll-event input boundary.
-    await viewport(page).locator("[data-message-id]").last().getByRole("button", { name: "Fleire meldingsval", exact: true }).press("End");
+    await viewport(page).locator("[data-message-id]").last().getByRole("button", { name: "Vis meldingshandlingar", exact: true }).press("End");
   } else {
     await viewport(page).hover();
     await page.mouse.wheel(0, 120);

@@ -331,8 +331,11 @@ test("real share worker persists multipart through login, preserves drafts, isol
     await expect.poll(() => sends.length).toBeGreaterThan(2);
     expect(new Set(sends.map(command => command.request_id)).size).toBe(1);
     expect(uploads.length).toBe(uploadsBeforeRetry);
-    acknowledgements.slice(-2).forEach(acknowledge => acknowledge());
-    await expect(dialog).toContainText("Delinga er send.");
+    // Either tab may be the last to send, so answer until this one has its receipt.
+    await expect(async () => {
+      acknowledgements.splice(0).forEach(acknowledge => acknowledge());
+      await expect(dialog).toContainText("Delinga er send.", { timeout: 500 });
+    }).toPass({ timeout: 10_000 });
     await dialog.getByRole("button", { name: "Lukk delinga", exact: true }).click();
     await expect(composer).toHaveValue("Mitt vanlege utkast");
     await expect.poll(() => page.evaluate(async helperUrl => {
