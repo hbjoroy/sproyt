@@ -1,4 +1,5 @@
 import { FactoryMessageMenuAction } from "./factory-message-action";
+import { isWriting } from "./writing-focus";
 import { existingDirectChannel } from "../../direct-conversation";
 import type { LoadPersonCard } from "../../person-card";
 import { Button, CheckField, Dialog, Status, TextField } from "@sproyt/ui/react";
@@ -797,6 +798,7 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       update();
       requestAnimationFrame(() => {
         if (disposed || !rootId || host.community.selfId() !== owner) return;
+        if (isWriting() && !document.activeElement?.closest(".sp-thread-pane")) { threadFocus = null; return; }
         const previous = threadFocus?.owner === owner && threadFocus.messageId === rootId ? threadFocus.element : null;
         const target = previous?.isConnected && previous.getClientRects().length ? previous
           : container.querySelector<HTMLElement>(`.sp-channel-pane [data-thread-trigger="${CSS.escape(rootId)}"]`);

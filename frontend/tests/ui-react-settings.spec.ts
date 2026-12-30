@@ -169,3 +169,25 @@ test("notification load can be retried and push uses the host registration after
   await expect(page.locator("html")).toHaveAttribute("data-push-consent", "requested");
   expect(pageErrors).toEqual([]);
 });
+
+test("tapping the writing field as settings close keeps the keyboard and the text", async ({ page }) => {
+  await page.goto(`/?participant=focus-return-${Date.now()}&ui=react`);
+  const preview = page.locator("#sproyt-react-preview"), composer = preview.getByRole("textbox", { name: "Skriv melding", exact: true });
+  await expect(composer).toBeEnabled();
+  await preview.getByRole("button", { name: "Innstillingar", exact: true }).click();
+  // Focus the field in the very frame where the closing page gives focus back.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const field = document.querySelector<HTMLTextAreaElement>("#sproyt-react-preview .sp-composer textarea");
+      if (document.querySelector("[data-workspace-page]") || !field?.getClientRects().length) return;
+      observer.disconnect(); field.focus();
+    });
+    observer.observe(document.querySelector("#sproyt-react-preview")!, { subtree: true, childList: true, attributes: true });
+  });
+  await preview.getByRole("button", { name: "Lukk innstillingane", exact: true }).click();
+  await expect(preview.locator("[data-workspace-page]")).toHaveCount(0);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(composer).toBeFocused();
+  await page.keyboard.type("Kjem straks");
+  await expect(composer).toHaveValue("Kjem straks");
+});

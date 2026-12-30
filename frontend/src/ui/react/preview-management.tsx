@@ -7,6 +7,7 @@ import { managementParent, type ManagementTarget } from "../../application/manag
 import { PreviewSettingsDialog, type PreviewSettingsHost } from "./preview-settings";
 import { PreviewCommunity, type CommunityHost, type ChannelNotifications } from "./preview-community";
 import { PreviewAdvanced } from "./preview-advanced";
+import { isWriting } from "./writing-focus";
 import type { AdvancedHost } from "../../application/advanced-host";
 import type { CircleChatAgentApi } from "../../chat-agents";
 import { CircleChatAgentsDialog } from "./circle-chat-agents";
@@ -125,6 +126,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
       const isReturn = previous !== "null" && JSON.stringify(managementParent(JSON.parse(previous) as ManagementTarget, snapshot)) === activeKey;
       const focusKey = returnFocus.current ?? (isReturn ? entries.current.get(previous) : undefined);
       const button = focusKey ? rows.current.get(focusKey) : undefined;
+      if (!active && isWriting()) { openedFromTrigger.current = false; return; }
       if (button?.isConnected && button.getClientRects().length) { button.focus({ preventScroll: true }); returnFocus.current = undefined; }
       else if (!active && previous !== "null") {
         if (openedFromTrigger.current && !hideTrigger) trigger.current?.focus({ preventScroll: true });

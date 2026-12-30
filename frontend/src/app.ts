@@ -1,3 +1,4 @@
+      import { isWriting } from "./ui/react/writing-focus";
       import { createImageGeneration, imagePrompt } from "./imagegen";
       import { avatarActions } from "./avatar-api";
       import { personCardLoader } from "./person-card";
@@ -565,7 +566,7 @@
           const entryId = viewHistory.getSnapshot().entryId, owner = currentParticipantId;
           requestAnimationFrame(() => requestAnimationFrame(() => {
             const focus = viewFocus.get(entryId);
-            if (currentParticipantId === owner && viewHistory.getSnapshot().entryId === entryId && focus?.isConnected)
+            if (currentParticipantId === owner && viewHistory.getSnapshot().entryId === entryId && focus?.isConnected && !isWriting())
               focus.focus({ preventScroll: true });
           }));
         }
