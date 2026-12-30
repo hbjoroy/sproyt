@@ -37,9 +37,10 @@ function ShareDraft({ item, target, snapshot, busy }: { item: ShareReceipt; targ
 
 export function ReceivedShares({ target, snapshot }: { target: ShareTarget; snapshot: ConversationSnapshot }) {
   const state = useSyncExternalStore(target.subscribe, target.getSnapshot);
-  const [open, setOpen] = useState(location.pathname === "/share-target");
+  const [open, setOpen] = useState(target.arrived);
   const close = () => {
     setOpen(false);
+    target.dismissArrival();
     // Chat navigation may not have initialized yet on a slow Android launch.
     // Consume the share entry without replacing its history state or receipts.
     if (location.pathname === "/share-target") {

@@ -35,6 +35,8 @@ export function createShareTarget(options: {
   let epoch = 0;
   let identityEpoch = 0;
   let draftWrites = 0;
+  // Noted at startup. A fast connection replaces the address before the dialog exists.
+  let arrived = globalThis.location?.pathname === "/share-target";
   const localDrafts = new Map<string, { text: string; channelId: string }>();
   const editWrites = new Map<string, Promise<void>>();
   let shareIds = new Set<string>();
@@ -71,6 +73,9 @@ export function createShareTarget(options: {
   }
   return {
     getSnapshot: () => state,
+    /** The app was opened by a share the person has not dismissed yet. */
+    arrived: () => arrived,
+    dismissArrival() { arrived = false; },
     canReload: () => !state.busy && draftWrites === 0 && localDrafts.size === 0,
     canReplay(requestId: string) { return !state.receipts.some(item => item.id === requestId && item.rejected); },
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },

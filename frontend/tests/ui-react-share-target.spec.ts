@@ -32,6 +32,31 @@ test.describe("recovery in the open app", () => {
     await expect(dialog).toBeHidden();
   });
 
+  test("a received share opens by itself when the chat takes over the address first", async ({ page }) => {
+    await currentShareBundle(page);
+    await conversations(page, () => "actor", [], []);
+    // React renders through a MessageChannel. Hold it until the chat has connected
+    // and replaced /share-target, which a fast connection does on its own.
+    await page.addInitScript(() => {
+      const post = MessagePort.prototype.postMessage;
+      MessagePort.prototype.postMessage = function (this: MessagePort, ...args: any[]) {
+        const send = () => post.apply(this, args as Parameters<typeof post>);
+        if (location.pathname !== "/share-target") { send(); return; }
+        (window as any).renderHeld = true;
+        const timer = setInterval(() => { if (location.pathname !== "/share-target") { clearInterval(timer); send(); } }, 5);
+      } as typeof post;
+    });
+    await page.goto("/share-target?participant=share-late-render");
+    const dialog = page.getByRole("dialog", { name: "Motteke deling", exact: true });
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => ({ path: location.pathname, held: (window as any).renderHeld }))).toEqual({ path: "/", held: true });
+    await dialog.getByRole("button", { name: "Lukk delinga", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
+    await expect(dialog).toBeHidden();
+  });
+
   test("unavailable share storage offers retry and never claims the inbox is empty", async ({ page }) => {
     await currentShareBundle(page);
     await conversations(page, () => "actor", [], []);
