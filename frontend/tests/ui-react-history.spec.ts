@@ -81,17 +81,23 @@ test("older pages skip reply-only gaps, retain own-message anchor and handle ima
   // reading gesture. DOM message count alone does not imply restored geometry.
   await server.timeline.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   server.mode("hold");
-  const anchor = await server.timeline.evaluate((element: HTMLElement) => {
-    element.scrollTop = 0;
-    const message = element.querySelector<HTMLElement>("[data-message-id]")!;
-    const anchor = { id: message.dataset.messageId!,
-      offset: message.getBoundingClientRect().top - element.getBoundingClientRect().top };
-    element.dispatchEvent(new Event("scroll"));
-    // Explicit action also covers an initial React commit still restoring its
-    // position; user paging must work independently of automatic edge events.
+  // Scroll up like a reader, and stop. Without an input the timeline rightly keeps following the latest
+  // message while a late row still changes its height. Stop below the edge that fetches by itself.
+  await server.timeline.evaluate((element: HTMLElement) => {
+    element.dispatchEvent(new WheelEvent("wheel", { deltaY: -600 }));
+    element.scrollTop = 200;
+  });
+  // Measure once the gesture is over and the position has been painted, before the loading line appears.
+  const anchor = await server.timeline.evaluate(async (element: HTMLElement) => {
+    for (let frame = 0; frame < 6; frame++) await new Promise(requestAnimationFrame);
+    const top = element.getBoundingClientRect().top;
+    const message = [...element.querySelectorAll<HTMLElement>("[data-message-id]")]
+      .find(candidate => candidate.getBoundingClientRect().bottom > top + 1)!;
+    const anchor = { id: message.dataset.messageId!, offset: message.getBoundingClientRect().top - top, scrolled: element.scrollTop };
     element.querySelector<HTMLButtonElement>("button")!.click();
     return anchor;
   });
+  expect(anchor.scrolled).toBeCloseTo(200, 0);
   await expect.poll(() => server.requests.length).toBe(1);
   server.release();
   await expect(server.timeline.locator("[data-message-id]")).toHaveCount(51);
