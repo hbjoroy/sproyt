@@ -41,14 +41,19 @@ fn private(status: StatusCode, value: Value) -> Response {
         .into_response()
 }
 
-fn view(item: &CircleEmoji) -> Value {
+/// Seen from another circle, or from outside them all, a shared emoji does not say
+/// where it comes from or who made it: that circle may be a private one.
+fn view(item: &CircleEmoji, circle: Option<&CircleId>) -> Value {
+    let own = circle == Some(&item.circle_id);
     json!({
         "id": item.id,
         "name": item.name,
         "words": item.words,
         "svg": item.svg,
-        "created_by": item.created_by,
-        "created_by_name": item.created_by_name,
+        "shared": item.shared,
+        "own": own,
+        "created_by": item.created_by.as_ref().filter(|_| own),
+        "created_by_name": item.created_by_name.as_ref().filter(|_| own),
         "created_at": item.created_at,
     })
 }
@@ -63,7 +68,7 @@ async fn member(
     let circle = CircleId::from_uuid(circle);
     let items = state
         .chat
-        .circle_emojis(user.id.clone(), circle.clone())
+        .circle_emojis(user.id.clone(), Some(circle.clone()))
         .await
         .map_err(chat_error_response)?;
     Ok((user.id, circle, items))
@@ -75,14 +80,45 @@ pub(crate) async fn list(
     Query(query): Query<WsQuery>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let (_, _, items) = member(&state, query, &headers, circle).await?;
+    let (_, circle, items) = member(&state, query, &headers, circle).await?;
+    let emojis = items.iter().map(|item| view(item, Some(&circle)));
     Ok(private(
         StatusCode::OK,
         json!({
-            "emojis": items.iter().map(view).collect::<Vec<_>>(),
+            "emojis": emojis.collect::<Vec<_>>(),
             "assistant": state.emoji_smith.is_some(),
         }),
     ))
+}
+
+/// For Felles and direct messages, which belong to no circle.
+pub(crate) async fn list_shared(
+    State(state): State<AppState>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+) -> Result<Response, Response> {
+    let user = authenticated_user(&state, query, &headers).await?;
+    let items = state
+        .chat
+        .circle_emojis(user.id, None)
+        .await
+        .map_err(chat_error_response)?;
+    let emojis = items.iter().map(|item| view(item, None));
+    Ok(private(
+        StatusCode::OK,
+        json!({ "emojis": emojis.collect::<Vec<_>>(), "assistant": false }),
+    ))
+}
+
+fn refusal(error: ChatError, taken: &'static str) -> Response {
+    match error {
+        ChatError::Repository(RepositoryError::Conflict) => problem(StatusCode::CONFLICT, taken),
+        ChatError::Repository(RepositoryError::Quota) => problem(
+            StatusCode::CONFLICT,
+            "Det er fullt. Ein krets kan ha 100 emojiar, og 100 kan vere tilgjengelege for alle.",
+        ),
+        error => chat_error_response(error),
+    }
 }
 
 #[derive(Deserialize)]
@@ -92,6 +128,14 @@ pub(crate) struct NewEmoji {
     #[serde(default)]
     words: String,
     svg: String,
+    #[serde(default)]
+    shared: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Sharing {
+    shared: bool,
 }
 
 pub(crate) async fn create(
@@ -108,20 +152,44 @@ pub(crate) async fn create(
         &input.name,
         &input.words,
         &input.svg,
+        input.shared,
     )
     .map_err(|message| problem(StatusCode::BAD_REQUEST, message))?;
-    match state.chat.create_circle_emoji(command).await {
-        Ok(item) => Ok(private(StatusCode::CREATED, view(&item))),
-        Err(ChatError::Repository(RepositoryError::Conflict)) => Err(problem(
-            StatusCode::CONFLICT,
-            "Kretsen har alt ein emoji med det namnet. Vel eit anna namn.",
-        )),
-        Err(ChatError::Repository(RepositoryError::Quota)) => Err(problem(
-            StatusCode::CONFLICT,
-            "Kretsen har plass til 100 emojiar. Fjern ein før de legg til ein ny.",
-        )),
-        Err(error) => Err(chat_error_response(error)),
-    }
+    let item = state
+        .chat
+        .create_circle_emoji(command)
+        .await
+        .map_err(|error| {
+            refusal(
+                error,
+                "Det finst alt ein emoji med det namnet. Vel eit anna namn.",
+            )
+        })?;
+    Ok(private(
+        StatusCode::CREATED,
+        view(&item, Some(&item.circle_id)),
+    ))
+}
+
+pub(crate) async fn share(
+    State(state): State<AppState>,
+    Path((circle, emoji)): Path<(Uuid, Uuid)>,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+    Json(input): Json<Sharing>,
+) -> Result<Response, Response> {
+    let user = authenticated_user(&state, query, &headers).await?;
+    let item = state
+        .chat
+        .share_circle_emoji(user.id, CircleId::from_uuid(circle), emoji, input.shared)
+        .await
+        .map_err(|error| {
+            refusal(
+                error,
+                "Ein annan krets har alt delt ein emoji med det namnet.",
+            )
+        })?;
+    Ok(private(StatusCode::OK, view(&item, Some(&item.circle_id))))
 }
 
 pub(crate) async fn remove(

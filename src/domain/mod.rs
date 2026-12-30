@@ -5,8 +5,8 @@ mod onboarding;
 mod policy;
 mod repository;
 pub use circle_emoji::{
-    CIRCLE_EMOJI_MAX, CircleEmoji, CreateCircleEmoji, circle_emoji_name, exported_circle_emoji,
-    valid_circle_emoji_name,
+    CIRCLE_EMOJI_MAX, CircleEmoji, CreateCircleEmoji, SHARED_EMOJI_MAX, circle_emoji_name,
+    exported_circle_emoji, valid_circle_emoji_name,
 };
 #[cfg(test)]
 pub use emoji_use::EMOJI_USE_MAX;

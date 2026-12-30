@@ -645,11 +645,11 @@ impl ChatEngine {
         Ok(self.repository.count_emoji_use(actor, emoji).await?)
     }
 
-    /// The circle's own emojis, for its members.
+    /// What a circle's members can use there, or what everyone can use anywhere.
     pub async fn circle_emojis(
         &self,
         actor: UserId,
-        circle_id: CircleId,
+        circle_id: Option<CircleId>,
     ) -> Result<Vec<crate::domain::CircleEmoji>, ChatError> {
         Ok(self.repository.circle_emojis(actor, circle_id).await?)
     }
@@ -659,6 +659,19 @@ impl ChatEngine {
         command: crate::domain::CreateCircleEmoji,
     ) -> Result<crate::domain::CircleEmoji, ChatError> {
         Ok(self.repository.create_circle_emoji(command).await?)
+    }
+
+    pub async fn share_circle_emoji(
+        &self,
+        actor: UserId,
+        circle_id: CircleId,
+        emoji_id: uuid::Uuid,
+        shared: bool,
+    ) -> Result<crate::domain::CircleEmoji, ChatError> {
+        Ok(self
+            .repository
+            .share_circle_emoji(actor, circle_id, emoji_id, shared)
+            .await?)
     }
 
     pub async fn remove_circle_emoji(

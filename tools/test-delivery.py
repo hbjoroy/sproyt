@@ -15,8 +15,8 @@ DIGEST = 'sha256:' + 'b' * 64
 
 
 def baseline():
-    return dict(version=1, environment='sproyt-canary', gitops='e' * 40, inventory='f'*64, schema=87, parts={
-        name: dict(revision=str(index) * 40, digest=DIGEST, contract=delivery.CONTRACT, schema=87, evidence='prior')
+    return dict(version=1, environment='sproyt-canary', gitops='e' * 40, inventory='f'*64, schema=88, parts={
+        name: dict(revision=str(index) * 40, digest=DIGEST, contract=delivery.CONTRACT, schema=88, evidence='prior')
         for index, name in enumerate(('app', 'worker'), 2)})
 
 

@@ -31,8 +31,9 @@ impl Policy {
         role.is_some()
     }
 
-    /// Moderators tidy the set; anyone can take back their own.
-    pub fn can_remove_circle_emoji(role: Option<&CircleRole>, own: bool) -> bool {
+    /// Moderators tidy the set and decide what is lent to other circles; anyone
+    /// can do both with their own.
+    pub fn can_manage_circle_emoji(role: Option<&CircleRole>, own: bool) -> bool {
         match role {
             Some(CircleRole::Owner | CircleRole::Moderator) => true,
             Some(CircleRole::Member) => own,

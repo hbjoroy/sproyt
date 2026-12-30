@@ -50,6 +50,7 @@ export function EmojiWorkshop({ store, circleId, circleName, onDone, onClose }: 
   const [chosen, setChosen] = useState<"trace" | "drawing">("trace");
   const [name, setName] = useState("");
   const [words, setWords] = useState("");
+  const [shared, setShared] = useState(false);
   const [busy, setBusy] = useState<"read" | "draw" | "name" | "save">();
   const [error, setError] = useState("");
   const [nameError, setNameError] = useState("");
@@ -92,10 +93,10 @@ export function EmojiWorkshop({ store, circleId, circleName, onDone, onClose }: 
     const wanted = tidyEmojiName(name).replace(/[-_]+$/u, "");
     setName(wanted);
     if (!validEmojiName(wanted)) { setNameError("Namnet må ha 2–24 teikn og byrje med ein bokstav."); return; }
-    if (set.emojis.some(item => item.name === wanted)) { setNameError(`Kretsen har alt ein emoji som heiter :${wanted}:. Vel eit anna namn.`); return; }
+    if (set.emojis.some(item => item.name === wanted)) { setNameError(`Det finst alt ein emoji som heiter :${wanted}:. Vel eit anna namn.`); return; }
     setNameError("");
     void run("save", async signal => {
-      const saved = await store.create(circleId, wanted, words.trim(), svg);
+      const saved = await store.create(circleId, wanted, words.trim(), svg, shared);
       if (signal.aborted) return;
       made.current = `:${saved.name}:`; onClose();
     });
@@ -146,6 +147,8 @@ export function EmojiWorkshop({ store, circleId, circleName, onDone, onClose }: 
       const idea = await store.suggest(circleId, await logo.picture(symbol), signal);
       setName(idea.name); setWords(idea.words); setNameError("");
     })}>{busy === "name" ? "Santorini ser på logoen …" : "La Santorini føreslå namn og søkjeord"}</Button>}
+    <CheckField label="Gjer tilgjengeleg for alle kretsar" checked={shared} onChange={event => setShared(event.target.checked)}
+      hint="Då kan alle i Sprøyt bruke han, òg i Felles og i direktemeldingar. Dei ser ikkje kven som har laga han, eller kva krets han kjem frå." />
     <div className="sp-form-actions"><Button type="submit" variant="primary" disabled={!svg || Boolean(busy)} busy={busy === "save"}>Lagre emoji</Button></div>
   </Form>;
   return <Dialog open title={`Lag emoji til ${circleName}`} closeLabel="Lukk" onClose={onClose}>

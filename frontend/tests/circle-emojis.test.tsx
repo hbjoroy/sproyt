@@ -2,20 +2,25 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HttpClient } from "../src/api";
-import { CircleEmojiStore, emojiName, tidyEmojiName, validEmojiName, type CircleEmoji } from "../src/circle-emojis";
+import { CircleEmojiStore, everywhere, emojiName, tidyEmojiName, validEmojiName, type CircleEmoji } from "../src/circle-emojis";
 import { findEmoji } from "../src/emoji-completion";
 import { findSymbol, traceEmoji, type Pixels } from "../src/emoji-trace";
 import { PersonalEmoji } from "../src/personal-emoji";
 import { CircleEmojiProvider, drawnEmoji, usableEmoji } from "../src/ui/react/circle-emoji";
 import { MarkdownContent } from "../src/ui/react/markdown-content";
 
-const row = (name: string, words = "") => ({ id: `id-${name}`, name, words, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"/>`, created_by: "kari", created_by_name: "Kari", created_at: "2026-12-29T12:00:00Z" });
+const row = (name: string, words = "", shared = false) => ({ shared, own: true, id: `id-${name}`, name, words, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"/>`, created_by: "kari", created_by_name: "Kari", created_at: "2026-12-29T12:00:00Z" });
 function setup(first = [row("turlaget", "fjell tur")]) {
   const state = { rows: first, owner: "kari" as string | null, now: 1_000_000, calls: [] as string[], fail: false };
   const http = new HttpClient({ fetch: async (input, init) => {
     state.calls.push(`${init?.method ?? "GET"} ${String(input)}`);
     if (state.fail) return new Response("nede", { status: 503 });
-    if (init?.method === "POST") { const made = row(JSON.parse(String(init.body)).name); state.rows = [...state.rows, made]; return Response.json(made, { status: 201 }); }
+    if (init?.method === "POST") { const sent = JSON.parse(String(init.body)), made = row(sent.name, "", sent.shared); state.rows = [...state.rows, made]; return Response.json(made, { status: 201 }); }
+    if (init?.method === "PATCH") {
+      const { shared } = JSON.parse(String(init.body)); state.rows = state.rows.map(item => String(input).endsWith(item.id) ? { ...item, shared } : item);
+      return Response.json(state.rows.find(item => String(input).endsWith(item.id)));
+    }
+    if (String(input) === "/api/v1/emojis") return Response.json({ emojis: state.rows.filter(item => item.shared).map(item => ({ ...item, own: false, created_by: null, created_by_name: null })), assistant: false });
     if (init?.method === "DELETE") { state.rows = state.rows.filter(item => !String(input).endsWith(item.id)); return new Response(null, { status: 204 }); }
     return Response.json({ emojis: state.rows, assistant: true });
   } });
@@ -49,7 +54,32 @@ test("a failed fetch keeps what is known, and another account starts empty", asy
   assert.equal(store.get("krins").emojis.length, 1); assert.match(store.get("krins").error, /Kunne ikkje/u);
   state.owner = "ola";
   assert.equal(store.get("krins").emojis.length, 0); assert.equal(store.get("krins").ready, false);
-  state.owner = null; await assert.rejects(store.create("krins", "x1", "", "<svg/>"), /Logg inn/u);
+  state.owner = null; await assert.rejects(store.create("krins", "x1", "", "<svg/>", false), /Logg inn/u);
+});
+
+test("a shared emoji reaches Felles and direct messages at once, and leaves again", async () => {
+  const { state, store } = setup(), names = () => store.get(everywhere).emojis.map(item => item.name);
+  await store.refresh("krins"); await store.refresh(everywhere);
+  assert.deepEqual(names(), []); assert.equal(state.calls.at(-1), "GET /api/v1/emojis");
+  // Someone wrote the name in Felles before it could be seen there.
+  store.miss(everywhere, "fisk"); await settle();
+  const made = await store.create("krins", "fisk", "", "<svg/>", true);
+  assert.equal(made.shared, true);
+  await store.refresh(everywhere);
+  assert.deepEqual(names(), ["fisk"], "the minute between fetches does not hold it back");
+  assert.deepEqual(store.get(everywhere).emojis.map(item => [item.own, item.createdBy, item.createdByName]), [[false, null, null]]);
+  await store.share("krins", made.id, false);
+  assert.equal(state.calls.at(-1), `PATCH /api/v1/circles/krins/emojis/${made.id}`);
+  assert.deepEqual(store.get("krins").emojis.map(item => [item.name, item.shared]), [["fisk", false], ["turlaget", false]]);
+  await store.refresh(everywhere); assert.deepEqual(names(), []);
+  store.miss(everywhere, "fisk"); const calls = state.calls.length; await settle();
+  assert.equal(state.calls.length, calls + 1, "an earlier miss is asked about again after a change");
+});
+
+test("an older server's emojis count as the circle's own", async () => {
+  const old = Object.fromEntries(Object.entries(row("turlaget")).filter(([key]) => key !== "own" && key !== "shared")) as ReturnType<typeof row>;
+  const { store } = setup([old]); await store.refresh("krins");
+  assert.deepEqual(store.get("krins").emojis.map(item => [item.own, item.shared]), [[true, false]]);
 });
 
 test("names follow the server's rule and are tidied while typing", () => {

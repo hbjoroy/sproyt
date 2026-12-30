@@ -2228,15 +2228,19 @@ async fn verify_circle_emoji_contract<R: ChatRepository + AccountExportRepositor
         })
         .await
         .unwrap();
-    let new = |actor: &UserId, circle: &crate::domain::CircleId, name: &str| {
+    let draft = |actor: &UserId, circle: &crate::domain::CircleId, name: &str, shared: bool| {
         CreateCircleEmoji::checked(
             actor.clone(),
             circle.clone(),
             name,
             "sjø",
             r##"<svg viewBox="0 0 64 64"><path fill="#123456" d="M0 0h9v9z"/></svg>"##,
+            shared,
         )
         .unwrap()
+    };
+    let new = |actor: &UserId, circle: &crate::domain::CircleId, name: &str| {
+        draft(actor, circle, name, false)
     };
 
     // Any member adds to the set; the name is one per circle.
@@ -2258,7 +2262,7 @@ async fn verify_circle_emoji_contract<R: ChatRepository + AccountExportRepositor
         .unwrap();
     assert_eq!(
         repository
-            .circle_emojis(other.clone(), home.id.clone())
+            .circle_emojis(other.clone(), Some(home.id.clone()))
             .await
             .unwrap(),
         [anchor.clone(), made.clone()]
@@ -2266,7 +2270,7 @@ async fn verify_circle_emoji_contract<R: ChatRepository + AccountExportRepositor
     // The set belongs to the circle's members.
     assert_eq!(
         repository
-            .circle_emojis(outsider.clone(), home.id.clone())
+            .circle_emojis(outsider.clone(), Some(home.id.clone()))
             .await,
         Err(RepositoryError::PermissionDenied)
     );
@@ -2358,6 +2362,120 @@ async fn verify_circle_emoji_contract<R: ChatRepository + AccountExportRepositor
     assert!(!change.added);
     assert_eq!(change.count, 0);
 
+    // A shared emoji works in every circle and in Felles, until it is taken back.
+    // The shared set is one for the whole database, so the names are this run's own.
+    let [lent, kept] = ["l", "k"].map(|kind| {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        format!("{kind}{}", &id[..20])
+    });
+    let token = format!(":{lent}:");
+    let seen = |actor: &UserId, circle: Option<&crate::domain::CircleId>| {
+        let (list, names) = (
+            repository.circle_emojis(actor.clone(), circle.cloned()),
+            [lent.clone(), kept.clone()],
+        );
+        async move {
+            let mut items = list.await.unwrap();
+            items.retain(|item| names.contains(&item.name));
+            items
+        }
+    };
+    let shared = repository
+        .create_circle_emoji(draft(&member, &home.id, &lent, true))
+        .await
+        .unwrap();
+    assert!(shared.shared);
+    let own = repository
+        .create_circle_emoji(new(&owner, &neighbour.id, &kept))
+        .await
+        .unwrap();
+    for (actor, circle) in [
+        (&member, Some(&home.id)),
+        (&owner, Some(&neighbour.id)),
+        (&outsider, None),
+    ] {
+        assert!(seen(actor, circle).await.contains(&shared), "{circle:?}");
+    }
+    assert!(!seen(&outsider, None).await.contains(&own));
+    for message in &messages {
+        assert!(react(message, &token).await.unwrap().added);
+        assert!(!react(message, &token).await.unwrap().added);
+    }
+    assert_eq!(
+        repository
+            .create_circle_emoji(new(&owner, &neighbour.id, &lent))
+            .await,
+        Err(RepositoryError::Conflict),
+        "a shared name is taken everywhere"
+    );
+
+    // Its maker and the moderators of its own circle decide, and nobody else.
+    let share = |actor: &UserId, id, on| {
+        repository.share_circle_emoji(actor.clone(), home.id.clone(), id, on)
+    };
+    for actor in [&other, &outsider] {
+        assert_eq!(
+            share(actor, shared.id, false).await,
+            Err(RepositoryError::PermissionDenied)
+        );
+    }
+    assert_eq!(
+        share(&owner, own.id, true).await,
+        Err(RepositoryError::NotFound),
+        "it belongs to the other circle"
+    );
+    assert!(!share(&moderator, shared.id, false).await.unwrap().shared);
+    assert!(seen(&outsider, None).await.is_empty());
+    assert_eq!(
+        react(&messages[2], &token).await,
+        Err(RepositoryError::NotFound)
+    );
+    assert!(react(&messages[0], &token).await.unwrap().added);
+
+    // A circle that has the name already keeps its own drawing when another shares it.
+    let same = repository
+        .create_circle_emoji(new(&owner, &neighbour.id, &lent))
+        .await
+        .unwrap();
+    assert!(share(&member, shared.id, true).await.unwrap().shared);
+    assert!(share(&member, shared.id, true).await.unwrap().shared);
+    assert_eq!(
+        seen(&owner, Some(&neighbour.id))
+            .await
+            .iter()
+            .map(|item| item.id)
+            .collect::<std::collections::HashSet<_>>(),
+        [same.id, own.id].into()
+    );
+    assert_eq!(
+        repository
+            .share_circle_emoji(owner.clone(), neighbour.id.clone(), same.id, true)
+            .await,
+        Err(RepositoryError::Conflict)
+    );
+    assert_eq!(seen(&outsider, None).await, std::slice::from_ref(&shared));
+    // Two circles that share the same name at once: one of them gets it.
+    share(&member, shared.id, false).await.unwrap();
+    let results = tokio::join!(
+        share(&member, shared.id, true),
+        repository.share_circle_emoji(owner.clone(), neighbour.id.clone(), same.id, true)
+    );
+    let results = [results.0, results.1];
+    assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+    assert!(results.contains(&Err(RepositoryError::Conflict)));
+    assert_eq!(seen(&outsider, None).await.len(), 1);
+    for (circle, id) in [
+        (&home, shared.id),
+        (&neighbour, same.id),
+        (&neighbour, own.id),
+    ] {
+        repository
+            .remove_circle_emoji(owner.clone(), circle.id.clone(), id)
+            .await
+            .unwrap();
+    }
+    assert!(seen(&outsider, None).await.is_empty());
+
     // An account's export holds what it has made and still exists.
     let made = repository
         .create_circle_emoji(new(&member, &home.id, "fisk"))
@@ -2395,10 +2513,12 @@ async fn verify_circle_emoji_contract<R: ChatRepository + AccountExportRepositor
     assert_eq!(left.and(right).unwrap_err(), RepositoryError::Quota);
     assert_eq!(
         repository
-            .circle_emojis(owner.clone(), home.id.clone())
+            .circle_emojis(owner.clone(), Some(home.id.clone()))
             .await
             .unwrap()
-            .len(),
+            .iter()
+            .filter(|item| item.circle_id == home.id)
+            .count(),
         CIRCLE_EMOJI_MAX
     );
     // A deleted circle takes its emojis along.

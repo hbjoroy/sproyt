@@ -7,13 +7,13 @@ export function useCircleEmojiSet(store: CircleEmojiStore, circleId: string): Ci
   return useSyncExternalStore(store.subscribe, read, read);
 }
 
-/** What an open conversation can do with its circle's own emojis. */
+/** What an open conversation can do with the emojis its circle has made, and those that are shared with everyone. */
 export interface CircleEmojiTools {
   readonly set: CircleEmojis;
   refresh(): void;
   miss(name: string): void;
-  /** Opens the workshop, and hands back the new emoji when it is saved. */
-  create(done: (emoji: string) => void): void;
+  /** Opens the workshop, and hands back the new emoji when it is saved. Only a circle has one. */
+  create?: ((done: (emoji: string) => void) => void) | undefined;
 }
 
 export const circleEmojiTools = (store: CircleEmojiStore, circleId: string, create: CircleEmojiTools["create"]): CircleEmojiTools => ({
@@ -24,7 +24,7 @@ const spoken = (name: string) => { const text = name.replace(/[-_]+/gu, " ").tri
 export interface DrawnEmoji extends CatalogEmoji { readonly image: string; readonly words: string }
 export const drawnEmoji = ({ name, words, image }: CircleEmoji): DrawnEmoji => ({ emoji: `:${name}:`, name, label: spoken(name), words, image });
 
-/** An emoji from another circle has no picture here, so it is not offered here either. */
+/** An emoji another circle keeps to itself has no picture here, so it is not offered here either. */
 export const usableEmoji = (tools: CircleEmojiTools | undefined) => (emoji: string): boolean => {
   const name = emojiName(emoji);
   return name === undefined || Boolean(tools?.set.emojis.some(item => item.name === name));
@@ -47,7 +47,7 @@ export function EmojiImage({ image, name, size = 20 }: { image: string; name: st
   return <img className="sp-emoji-image" src={image} width={size} height={size} alt={`:${name}:`} title={`:${name}:`} draggable={false} />;
 }
 
-/** Shows any emoji. A name this circle does not have stays as the text it is. */
+/** Shows any emoji. A name that is unknown here stays as the text it is. */
 export function EmojiGlyph({ emoji }: { emoji: string }) {
   const tools = useCircleEmoji(), name = emojiName(emoji);
   const found = name === undefined ? undefined : tools?.set.emojis.find(item => item.name === name);

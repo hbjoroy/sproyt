@@ -293,13 +293,24 @@ pub trait ChatRepository: ProfileRepository {
         emoji: String,
     ) -> RepositoryFuture<'a, Vec<EmojiUse>>;
     /// The circle's own emojis by name, for its members only.
+    /// What can be used in a circle: its own emojis, and the shared ones whose name
+    /// it has not used itself. Outside the circles there are only the shared ones.
     fn circle_emojis(
         &self,
         actor: UserId,
-        circle_id: CircleId,
+        circle_id: Option<CircleId>,
     ) -> RepositoryFuture<'_, Vec<CircleEmoji>>;
-    /// `Conflict` when the name is taken, `Quota` when the circle's set is full.
+    /// `Conflict` when the name is taken, `Quota` when the circle's set, or the
+    /// shared one, is full.
     fn create_circle_emoji(&self, command: CreateCircleEmoji) -> RepositoryFuture<'_, CircleEmoji>;
+    /// Lends an emoji to everyone, or takes it back to its own circle.
+    fn share_circle_emoji(
+        &self,
+        actor: UserId,
+        circle_id: CircleId,
+        emoji_id: uuid::Uuid,
+        shared: bool,
+    ) -> RepositoryFuture<'_, CircleEmoji>;
     /// Messages and reactions keep the name as text.
     fn remove_circle_emoji(
         &self,
@@ -1516,22 +1527,32 @@ impl ChatRepository for InMemoryChatRepository {
     fn circle_emojis(
         &self,
         actor: UserId,
-        circle_id: CircleId,
+        circle_id: Option<CircleId>,
     ) -> RepositoryFuture<'_, Vec<CircleEmoji>> {
         Box::pin(async move {
             let state = self.lock_state()?;
-            if !state
-                .circle_memberships
-                .contains_key(&(circle_id.clone(), actor))
-            {
+            if circle_id.as_ref().is_some_and(|circle| {
+                !state
+                    .circle_memberships
+                    .contains_key(&(circle.clone(), actor))
+            }) {
                 return Err(RepositoryError::PermissionDenied);
             }
+            let own = |item: &&CircleEmoji| Some(&item.circle_id) == circle_id.as_ref();
             let mut items = state
                 .circle_emojis
                 .iter()
-                .filter(|item| item.circle_id == circle_id)
+                .filter(own)
                 .cloned()
                 .collect::<Vec<_>>();
+            let borrowed = state
+                .circle_emojis
+                .iter()
+                .filter(|item| item.shared && !own(item))
+                .filter(|item| items.iter().all(|mine| mine.name != item.name))
+                .cloned()
+                .collect::<Vec<_>>();
+            items.extend(borrowed);
             items.sort_by(|left, right| left.name.cmp(&right.name));
             Ok(items)
         })
@@ -1551,15 +1572,18 @@ impl ChatRepository for InMemoryChatRepository {
                 return Err(RepositoryError::PermissionDenied);
             };
             let author = author.display_name.to_string();
-            let taken = state
-                .circle_emojis
+            let own = |item: &&CircleEmoji| item.circle_id == command.circle_id;
+            let emojis = &state.circle_emojis;
+            if emojis
                 .iter()
-                .filter(|item| item.circle_id == command.circle_id)
-                .collect::<Vec<_>>();
-            if taken.iter().any(|item| item.name == command.name) {
+                .any(|item| item.name == command.name && (item.shared || own(&item)))
+            {
                 return Err(RepositoryError::Conflict);
             }
-            if taken.len() >= super::CIRCLE_EMOJI_MAX {
+            if emojis.iter().filter(own).count() >= super::CIRCLE_EMOJI_MAX
+                || (command.shared
+                    && emojis.iter().filter(|item| item.shared).count() >= super::SHARED_EMOJI_MAX)
+            {
                 return Err(RepositoryError::Quota);
             }
             let item = CircleEmoji {
@@ -1568,12 +1592,51 @@ impl ChatRepository for InMemoryChatRepository {
                 name: command.name,
                 words: command.words,
                 svg: command.svg,
+                shared: command.shared,
                 created_by: Some(command.actor),
                 created_by_name: Some(author),
                 created_at: Utc::now(),
             };
             state.circle_emojis.push(item.clone());
             Ok(item)
+        })
+    }
+    fn share_circle_emoji(
+        &self,
+        actor: UserId,
+        circle_id: CircleId,
+        emoji_id: uuid::Uuid,
+        shared: bool,
+    ) -> RepositoryFuture<'_, CircleEmoji> {
+        Box::pin(async move {
+            let mut state = self.lock_state()?;
+            let role = state
+                .circle_memberships
+                .get(&(circle_id.clone(), actor.clone()))
+                .map(|membership| &membership.role);
+            if role.is_none() {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            let index = state
+                .circle_emojis
+                .iter()
+                .position(|item| item.id == emoji_id && item.circle_id == circle_id)
+                .ok_or(RepositoryError::NotFound)?;
+            let item = &state.circle_emojis[index];
+            if !Policy::can_manage_circle_emoji(role, item.created_by.as_ref() == Some(&actor)) {
+                return Err(RepositoryError::PermissionDenied);
+            }
+            if shared && !item.shared {
+                let others = state.circle_emojis.iter().filter(|other| other.shared);
+                if others.clone().any(|other| other.name == item.name) {
+                    return Err(RepositoryError::Conflict);
+                }
+                if others.count() >= super::SHARED_EMOJI_MAX {
+                    return Err(RepositoryError::Quota);
+                }
+            }
+            state.circle_emojis[index].shared = shared;
+            Ok(state.circle_emojis[index].clone())
         })
     }
     fn remove_circle_emoji(
@@ -1597,7 +1660,7 @@ impl ChatRepository for InMemoryChatRepository {
                 .position(|item| item.id == emoji_id && item.circle_id == circle_id)
                 .ok_or(RepositoryError::NotFound)?;
             let own = state.circle_emojis[index].created_by.as_ref() == Some(&actor);
-            if !Policy::can_remove_circle_emoji(role, own) {
+            if !Policy::can_manage_circle_emoji(role, own) {
                 return Err(RepositoryError::PermissionDenied);
             }
             state.circle_emojis.remove(index);
@@ -3276,11 +3339,9 @@ impl ChatRepository for InMemoryChatRepository {
                         .channels
                         .get(&channel_id)
                         .and_then(|channel| channel.circle_id.as_ref());
-                    if !state
-                        .circle_emojis
-                        .iter()
-                        .any(|item| Some(&item.circle_id) == circle && item.name == name)
-                    {
+                    if !state.circle_emojis.iter().any(|item| {
+                        item.name == name && (item.shared || Some(&item.circle_id) == circle)
+                    }) {
                         return Err(RepositoryError::NotFound);
                     }
                 }

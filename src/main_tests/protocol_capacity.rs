@@ -5032,6 +5032,7 @@ async fn circle_emoji_http_contract_redraws_and_keeps_the_set_in_the_circle() {
         )
         .await
         .unwrap();
+    let shared_address = format!("http://{address}/api/v1/emojis");
     let address = |rest: &str, participant: &str| {
         format!(
             "http://{address}/api/v1/circles/{}/emojis{rest}?participant={participant}",
@@ -5113,7 +5114,75 @@ async fn circle_emoji_http_contract_redraws_and_keeps_the_set_in_the_circle() {
             .unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
     }
+    assert_eq!(
+        (&created["shared"], &created["own"]),
+        (&serde_json::json!(false), &serde_json::json!(true))
+    );
+
+    // Everyone sees a shared emoji, but not which circle or person it comes from.
     let one = format!("/{}", created["id"].as_str().unwrap());
+    let share = |participant: &str, body: serde_json::Value| {
+        client
+            .patch(address(&one, participant))
+            .header("x-sproyt-account", account(participant).to_string())
+            .json(&body)
+            .send()
+    };
+    let everywhere = || async {
+        let response = client
+            .get(format!(
+                "{}?participant=circle-emoji-other",
+                shared_address.as_str()
+            ))
+            .header(
+                "x-sproyt-account",
+                account("circle-emoji-other").to_string(),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        response.json::<serde_json::Value>().await.unwrap()
+    };
+    assert_eq!(
+        everywhere().await,
+        serde_json::json!({"emojis":[],"assistant":false})
+    );
+    for (participant, body, status) in [
+        (
+            "circle-emoji-other",
+            serde_json::json!({"shared":true}),
+            403,
+        ),
+        ("circle-emoji-owner", serde_json::json!({}), 422),
+        (
+            "circle-emoji-owner",
+            serde_json::json!({"shared":true}),
+            200,
+        ),
+    ] {
+        let response = share(participant, body).await.unwrap();
+        assert_eq!(response.status(), status);
+    }
+    let mut lent = created.clone();
+    for (key, value) in [
+        ("shared", serde_json::json!(true)),
+        ("own", serde_json::json!(false)),
+        ("created_by", serde_json::Value::Null),
+        ("created_by_name", serde_json::Value::Null),
+    ] {
+        lent[key] = value;
+    }
+    assert_eq!(
+        everywhere().await,
+        serde_json::json!({"emojis":[lent],"assistant":false})
+    );
+    assert!(
+        !everywhere()
+            .await
+            .to_string()
+            .contains(&circle.id.to_string())
+    );
     for status in [204, 404] {
         let removed = client
             .delete(address(&one, "circle-emoji-owner"))

@@ -8,6 +8,8 @@ use super::{CircleId, UserId};
 
 /// Enough for a circle's own set, and small enough to send as one list.
 pub const CIRCLE_EMOJI_MAX: usize = 100;
+/// Every conversation fetches the shared ones as well, so they have a limit of their own.
+pub const SHARED_EMOJI_MAX: usize = 100;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CircleEmoji {
@@ -18,6 +20,8 @@ pub struct CircleEmoji {
     pub words: String,
     /// Always rebuilt by `crate::emoji_svg`.
     pub svg: String,
+    /// Usable in every circle, in Felles and in direct messages.
+    pub shared: bool,
     pub created_by: Option<UserId>,
     pub created_by_name: Option<String>,
     pub created_at: DateTime<Utc>,
@@ -30,6 +34,7 @@ pub struct CreateCircleEmoji {
     pub name: String,
     pub words: String,
     pub svg: String,
+    pub shared: bool,
 }
 
 impl CreateCircleEmoji {
@@ -41,6 +46,7 @@ impl CreateCircleEmoji {
         name: &str,
         words: &str,
         svg: &str,
+        shared: bool,
     ) -> Result<Self, &'static str> {
         let name = name.trim().nfc().collect::<String>();
         if !valid_circle_emoji_name(&name) {
@@ -67,6 +73,7 @@ impl CreateCircleEmoji {
             name,
             words,
             svg,
+            shared,
         })
     }
 }
@@ -78,6 +85,7 @@ pub fn exported_circle_emoji(item: &CircleEmoji) -> serde_json::Value {
         "name": item.name,
         "words": item.words,
         "svg": item.svg,
+        "shared": item.shared,
         "created_at": item.created_at,
     })
 }
@@ -141,6 +149,7 @@ mod tests {
                 name,
                 words,
                 svg,
+                false,
             )
         };
         let svg = r##"<svg viewBox="0 0 64 64" id="a"><path fill="#000" d="M0 0h9v9z"/></svg>"##;

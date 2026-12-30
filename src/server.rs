@@ -718,7 +718,11 @@ pub(super) fn build_router(state: AppState, operations: OperationalState) -> Rou
         )
         .route(
             "/api/v1/circles/{id}/emojis/{emoji_id}",
-            delete(crate::web::circle_emojis::remove),
+            delete(crate::web::circle_emojis::remove).patch(crate::web::circle_emojis::share),
+        )
+        .route(
+            "/api/v1/emojis",
+            get(crate::web::circle_emojis::list_shared),
         )
         .route(
             "/api/v1/circles/{id}/chat-agents",

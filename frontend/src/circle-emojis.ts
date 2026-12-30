@@ -7,10 +7,16 @@ export interface CircleEmoji {
   readonly words: string;
   /** A data address for an image element. The drawing itself is never placed in the page. */
   readonly image: string;
+  /** Usable in every circle, in Felles and in direct messages. */
+  readonly shared: boolean;
+  /** False for one that another circle has shared. */
+  readonly own: boolean;
   readonly createdBy: string | null;
   readonly createdByName: string | null;
   readonly createdAt: string;
 }
+/** Stands for no circle: Felles and direct messages, where only the shared emojis are found. */
+export const everywhere = "";
 export interface CircleEmojis {
   readonly circleId: string;
   readonly ready: boolean;
@@ -41,13 +47,14 @@ const text = (value: unknown): value is string => typeof value === "string";
 function decode(value: unknown): CircleEmoji {
   if (!isRecord(value) || ![value.id, value.name, value.words, value.svg, value.created_at].every(text)) throw new Error("Ugyldig emoji frå tenaren.");
   return { id: value.id as string, name: value.name as string, words: value.words as string, image: drawingAddress(value.svg as string),
+    shared: value.shared === true, own: value.own !== false,
     createdBy: text(value.created_by) ? value.created_by : null, createdByName: text(value.created_by_name) ? value.created_by_name : null, createdAt: value.created_at as string };
 }
 
 const none: readonly CircleEmoji[] = [];
 const byName = (left: CircleEmoji, right: CircleEmoji) => left.name.localeCompare(right.name, "nn");
 
-/** Each circle's own emojis. They are fetched when one of the circle's channels is opened, and again when an unknown name appears. */
+/** What can be used in each circle: its own emojis and the shared ones. They are fetched when one of the circle's channels is opened, and again when an unknown name appears. */
 export class CircleEmojiStore {
   private owner: string | null = null;
   private sets = new Map<string, CircleEmojis>();
@@ -84,7 +91,7 @@ export class CircleEmojiStore {
       return { emojis: value.emojis.map(decode).sort(byName), assistant: value.assistant === true };
     }, { headers: this.headers(owner) }, this.fence(owner)).then(
       found => this.change(owner, circleId, { ...found, ready: true, error: "" }),
-      () => this.change(owner, circleId, { error: "Kunne ikkje hente emojiane til kretsen." })
+      () => this.change(owner, circleId, { error: "Kunne ikkje hente emojiane." })
     ).finally(() => { if (this.loading.get(circleId) === load) this.loading.delete(circleId); });
     this.loading.set(circleId, load);
     return load;
@@ -102,17 +109,25 @@ export class CircleEmojiStore {
     });
   }
 
-  async create(circleId: string, name: string, words: string, svg: string): Promise<CircleEmoji> {
+  async create(circleId: string, name: string, words: string, svg: string, shared: boolean): Promise<CircleEmoji> {
     const owner = this.required();
     const made = await this.http.json(this.path(circleId), decode, { method: "POST", headers: { ...this.headers(owner), "content-type": "application/json" },
-      body: JSON.stringify({ name, words, svg }) }, this.fence(owner));
-    this.change(owner, circleId, { emojis: [...this.get(circleId).emojis.filter(item => item.id !== made.id), made].sort(byName) });
+      body: JSON.stringify({ name, words, svg, shared }) }, this.fence(owner));
+    this.put(owner, circleId, made);
     return made;
+  }
+
+  /** Lends an emoji to everyone, or takes it back to its circle. */
+  async share(circleId: string, id: string, shared: boolean): Promise<void> {
+    const owner = this.required();
+    this.put(owner, circleId, await this.http.json(`${this.path(circleId)}/${encodeURIComponent(id)}`, decode, { method: "PATCH",
+      headers: { ...this.headers(owner), "content-type": "application/json" }, body: JSON.stringify({ shared }) }, this.fence(owner)));
   }
 
   async remove(circleId: string, id: string): Promise<void> {
     const owner = this.required();
     await this.http.empty(`${this.path(circleId)}/${encodeURIComponent(id)}`, { method: "DELETE", headers: this.headers(owner) }, this.fence(owner));
+    this.outdate(circleId);
     this.change(owner, circleId, { emojis: this.get(circleId).emojis.filter(item => item.id !== id) });
   }
 
@@ -136,7 +151,17 @@ export class CircleEmojiStore {
     return this.http.json(`${this.path(circleId)}/${what}`, read, { method: "POST", headers: { ...this.headers(owner), "content-type": "image/png" }, body: picture, signal }, this.fence(owner));
   }
 
-  private path(circleId: string): string { return `/api/v1/circles/${encodeURIComponent(circleId)}/emojis`; }
+  private put(owner: string, circleId: string, item: CircleEmoji): void {
+    this.outdate(circleId);
+    this.change(owner, circleId, { emojis: [...this.get(circleId).emojis.filter(other => other.id !== item.id), item].sort(byName) });
+  }
+  /** A shared emoji is in every other set too. Those are fetched again when they are next opened. */
+  private outdate(circleId: string): void {
+    for (const other of [...this.fetchedAt.keys()]) if (other !== circleId) this.fetchedAt.delete(other);
+    this.missed.clear();
+  }
+
+  private path(circleId: string): string { return circleId === everywhere ? "/api/v1/emojis" : `/api/v1/circles/${encodeURIComponent(circleId)}/emojis`; }
   private headers(owner: string) { return { "x-sproyt-account": owner }; }
   private fence(owner: string) { const generation = this.epoch(); return () => this.currentOwner() === owner && this.epoch() === generation; }
   private required(): string {

@@ -716,6 +716,7 @@
 .sp-reaction-count > .sp-emoji-image { margin-inline-end: .25em; }
 .sp-circle-emoji { flex-wrap: wrap; }
 .sp-circle-emoji > .sp-emoji-image { flex: none; width: 36px; height: 36px; }
+@container sp-app (max-width: 600px) { .sp-circle-emoji:has(.sp-person-actions) > .sp-person-info { flex-basis: calc(100% - 36px - .8rem); } }
 .sp-circle-emoji-ask { flex-basis: 100%; padding-block: 0 var(--sp-space-3); }
 .sp-circle-emoji-ask p { margin: 0 0 var(--sp-space-2); }
 .sp-settings-page > .sp-button + :is(.sp-person-list, .sp-status) { margin-block-start: var(--sp-space-3); }

@@ -35,10 +35,14 @@ async function enter(page: Page, participant: string, query: string, design: "on
   await page.addInitScript(on => localStorage.setItem("sproyt.design.kretsrom.v1", on), design);
   await page.goto(`/?participant=${participant}&ui=react&${query}`);
 }
-async function openWorkshop(page: Page) {
+async function openPicker(page: Page) {
   const control = app(page).getByRole("button", { name: "Set inn emoji", exact: true });
   if (!await control.isVisible()) await app(page).getByRole("button", { name: "Skriveverktøy", exact: true }).click();
   await control.click();
+  await expect(app(page).getByRole("button", { name: "Mest brukt", exact: true })).toBeVisible();
+}
+async function openWorkshop(page: Page) {
+  await openPicker(page);
   await app(page).getByRole("button", { name: "Lag emoji", exact: true }).click();
   await expect(workshop(page)).toBeVisible();
 }
@@ -133,7 +137,7 @@ test("Santorini sees the logo only when asked, and its drawing is a choice", asy
   expect(stored.emojis[0].svg).toContain("#c2371b"); expect(stored.assistant).toBe(false);
 });
 
-test("the workshop fits a phone, explains a bad file or name, and stays out of direct messages", async ({ page, request }) => {
+test("the workshop fits a phone, explains a bad file or name, and is not offered in direct messages", async ({ page, request }) => {
   const { owner, ids, channel } = await circleOfTwo(request);
   await page.setViewportSize({ width: 390, height: 664 });
   await enter(page, owner, `channel=${channel}`, "on");
@@ -164,8 +168,59 @@ test("the workshop fits a phone, explains a bad file or name, and stays out of d
   const direct = (await command(request, owner, "open_direct_channel", { user_id: ids.member })).channel.id;
   await enter(page, owner, `channel=${direct}`, "on");
   await expect(field(page)).toBeEnabled({ timeout: 15_000 });
-  await app(page).getByRole("button", { name: "Skriveverktøy", exact: true }).click();
-  await app(page).getByRole("button", { name: "Set inn emoji", exact: true }).click();
-  await expect(app(page).getByRole("button", { name: "Mest brukt", exact: true })).toBeVisible();
+  await openPicker(page);
   await expect(app(page).getByRole("button", { name: "Lag emoji", exact: true })).toHaveCount(0);
+});
+
+test("an emoji made for everyone works in Felles and direct messages, and can be taken back", async ({ page, browser, baseURL, request }) => {
+  const { owner, ids, circle, channel } = await circleOfTwo(request);
+  const suffix = randomUUID().slice(0, 8), name = `delt-${suffix}`, stranger = `emoji-stranger-${suffix}`;
+  const felles = (await command(request, owner, "create_channel", { slug: `felles-${suffix}`, name: `Prat ${suffix}`, kind: "public", circle_id: null })).channel.id as string;
+  expect((await request.get(`/api/v1/me/emojis?participant=${stranger}`)).ok()).toBeTruthy();
+  await command(request, stranger, "join_channel", { channel: { type: "id", value: felles } });
+  await command(request, owner, "send_message", { channel_id: felles, body: `Før :${name}:` });
+  const other = await browser.newContext({ baseURL }), theirs = await other.newPage();
+  await Promise.all([enter(page, owner, `channel=${channel}`), enter(theirs, stranger, `channel=${felles}`)]);
+  await expect(field(page)).toBeEnabled({ timeout: 15_000 }); await expect(field(theirs)).toBeEnabled({ timeout: 15_000 });
+  const last = (view: Page) => app(view).locator(".sp-channel-pane [data-message-id]").last();
+  await expect(last(theirs)).toContainText(`Før :${name}:`);
+
+  await openWorkshop(page);
+  await workshop(page).getByLabel("Vel logo", { exact: true }).last().setInputFiles(logo(name));
+  const everyone = workshop(page).getByRole("checkbox", { name: "Gjer tilgjengeleg for alle kretsar" });
+  await expect(everyone).not.toBeChecked(); await everyone.check();
+  await workshop(page).getByRole("button", { name: "Lagre emoji", exact: true }).click();
+  await expect(field(page)).toHaveValue(`:${name}: `);
+
+  // Someone outside the circle finds it in Felles, writes it and reacts with it. There is no circle to make one for there.
+  await theirs.reload(); await expect(field(theirs)).toBeEnabled({ timeout: 15_000 });
+  await expect(last(theirs).getByRole("img", { name: `:${name}:` })).toBeVisible();
+  await openPicker(theirs);
+  await expect(app(theirs).getByRole("button", { name: "Lag emoji", exact: true })).toHaveCount(0);
+  await app(theirs).getByRole("button", { name: "For alle", exact: true }).click();
+  await app(theirs).getByRole("button", { name: `Delt ${suffix}`, exact: true }).click();
+  await expect(field(theirs)).toHaveValue(`:${name}: `);
+  await theirs.keyboard.press("Escape");
+  await last(theirs).getByRole("button", { name: "Legg til reaksjon", exact: true }).click();
+  await app(theirs).getByRole("button", { name: "Fleire emoji", exact: true }).click();
+  const sheet = app(theirs).getByRole("dialog", { name: "Reager på meldinga", exact: true });
+  await sheet.getByRole("searchbox").fill(suffix); await sheet.getByRole("button", { name: `Delt ${suffix}`, exact: true }).click();
+  await expect(last(theirs).getByRole("button", { name: `Delt ${suffix}: 1 reaksjonar` }).locator("img")).toBeVisible();
+
+  const direct = (await command(request, owner, "open_direct_channel", { user_id: ids.member })).channel.id;
+  await command(request, owner, "send_message", { channel_id: direct, body: `Sjå :${name}:` });
+  await enter(page, owner, `channel=${direct}`);
+  await expect(last(page).getByRole("img", { name: `:${name}:` })).toBeVisible({ timeout: 15_000 });
+
+  // Back to the circle only: Felles is left with the name as text.
+  await enter(page, owner, `view=settings&section=emojis&circle=${circle}`);
+  const row = app(page).getByRole("list", { name: "Emojiane til kretsen" }).getByRole("listitem");
+  await expect(row).toContainText("For alle kretsar");
+  await row.getByRole("button", { name: `Slutt å dele :${name}: med andre kretsar` }).click();
+  await expect(row).not.toContainText("For alle kretsar");
+  await expect(row.getByRole("button", { name: `Del :${name}: med alle kretsar` })).toBeVisible();
+  await theirs.reload(); await expect(field(theirs)).toBeEnabled({ timeout: 15_000 });
+  await expect(last(theirs)).toContainText(`Før :${name}:`);
+  await expect(last(theirs).getByRole("img", { name: `:${name}:` })).toHaveCount(0);
+  await other.close();
 });

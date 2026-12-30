@@ -23,6 +23,7 @@ import { invitationTokensFromMessage, type InvitationCards } from "../../applica
 import type { ChatMessage } from "../../types";
 import type { CircleEmojiStore } from "../../circle-emojis";
 import { CircleEmojiProvider, circleEmojiTools } from "./circle-emoji";
+import { everywhere } from "../../circle-emojis";
 import { EmojiWorkshop } from "./emoji-workshop";
 import { MessageProfileStatus, type PreviewSettingsHost } from "./preview-settings";
 import type { CommunityHost } from "./preview-community";
@@ -464,7 +465,7 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
   };
   const reactionPicker = createPreviewReactionPicker(host, () => {
     const circleId = openCircle();
-    return circleId ? circleEmojiTools(host.circleEmojis, circleId, createEmoji) : undefined;
+    return circleEmojiTools(host.circleEmojis, circleId ?? everywhere, circleId ? createEmoji : undefined);
   });
   const placeDiscovery = new AgentPlaceDiscovery(host.agentPlaceLookup, () => update());
   const channelReferenceDiscovery = new ChannelReferenceDiscovery(host.channelReferences, () => update());
@@ -817,10 +818,12 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       viewportRef: channelScroll.viewportRef,
       onScroll: channelScroll.onScroll
     },
-    renderDiscussion: owner && source && !source.is_direct && !source.is_personal ? discussion => <ChannelEventBoundary
-      key={`${owner}:${accountEpoch}:${source.id}`} href={event => eventHref(source.id, event.id)}>{source.circle_id
-        ? <CircleEmojiProvider store={host.circleEmojis} circleId={source.circle_id} create={createEmoji}>{discussion}</CircleEmojiProvider>
-        : discussion}</ChannelEventBoundary> : undefined,
+    renderDiscussion: owner && source ? discussion => {
+      const circleId = source.is_direct || source.is_personal ? null : source.circle_id;
+      const drawn = <CircleEmojiProvider key={`${owner}:${accountEpoch}:${source.id}`} store={host.circleEmojis} circleId={circleId ?? everywhere} create={circleId ? createEmoji : undefined}>{discussion}</CircleEmojiProvider>;
+      return source.is_direct || source.is_personal ? drawn
+        : <ChannelEventBoundary key={`${owner}:${accountEpoch}:${source.id}`} href={event => eventHref(source.id, event.id)}>{drawn}</ChannelEventBoundary>;
+    } : undefined,
     renderChannel: owner && source && !source.is_direct && !source.is_personal ? (chat, timeline, composer) => <ChannelEventSpace
       key={`${owner}:${accountEpoch}:${source.id}`} api={host.channelEvents} owner={owner} channelId={source.id} enabled={source.events_enabled ?? false} work={work} chat={chat} composer={composer} timeline={timeline}
       uploadImage={(file, progress) => host.uploadEventImage(source.id, file, progress)}

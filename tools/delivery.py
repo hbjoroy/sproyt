@@ -8,7 +8,7 @@ import sys
 REPOSITORIES = {'app': 'sproyt', 'worker': 'media-worker'}
 COMMIT = r'[0-9a-f]{40}'
 DIGEST = r'sha256:[0-9a-f]{64}'
-CONTRACT = {'api': 'sproyt/v1', 'queue': 'media-preview/v1', 'schema': 87}
+CONTRACT = {'api': 'sproyt/v1', 'queue': 'media-preview/v1', 'schema': 88}
 
 
 def require(condition, message):
