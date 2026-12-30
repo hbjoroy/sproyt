@@ -67,15 +67,24 @@ apk mkpkg --sign-key /tmp/media.rsa --files /tmp/media-apk --output /tmp/vips-pr
     -I origin:vips -I url:https://www.libvips.org/ -I 'description:Sproyt build of the libvips preview codecs' \
     -I "depends:$needed"
 printf '%s\n' '@glibfix https://dl-cdn.alpinelinux.org/alpine/edge/main' >>/worker-root/etc/apk/repositories
-# glib asks for a /bin/sh for its package scripts. A plain shell answers that, so
-# the worker does not carry BusyBox with its web server and other network tools.
+# glib asks for /bin/sh only for its package scripts, which --no-scripts skips.
+# Every shell in Alpine brings in BusyBox with its web server and network tools.
+# Answer the dependency with an empty package, so the worker carries no shell.
+apk mkpkg --sign-key /tmp/media.rsa --output /tmp/no-shell.apk \
+    -I name:sproyt-no-shell -I version:1-r0 -I arch:noarch -I license:MIT \
+    -I origin:sproyt -I url:https://github.com/hbjoroy/sproyt \
+    -I 'description:Declares that the preview runtime needs no shell' -I provides:/bin/sh
 apk --root /worker-root --arch "$arch" --initdb --no-scripts --no-cache add \
     /tmp/vips-preview.apk 'glib@glibfix=2.90.2-r0' 'libexpat=2.11.0-r0' 'zlib=1.4-r0' \
-    dash-binsh '!busybox'
+    /tmp/no-shell.apk '!busybox'
 rm /tmp/media.rsa /worker-root/etc/apk/keys/media.rsa.pub
 cp -L /etc/os-release /worker-root/etc/os-release
 cp -L /etc/alpine-release /worker-root/etc/alpine-release
 if grep -Eq '^P:(libcrypto3|libssl3|libxml2|busybox)$' /worker-root/lib/apk/db/installed; then
     echo 'Unexpected TLS, XML or BusyBox dependency in preview runtime' >&2
+    exit 1
+fi
+if [ -e /worker-root/bin/sh ]; then
+    echo 'Unexpected shell in preview runtime' >&2
     exit 1
 fi
