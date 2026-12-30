@@ -3568,8 +3568,19 @@ import { PersonalEmoji } from "./personal-emoji";
         if (event.type === "hello") {
           const changedUser = currentParticipantId !== null && currentParticipantId !== event.payload.participant_id;
           if (changedUser) { persistActiveDraft(); persistThreadDraft(); }
+          const firstIdentity = currentParticipantId === null;
+          const anonymousGeneration = communityRequests.generation;
           currentParticipantId = event.payload.participant_id;
           communityRequests.bindOwner(currentParticipantId);
+          // The first hello names the account this connection already had. A
+          // creation sent just before it still belongs here; without this its
+          // reply is dropped and the dialog waits for ever. A changed account
+          // clears every intent below.
+          if (firstIdentity) for (const intent of creationIntents.values()) {
+            if (intent.owner !== null || intent.connectionGeneration !== anonymousGeneration) continue;
+            intent.owner = currentParticipantId;
+            intent.connectionGeneration = communityRequests.generation;
+          }
           navigation.bindOwner(currentParticipantId);
           syncRenderedNavigation();
           viewHistory.bindOwner(currentParticipantId);
@@ -4547,6 +4558,8 @@ import { PersonalEmoji } from "./personal-emoji";
       }
 
       function renderConversationDrawer(): void {
+        // A background refresh must not close the menu someone is using.
+        const openCircleMenu = conversationList.querySelector<HTMLElement>("[data-circle-menu-id][open]")?.dataset.circleMenuId;
         conversationList.replaceChildren();
         const active = knownChannels.find((channel) => channel.id === activeChannelId);
         mobileActiveConversationLabel.textContent = active
@@ -4566,6 +4579,7 @@ import { PersonalEmoji } from "./personal-emoji";
             const menu = document.createElement("details");
             menu.className = "conversation-circle-menu";
             menu.dataset.circleMenuId = circle.id;
+            menu.open = circle.id === openCircleMenu;
             const summary = document.createElement("summary");
             summary.setAttribute("aria-label", `Val for ${circle.name}`);
             summary.title = `Val for ${circle.name}`;

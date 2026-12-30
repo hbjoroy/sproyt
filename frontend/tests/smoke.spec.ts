@@ -169,6 +169,44 @@ test("conversation-first navigation collapses on desktop and behaves as a modal 
   await expect(mobileShortcut).toBeFocused();
 });
 
+test("a circle created before the first hello completes, and its menu stays open through the next refresh", async ({ page }) => {
+  let release = (): void => { throw new Error("No held events"); };
+  let holdFrom = /"type":"hello"/;
+  await page.routeWebSocket(/\/ws(?:\?|$)/, socket => {
+    const server = socket.connectToServer();
+    const held: (string | Buffer)[] = []; let holding = false;
+    release = () => {
+      holding = false; holdFrom = /"type":"channel_created"/;
+      for (const message of held.splice(0)) socket.send(message);
+    };
+    server.onMessage(message => {
+      holding ||= holdFrom.test(String(message));
+      if (holding) held.push(message); else socket.send(message);
+    });
+  });
+  await page.goto("/?participant=playwright-early-circle&ui=legacy", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("#status")).toHaveText(/Tilkopla/, { timeout: 15_000 });
+  const circleName = `Tidleg ${crypto.randomUUID().slice(0, 8)}`;
+  await page.locator("#create-circle-from-drawer").click();
+  await page.locator("#create-circle-name").fill(circleName);
+  await page.locator("#create-circle-from-dialog").click();
+  await expect(page.locator("#create-circle-status")).toHaveText("Lagar kretsen …");
+  release();
+  await expect(page.locator("#create-circle-dialog")).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator("#create-circle-from-dialog")).toBeEnabled();
+  // The automatic Prat channel is still on its way when the owner opens the menu.
+  await page.getByLabel(`Val for ${circleName}`).click();
+  const newChannel = page.getByRole("button", { name: "Ny kanal" });
+  await expect(newChannel).toBeVisible();
+  const before = await newChannel.elementHandle();
+  release();
+  await expect(page.locator("#onboarding-notice")).toContainText("Prat er klar", { timeout: 15_000 });
+  await expect.poll(() => before!.evaluate(button => button.isConnected)).toBe(false);
+  await expect(newChannel).toBeVisible();
+  await newChannel.click();
+  await expect(page.locator("#circle-channel-dialog")).toBeVisible();
+});
+
 test("a circle owner invites an existing user from the conversation drawer", async ({ page }) => {
   const peerName = "playwright-circle-invite-peer";
   const peer = await page.context().newPage();
