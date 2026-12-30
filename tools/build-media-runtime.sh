@@ -68,7 +68,7 @@ apk mkpkg --sign-key /tmp/media.rsa --files /tmp/media-apk --output /tmp/vips-pr
     -I "depends:$needed"
 printf '%s\n' '@glibfix https://dl-cdn.alpinelinux.org/alpine/edge/main' >>/worker-root/etc/apk/repositories
 # glib asks for /bin/sh only for its package scripts, which --no-scripts skips.
-# Every shell in Alpine brings in BusyBox with its web server and network tools.
+# Alpine's dash depends on BusyBox, with its web server and network tools.
 # Answer the dependency with an empty package, so the worker carries no shell.
 apk mkpkg --sign-key /tmp/media.rsa --output /tmp/no-shell.apk \
     -I name:sproyt-no-shell -I version:1-r0 -I arch:noarch -I license:MIT \
