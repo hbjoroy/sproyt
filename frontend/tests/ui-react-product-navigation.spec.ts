@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import { conversationSearch, expectFavorite, openDirectory, toggleFavorite } from "./support/conversation";
+import { skipDesktopOnIphone } from "./support/variants";
 
 test.setTimeout(45_000);
 const circleId = (index: number) => `00000000-0000-7000-8000-${String(7100 + index).padStart(12, "0")}`;
@@ -163,6 +164,7 @@ test("favorites remain isolated when the active account changes", async ({ page 
 });
 
 for (const width of [1280, 320]) test(`direct directory has its own URL, new-message action and bounded layout at ${width}px`, async ({ page }, testInfo) => {
+  skipDesktopOnIphone(width);
   await page.setViewportSize({ width, height: 844 });
   const { app } = await fixture(page);
   const nav = await openDirectory(app);
@@ -203,6 +205,7 @@ for (const width of [1280, 320]) test(`direct directory has its own URL, new-mes
 });
 
 for (const width of [320, 740, 1280]) test(`Kretsrom keeps directory tabs and search visible at ${width}px`, async ({ page }) => {
+  skipDesktopOnIphone(width);
   await page.setViewportSize({ width, height: 844 });
   await page.addInitScript(() => localStorage.setItem("sproyt.design.kretsrom.v1", "on"));
   const { app } = await fixture(page, `channel=${directId}`);

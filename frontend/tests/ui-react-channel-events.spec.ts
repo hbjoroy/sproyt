@@ -2,12 +2,14 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { eventImage } from "./support/event-image";
 import { useEditorialEdition } from "./support/edition";
+import { showAs, sizesHere, skipDesktopOnIphone } from "./support/variants";
 
 const owner = "events-viewer";
 const channel = "00000000-0000-7000-8000-000000009911";
 const eventId = "00000000-0000-7000-8000-000000009912";
 const mediaId = "00000000-0000-7000-8000-000000009913";
 const date = "2026-01-01T00:00:00Z";
+const looks = [320, 390, 1440].flatMap(width => (["light", "dark"] as const).map(theme => ({ width, theme })));
 const row = (id: string, sequence: number, body: string) => ({ id, channel_id: channel, parent_message_id: null, sequence, body, sent_at: date, sender_id: owner, sender_display_name: "Nora" });
 async function setup(page: Page, deep = false, offPage = false, initialEnabled = true, topics = false) {
   let enabled = initialEnabled;
@@ -19,6 +21,7 @@ async function setup(page: Page, deep = false, offPage = false, initialEnabled =
   let event = { id: eventId, channel_id: channel, creator_id: channel, events_enabled: enabled, title: "Konsert med eit langt og lesbart namn", code: "konsert", aliases: ["gammal"],
     starts_at: "2027-01-01T18:00:00Z", timezone: "Europe/Oslo", ends_at: null, location: "Grendahuset", description: "**Ta med vener**", cancelled: false,
     revision: 2, updated_at: date, cover_media_id: mediaId as string | null, my_rsvp: "following", can_manage: true, needs_attention: true, images: [{ media_id: mediaId, contributor_id: owner }], images_next_after: null };
+  const untouched = event;
   let summaryOverride: Record<string, unknown> | undefined;
   const summary = () => summaryOverride ?? { as_of: "2026-11-13T12:00:00Z", upcoming_count: event.cancelled ? 0 : offPage ? 101 : 1, ongoing_count: 0, next_event: event.cancelled ? null : event };
   let revoked = false;
@@ -77,18 +80,20 @@ async function setup(page: Page, deep = false, offPage = false, initialEnabled =
   if (enabled) await expect(app.getByRole("tab", { name: /Arrangement/ })).toBeVisible();
   else if (deep) await expect(app.getByRole("heading", { name: /Konsert med/, level: 2 })).toBeVisible();
   else await expect(app.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
-  return { app, changes, prefixes, collectionReads, getEvent: () => event, setSummary: (value: Record<string, unknown>) => { summaryOverride = value; }, revoke: () => { revoked = true; }, setEnabled(value: boolean) {
+  return { app, changes, prefixes, collectionReads, getEvent: () => event, resetEvent: () => { event = untouched; }, setSummary: (value: Record<string, unknown>) => { summaryOverride = value; }, revoke: () => { revoked = true; }, setEnabled(value: boolean) {
     enabled = value; event = { ...event, events_enabled: value };
     socket!.send(JSON.stringify({ protocol: "sproyt.chat.v1", type: "circles_changed" }));
   } };
 }
 
-for (const edition of ["Kretsrom", "editorial"] as const) for (const [width, theme] of [[320, "light"], [320, "dark"], [390, "light"], [390, "dark"], [1440, "light"], [1440, "dark"]] as const) {
-  test(`${edition} event tabs preserve drafts, rich references and independent filters at ${width} ${theme}`, async ({ page }) => {
-    if (edition === "editorial") await useEditorialEdition(page);
-    await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript(mode => localStorage.setItem("sproyt.theme.v1", mode), theme);
-    const { app } = await setup(page);
+for (const edition of ["Kretsrom", "editorial"] as const) test(`${edition} event tabs preserve drafts, rich references and independent filters in every size and theme`, async ({ page }) => {
+  test.setTimeout(60_000); // Several variants share this page.
+  if (edition === "editorial") await useEditorialEdition(page);
+  await page.setViewportSize({ width: 320, height: 900 });
+  const { app, resetEvent } = await setup(page);
+  for (const { width, theme } of sizesHere(looks)) await test.step(`${width} ${theme}`, async () => {
+    resetEvent();
+    await showAs(page, { width, height: 900, theme });
     const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
     const tabs = app.getByRole("tablist", { name: "Innhald i kanalen" });
     if (edition === "Kretsrom") {
@@ -145,7 +150,7 @@ for (const edition of ["Kretsrom", "editorial"] as const) for (const [width, the
     await expect(composer).toHaveValue("Utkast #arr:konsert ");
     if (process.env.SPROYT_EVENT_SCREENSHOTS) await app.screenshot({ path: `${process.env.SPROYT_EVENT_SCREENSHOTS}/events-${width}-${theme}.png` });
   });
-}
+});
 for (const from of ["detail", "filter"] as const) test(`availability invalidation closes ${from} without remounting chat and keeps the off archive readable`, async ({ page }) => {
   const server = await setup(page); const { app } = server;
   const composer = app.getByRole("textbox", { name: "Skriv melding", exact: true });
@@ -185,17 +190,17 @@ test("an off deep link opens a read-only archive while messages and work remain 
   await app.getByRole("button", { name: "Tilbake til meldingane", exact: false }).click();
   await expect(app.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeVisible();
 });
-for (const [width, theme] of [[320, "light"], [320, "dark"], [390, "light"], [390, "dark"], [1440, "light"], [1440, "dark"]] as const) {
-  test(`disabled events leave messages and work available at ${width} ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: width === 320 ? 360 : 900 });
-    await page.addInitScript(mode => localStorage.setItem("sproyt.theme.v1", mode), theme);
-    const { app, collectionReads } = await setup(page, false, false, false);
+test("disabled events leave messages and work available in every size and theme", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 360 });
+  const { app, collectionReads } = await setup(page, false, false, false);
+  for (const { width, theme } of sizesHere(looks)) await test.step(`${width} ${theme}`, async () => {
+    await showAs(page, { width, height: width === 320 ? 360 : 900, theme });
     await expect(app.getByRole("tablist", { name: "Innhald i kanalen" }).getByRole("tab")).toHaveText(["Meldingar", "Arbeid"]);
     await expect(app.getByRole("group", { name: "Filtrer meldingar" })).toHaveCount(0);
     expect(collectionReads).toEqual([]);
     if (process.env.SPROYT_EVENT_SCREENSHOTS) await app.screenshot({ path: `${process.env.SPROYT_EVENT_SCREENSHOTS}/events-off-${width}-${theme}.png` });
   });
-}
+});
 test("event deep link reload, editing failure and membership revocation clear private detail", async ({ page }) => {
   const { app, revoke } = await setup(page, true);
   await expect(app.getByRole("heading", { level: 2, name: /Konsert med/ })).toBeVisible();
@@ -246,30 +251,33 @@ test("background refresh preserves explicitly loaded event pages and reading pos
   await app.getByRole("button", { name: "Oppdater arrangement", exact: true }).click();
   await expect.poll(() => collectionReads.length).toBe(4);
 });
-for (const edition of ["Kretsrom", "editorial"] as const) for (const [width, height, theme] of [[320, 360, "light"], [667, 375, "dark"]] as const) test(`quiet ${edition} event navigation remains usable on a short ${width}x${height} viewport`, async ({ page }) => {
+for (const edition of ["Kretsrom", "editorial"] as const) test(`quiet ${edition} event navigation remains usable on short viewports`, async ({ page }) => {
   if (edition === "editorial") await useEditorialEdition(page);
-  await page.setViewportSize({ width, height });
-  await page.addInitScript(mode => localStorage.setItem("sproyt.theme.v1", mode), theme);
+  await page.setViewportSize({ width: 320, height: 360 });
   const { app } = await setup(page);
-  const tabs = app.getByRole("tablist", { name: "Innhald i kanalen" });
-  const coarse = await page.evaluate(() => matchMedia("(pointer:coarse)").matches);
-  if (edition === "editorial") expect((await app.locator(".sp-channel-navigation").boundingBox())!.height).toBe(coarse ? 45 : 37);
-  else expect((await app.locator(".kr-room-header").boundingBox())!.height).toBeLessThanOrEqual(width <= 600 ? 104 : 54);
-  const send = app.getByRole("button", { name: "Send ↑", exact: true });
-  await expect(send).toBeInViewport({ ratio: 1 });
-  expect(await app.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-  if (process.env.SPROYT_EVENT_SCREENSHOTS) await app.screenshot({ path: `${process.env.SPROYT_EVENT_SCREENSHOTS}/events-short-${width}-${theme}.png` });
+  for (const { width, height, theme } of [{ width: 320, height: 360, theme: "light" }, { width: 667, height: 375, theme: "dark" }] as const) await test.step(`${width}x${height} ${theme}`, async () => {
+    await showAs(page, { width, height, theme });
+    const tabs = app.getByRole("tablist", { name: "Innhald i kanalen" });
+    const coarse = await page.evaluate(() => matchMedia("(pointer:coarse)").matches);
+    if (edition === "editorial") expect((await app.locator(".sp-channel-navigation").boundingBox())!.height).toBe(coarse ? 45 : 37);
+    else expect((await app.locator(".kr-room-header").boundingBox())!.height).toBeLessThanOrEqual(width <= 600 ? 104 : 54);
+    const send = app.getByRole("button", { name: "Send ↑", exact: true });
+    await expect(send).toBeInViewport({ ratio: 1 });
+    expect(await app.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    if (process.env.SPROYT_EVENT_SCREENSHOTS) await app.screenshot({ path: `${process.env.SPROYT_EVENT_SCREENSHOTS}/events-short-${width}-${theme}.png` });
+  });
 });
 
-for (const [width, theme] of [[390, "light"], [390, "dark"], [1440, "light"], [1440, "dark"]] as const) {
-  test(`event and topic filters share one compact row and reset at ${width} ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript(mode => {
-      localStorage.setItem("sproyt.theme.v1", mode);
-      localStorage.setItem("sproyt.device-notice.install.dismissed", "1");
-      localStorage.setItem("sproyt.device-notice.notifications.dismissed", "1");
-    }, theme);
-    const { app } = await setup(page, false, false, true, true);
+test("event and topic filters share one compact row and reset in every size and theme", async ({ page }) => {
+  test.setTimeout(60_000); // Several variants share this page.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem("sproyt.device-notice.install.dismissed", "1");
+    localStorage.setItem("sproyt.device-notice.notifications.dismissed", "1");
+  });
+  const { app } = await setup(page, false, false, true, true);
+  for (const { width, theme } of sizesHere(looks.filter(look => look.width > 320))) await test.step(`${width} ${theme}`, async () => {
+    await showAs(page, { width, height: 900, theme });
     const filters = app.getByRole("group", { name: "Filtrer meldingar" });
     await expect(filters).toHaveCount(1);
     const all = filters.getByRole("button", { name: "Alle", exact: true });
@@ -310,7 +318,7 @@ for (const [width, theme] of [[390, "light"], [390, "dark"], [1440, "light"], [1
     await expect(all).toHaveAttribute("aria-pressed", "true");
     await expect(event).toHaveAttribute("aria-pressed", "false");
   });
-}
+});
 
 
 test("more event filters expand in the same row and retain keyboard focus", async ({ page }) => {
@@ -396,6 +404,7 @@ test("a second same-title event gets its own identity, tab opens list, and cance
 });
 
 for (const width of [320, 390, 1440]) test(`whole-channel summary stays in the existing navigation row at ${width}px`, async ({ page }) => {
+  skipDesktopOnIphone(width);
   await page.setViewportSize({ width, height: 900 });
   const server = await setup(page, false, true); const { app } = server;
   const navigation = app.locator(".sp-channel-navigation");

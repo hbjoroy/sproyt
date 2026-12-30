@@ -1,4 +1,5 @@
 import { expect, test, type Route } from "@playwright/test";
+import { skipDesktopOnIphone } from "./support/variants";
 
 const channelId = "00000000-0000-7000-8000-000000009201";
 
@@ -111,6 +112,7 @@ test("a failed WebSocket candidate preserves healthy SSE inbox cache and its pen
 
 for (const width of [1280, 390]) {
   test(`offline recovery is visible, singleflight and preserves the document at ${width}px`, async ({ page, context }, testInfo) => {
+    skipDesktopOnIphone(width);
     await page.setViewportSize({ width, height: 900 });
     const commands: string[] = [];
     const errors: string[] = [];

@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import type { ChatMessage, UserProfile } from "../src/types";
 import { chooseInDirectory } from "./support/conversation";
+import { skipDesktopOnIphone } from "./support/variants";
 
 const channelId = "00000000-0000-7000-8000-000000009101";
 const globalId = "00000000-0000-7000-8000-000000009102";
@@ -187,6 +188,7 @@ test("delayed page heading focus preserves an invitation field already being edi
 
 for (const width of [1280, 390]) {
   test(`ordinary settings preserve mounted chat, draft and reading anchor at ${width}px`, async ({ page }, testInfo) => {
+    skipDesktopOnIphone(width);
     await page.setViewportSize({ width, height: 900 });
     const { app, composer, append, commands, errors } = await fixture(page);
     await composer.fill("Uferdig melding på lesestaden");
@@ -234,6 +236,7 @@ for (const width of [1280, 390]) {
   });
 
   test(`Felles and channel details use typed ordinary destinations at ${width}px`, async ({ page }, testInfo) => {
+    skipDesktopOnIphone(width);
     await page.setViewportSize({ width, height: 900 });
     const { app, commands, errors } = await fixture(page);
     await app.getByRole("button", { name: "Innstillingar", exact: true }).click();
@@ -253,6 +256,7 @@ for (const width of [1280, 390]) {
   });
 
   test(`inbox source and Back preserve mention-only badge at ${width}px`, async ({ page }, testInfo) => {
+    skipDesktopOnIphone(width);
     await page.setViewportSize({ width, height: 900 });
     const { app, composer, errors } = await fixture(page);
     await composer.fill("Utkast før innboksen");

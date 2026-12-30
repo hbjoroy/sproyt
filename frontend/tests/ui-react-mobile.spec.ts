@@ -3,6 +3,7 @@ import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { conversationSearch, openMessageMenu, replyInThread, showMessageActions } from "./support/conversation";
 import { useEditorialEdition } from "./support/edition";
+import { showAs, skipDesktopOnIphone } from "./support/variants";
 
 async function enterDirect(page: Page, participant: string) {
   await page.goto(`/?participant=${participant}&ui=react`);
@@ -12,6 +13,7 @@ async function enterDirect(page: Page, participant: string) {
 }
 
 for (const width of [1280, 390]) test(`new direct message is discoverable before any DM at ${width}px`, async ({ page, context }, testInfo) => {
+  skipDesktopOnIphone(width);
   // Two real users plus native modal/retry interactions are slower in Windows WebKit.
   test.setTimeout(180_000);
   await page.setViewportSize({ width, height: 844 });
@@ -119,16 +121,20 @@ async function expectUsableConversation(page: Page, pane: Locator, minimumTimeli
 }
 
 // The short portrait viewport also covers space remaining above a mobile keyboard.
-for (const edition of ["Kretsrom", "editorial"] as const) for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 667, height: 375 }, { width: 320, height: 360 }]) {
-  test(`${edition} conversation reserves space for messages at ${viewport.width}x${viewport.height}`, async ({ browser, baseURL }) => {
-    const context = await browser.newContext({ baseURL, serviceWorkers: "block", viewport, hasTouch: true, isMobile: true });
-    const page = await context.newPage();
-    if (edition === "editorial") await useEditorialEdition(page);
-    await page.goto(`/?participant=playwright-mobile-${viewport.width}`, { waitUntil: "domcontentloaded" });
-    const app = page.locator("#sproyt-react-preview");
-    const channel = app.locator(".sp-channel-pane");
-    const composer = channel.getByRole("textbox", { name: "Skriv melding" });
-    await expect(composer).toBeEnabled({ timeout: 15_000 });
+for (const edition of ["Kretsrom", "editorial"] as const) test(`${edition} conversation reserves space for messages on every phone size`, async ({ browser, baseURL }) => {
+  test.setTimeout(60_000); // Several variants share this page.
+  const viewports = [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 667, height: 375 }, { width: 320, height: 360 }];
+  const context = await browser.newContext({ baseURL, serviceWorkers: "block", viewport: viewports[0]!, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  if (edition === "editorial") await useEditorialEdition(page);
+  await page.goto("/?participant=playwright-mobile-sizes", { waitUntil: "domcontentloaded" });
+  const app = page.locator("#sproyt-react-preview");
+  const channel = app.locator(".sp-channel-pane");
+  const composer = channel.getByRole("textbox", { name: "Skriv melding" });
+  await expect(composer).toBeEnabled({ timeout: 15_000 });
+  for (const viewport of viewports) await test.step(`${viewport.width}x${viewport.height}`, async () => {
+    await showAs(page, viewport);
+    await composer.fill("");
     await composer.blur();
     await expectUsableConversation(page, channel, viewport.height * .45);
     const message = `Mobilmelding ${viewport.width} ${Date.now()}`;
@@ -175,9 +181,9 @@ for (const edition of ["Kretsrom", "editorial"] as const) for (const viewport of
     await expectUsableConversation(page, thread, viewport.height * .25);
     await thread.getByRole("button", { name: "Lukk tråden" }).click();
     await expect(composer).toHaveValue("Kanalutkast som skal bli verande");
-    await context.close();
   });
-}
+  await context.close();
+});
 
 test("compact toolbar and writing tools stay accessible without shrinking the conversation", async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, serviceWorkers: "block", viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });

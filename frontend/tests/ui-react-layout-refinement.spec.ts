@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { useEditorialEdition } from "./support/edition";
+import { sizesHere, showAs } from "./support/variants";
 
 const channel = "00000000-0000-7000-8000-000000003201";
 const circle = "00000000-0000-7000-8000-000000003202";
@@ -42,10 +43,12 @@ async function fixture(page: Page, theme: string) {
   return app;
 }
 
-for (const width of [320, 390, 430, 820, 900, 901, 1440]) for (const theme of ["light", "dark"]) {
-  test(`identity and grouped actions at ${width}px ${theme}`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: 900 });
-    const app = await fixture(page, theme);
+test("identity and grouped actions fit every width in light and dark", async ({ page }, testInfo) => {
+  test.setTimeout(60_000); // Several variants share this page.
+  await page.setViewportSize({ width: 320, height: 900 });
+  const app = await fixture(page, "light");
+  for (const { width } of sizesHere([320, 390, 430, 820, 900, 901, 1440].map(width => ({ width })))) for (const theme of ["light", "dark"] as const) await test.step(`${width}px ${theme}`, async () => {
+    await showAs(page, { width, height: 900, theme });
     if (width <= 900) {
       const title = app.locator(".sp-mobile-conversation-title");
       await expect(title).toBeVisible();
@@ -79,9 +82,9 @@ for (const width of [320, 390, 430, 820, 900, 901, 1440]) for (const theme of ["
     await expect(first.locator(".sp-message-content")).toHaveCSS("white-space", "normal");
     await expect(first.locator(".sp-message-content")).toHaveCSS("font-size", "16px");
     expect(await app.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath("layout.png") });
+    await page.screenshot({ path: testInfo.outputPath(`layout-${width}-${theme}.png`) });
   });
-}
+});
 
 test("coarse pointer and enlarged text retain visible actions and timestamp access", async ({ browser, baseURL }, testInfo) => {
   const context = await browser.newContext({ baseURL, serviceWorkers: "block", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

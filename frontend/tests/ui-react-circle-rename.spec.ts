@@ -1,5 +1,6 @@
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { skipDesktopOnIphone } from "./support/variants";
 
 test.setTimeout(45_000);
 const circleId = "00000000-0000-7000-8000-000000000001";
@@ -52,6 +53,7 @@ async function fixture(page: Page, role: "owner" | "member" = "owner", holdInvit
 }
 
 for (const width of [1280, 390]) test(`owner circle rename is prefilled, cancellable and retains failed input at ${width}px`, async ({ page }) => {
+  skipDesktopOnIphone(width);
   await page.setViewportSize({ width, height: 844 });
   const { preview, commands } = await fixture(page);
   await preview.getByRole("textbox", { name: "Skriv melding" }).fill("Bevar utkastet");

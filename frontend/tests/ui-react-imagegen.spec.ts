@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { createChannelViaUi } from "./support/channel-setup";
 import { replyInThread } from "./support/conversation";
+import { showAs, sizesHere } from "./support/variants";
 
 // The existing review flows need the wide conversation navigation. Compact layout is exercised separately below.
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -278,17 +279,20 @@ test("literal command carries mode and displays submitted prompt details", async
 });
 
 
-for (const width of [320, 390, 1440]) for (const colorScheme of ["light", "dark"] as const) {
-  test(`workshop stays distinct with a reachable hide button at ${width}px in ${colorScheme}`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: 900 });
+test("workshop stays distinct with a reachable hide button in every size and colour scheme", async ({ page }, testInfo) => {
+  test.setTimeout(60_000); // Several variants share this page.
+  await page.setViewportSize({ width: 320, height: 900 });
+  await fixture(page);
+  await page.route(/\/api\/v1\/imagegen\/react-job\/preview/, route => route.fulfill({ contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#598d87"/><circle cx="800" cy="250" r="110" fill="#f3d58a"/></svg>' }));
+  await page.goto("/?participant=workshop-design&ui=react");
+  const preview = page.locator("#sproyt-react-preview");
+  const input = preview.getByRole("textbox", { name: "Skriv melding" });
+  await expect(input).toBeEnabled({ timeout: 15000 });
+  for (const { width } of sizesHere([{ width: 320 }, { width: 390 }, { width: 1440 }])) for (const colorScheme of ["light", "dark"] as const) await test.step(`${width}px ${colorScheme}`, async () => {
+    // This one follows the system, not a stored theme.
     await page.emulateMedia({ colorScheme });
-    await fixture(page);
-    await page.route(/\/api\/v1\/imagegen\/react-job\/preview/, route => route.fulfill({ contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#598d87"/><circle cx="800" cy="250" r="110" fill="#f3d58a"/></svg>' }));
-    await page.goto(`/?participant=workshop-design-${width}-${colorScheme}&ui=react`);
-    const preview = page.locator("#sproyt-react-preview");
-    const input = preview.getByRole("textbox", { name: "Skriv melding" });
-    await expect(input).toBeEnabled({ timeout: 15000 });
+    await showAs(page, { width, height: 900 });
     await input.fill(`/imagegen "${"Eit roleg landskap med hav og fjell. ".repeat(18)}"`);
     await preview.getByRole("button", { name: "Send ↑", exact: true }).click();
     const inbox = preview.getByRole("region", { name: "Private biletmeldingar" });
@@ -314,7 +318,7 @@ for (const width of [320, 390, 1440]) for (const colorScheme of ["light", "dark"
     await expect(input).toBeFocused();
     await expect(input).toHaveValue("Meldingsutkastet er bevart");
   });
-}
+});
 
 test("a generated image is reviewed and attached in the personal chat log", async ({ page }) => {
   const state = await fixture(page);

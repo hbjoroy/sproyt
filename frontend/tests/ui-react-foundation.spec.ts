@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openChannelMenu } from "./support/channel-menu";
 import { createChannelViaUi } from "./support/channel-setup";
 import { destinationSurface } from "./support/destination-surface";
+import { showAs } from "./support/variants";
 
 const kretsrom = "sproyt.design.kretsrom.v1";
 
@@ -98,12 +99,17 @@ for (const design of ["editorial", "kretsrom"] as const) test(`dialogs, links an
   expect(await dialog.evaluate(element => parseFloat(getComputedStyle(element).borderTopLeftRadius))).toBe(design === "kretsrom" ? 14 : 0);
 });
 
-for (const width of [390, 820, 900, 1440]) test(`the Kretsrom room menu opens on the screen at ${width}px`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 800 });
+test("the Kretsrom room menu opens on the screen at every width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
   await page.addInitScript(key => localStorage.setItem(key, "on"), kretsrom);
-  const app = await openApp(page, `foundation-room-${width}-${Date.now()}`);
+  const app = await openApp(page, `foundation-room-${Date.now()}`);
   await expect(app.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
-  const menu = await openChannelMenu(app), box = (await menu.boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(width);
+  for (const width of [390, 820, 900, 1440]) await test.step(`${width}px`, async () => {
+    await showAs(page, { width, height: 800 });
+    const menu = await openChannelMenu(app), box = (await menu.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+  });
 });

@@ -2,6 +2,7 @@ import { openPersonMenu } from "./support/person-menu";
 import { destinationSurface } from "./support/destination-surface";
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import { openMessageMenu, openReactions, replyInThread } from "./support/conversation";
+import { skipDesktopOnIphone } from "./support/variants";
 
 const circleId = "00000000-0000-7000-8000-000000000001";
 const channelId = "00000000-0000-7000-8000-000000000002";
@@ -58,6 +59,7 @@ async function fixture(page: Page, initialRole: Role, messageId = "peer-message"
 
 for (const width of [1280,390]) {
   test(`owner appoints and removes an existing human moderator from compact people rows at ${width}px`,async({page})=>{
+    skipDesktopOnIphone(width);
     await page.setViewportSize({width,height:844});
     const server=await fixture(page,"owner");
     await showNavigation(server.preview);
@@ -90,6 +92,7 @@ for (const width of [1280,390]) {
   });
 
   test(`moderator has delete-only open-channel rights and loses agent UI on live demotion at ${width}px`,async({page})=>{
+    skipDesktopOnIphone(width);
     await page.setViewportSize({width,height:844});
     const server=await fixture(page,"moderator");
     const message=server.preview.locator('[data-message-id="peer-message"]');
@@ -132,6 +135,7 @@ for (const width of [1280,390]) {
 
 
 for (const width of [1280, 390]) test(`moderator sends scoped email invitations without owner powers at ${width}px`, async ({ page }) => {
+  skipDesktopOnIphone(width);
   await page.setViewportSize({ width, height: 844 });
   const requests: { url: string; body: unknown }[] = [];
   await page.route("**/api/v1/circles/*/enrollment-invitations?*", route => {

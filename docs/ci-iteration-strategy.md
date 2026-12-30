@@ -36,6 +36,12 @@ It never decides what runs: an unmeasured spec counts as an average one and is
 still scheduled. Refresh it from the browser artifacts of one complete green run
 when the jobs drift apart:
 `python3 tools/summarize-browser-tests.py --update-timings <results.json> ...`.
+Checks that differ only in size or theme share one page: one test with a
+`test.step` per variant and `showAs` from
+[variants.ts](../frontend/tests/support/variants.ts). Keep separate tests for
+another account, a failure, a race, a first load or anything else that needs a
+fresh start. Chromium covers widths from 1000 px; `sizesHere` and
+`skipDesktopOnIphone` keep those out of the iPhone suite.
 Bounded browser selections run in Chromium and intersect with the maintained
 WebKit suite. Quality builds the frontend and browser server once for all
 shards. Each job installs its selected engine, uses the same-run artifact and

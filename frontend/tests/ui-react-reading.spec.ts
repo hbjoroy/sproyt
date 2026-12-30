@@ -3,6 +3,7 @@ import type { ChatMessage } from "../src/types";
 import { readFileSync } from "node:fs";
 import { transformSync } from "esbuild";
 import { replyInThread } from "./support/conversation";
+import { skipDesktopOnIphone } from "./support/variants";
 const expect = baseExpect.configure({ timeout: 15_000 });
 test.setTimeout(60_000);
 
@@ -490,6 +491,7 @@ test("opening pages acknowledges only visible messages; reload restores the view
 for (const width of [390, 1440]) test.describe(`native thread scrolling at ${width}px`, () => {
 test.use({ isMobile: false, hasTouch: false });
 test(`native wheel over thread messages scrolls the thread at ${width}px`, async ({ page }) => {
+  skipDesktopOnIphone(width);
   await page.setViewportSize({ width, height: 700 });
   const server = readingServer(); await server.install(page);
   await replyInThread(viewport(page).locator('[data-message-id="a-41"]'));

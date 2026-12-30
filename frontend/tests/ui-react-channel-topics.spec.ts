@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openChannelMenu, openRoomOptions } from "./support/channel-menu";
+import { skipDesktopOnIphone } from "./support/variants";
 
 const owner = "channel-topics-viewer";
 const channel = "00000000-0000-7000-8000-000000008811";
@@ -184,6 +185,7 @@ test("members can filter with no channel topic setting control", async ({ page }
 });
 
 for (const width of [390, 1440]) test(`channel menu labels share a text edge at ${width}px`, async ({ page }, info) => {
+  skipDesktopOnIphone(width);
   await page.setViewportSize({ width, height: 900 });
   const { app } = await setup(page);
   const menu = await openChannelMenu(app);
