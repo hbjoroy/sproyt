@@ -284,3 +284,31 @@ for (const width of [1280, 390]) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const moment of ["the account is known", "the channels are known"] as const)
+  test(`a page chosen before ${moment} is not taken back when the conversations arrive`, async ({ page }) => {
+    let held: (() => void)[] | null = null;
+    await page.routeWebSocket(/\/ws/, socket => {
+      const server = socket.connectToServer();
+      let holding = false;
+      server.onMessage(message => {
+        const type = (JSON.parse(String(message)) as { type: string }).type;
+        if (held && (moment === "the account is known" || type === "channels_listed")) holding = true;
+        if (held && holding) held.push(() => socket.send(message)); else socket.send(message);
+      });
+    });
+    await page.goto(`/?participant=early-choice-${Date.now()}&ui=react`);
+    const app = page.locator("#sproyt-react-preview");
+    await expect(app.getByRole("textbox", { name: "Skriv melding" })).toBeEnabled({ timeout: 15_000 });
+    await expect.poll(() => new URL(page.url()).searchParams.has("channel")).toBe(true);
+    held = [];
+    await page.reload();
+    await app.getByRole("button", { name: "Innstillingar", exact: true }).click();
+    await expect.poll(() => held!.length).toBeGreaterThan(0);
+    const arriving = held; held = null;
+    for (const send of arriving) send();
+    await expect(app.getByRole("textbox", { name: "Skriv melding" })).toHaveCount(0, { timeout: 15_000 });
+    await app.getByRole("button", { name: "Utsjånad", exact: true }).click();
+    await expect(app.getByRole("radio", { name: "Kretsrom", exact: true })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("view")).toBe("settings");
+  });

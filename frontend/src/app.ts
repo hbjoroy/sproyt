@@ -574,7 +574,11 @@ import { PersonalEmoji } from "./personal-emoji";
           }));
         }
       }
-      function navigateView(target: ViewTarget, mode: "push" | "replace" = "push") { rememberView(target, mode); applyView(target); }
+      function navigateView(target: ViewTarget, mode: "push" | "replace" = "push") {
+        // The address waits for the first channel list. What the person chooses meanwhile takes its place.
+        if (pendingViewTarget || !currentParticipantId) pendingViewTarget = target;
+        rememberView(target, mode); applyView(target);
+      }
       function backFromManagement() {
         viewHistory.capture(captureViewPositions());
         if (viewHistory.getSnapshot().canBack) { viewHistory.back(); return; }
