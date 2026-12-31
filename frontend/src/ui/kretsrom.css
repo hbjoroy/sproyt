@@ -91,6 +91,8 @@
   /* In a conversation the scope switcher shares the row with the logo, inbox and
      settings, so the messages get the height. Notices follow below that row. */
   .kr-shell[data-view=detail] .sp-kretsrom-wordmark { display: none; }
+  /* The room and the pages have a way back of their own; here the search needs the place. */
+  .kr-shell[data-view=detail] .kr-mast .sp-view-history { display: none; }
   .kr-shell[data-view=detail] .kr-mast > .sp-header-actions { order: -1; }
   .kr-shell[data-view=detail] .kr-directory { position: absolute; z-index: 1; inset: 0 calc(var(--sp-gutter) + 88px) auto calc(var(--sp-gutter) + 38px); block-size: 45px; overflow: hidden; background: none; }
   .kr-shell[data-view=detail] :is(.kr-directory-controls, .kr-directory-switcher) { padding: 0; border: 0; }

@@ -111,6 +111,14 @@ for (const edition of ["Kretsrom", "editorial"] as const) test(`${edition} shows
   await directory.getByRole("button", { name: "Bli med i Helgeturar", exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("channel")).toBe(tour.Helgeturar);
   await expect(app.getByRole("textbox", { name: "Skriv melding" })).toBeEnabled();
+  if (edition === "Kretsrom") {
+    // Every button at the top answers where it is drawn; the history has no arrow under the search.
+    const covered = await app.locator(".kr-mast, .kr-directory-controls").locator("button:visible, summary:visible").evaluateAll(items => items.filter(item => {
+      const box = item.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return hit?.closest("button, summary") !== item;
+    }).map(item => item.getAttribute("aria-label") ?? item.textContent));
+    expect(covered).toEqual([]);
+  }
   // The name of the channel leads to the others too, and back to one she is in.
   await (await openChannelMenu(app)).getByRole("button", { name: "Byt eller finn kanal i Turlaget", exact: true }).click();
   await expect(directory.getByRole("button", { name: "Bli med i Utstyr", exact: true })).toBeVisible();
