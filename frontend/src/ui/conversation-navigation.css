@@ -41,3 +41,11 @@
   }
   .sp-theme [data-conversation-group="scope:direct"] .sp-conversation { min-height: 36px; }
 }
+/* The channels that remain: quieter than the ones the reader is in, but with their names in sight. */
+.sp-theme .sp-nav-more { inline-size: 100%; min-inline-size: 0; min-block-size: 44px; display: flex; align-items: center; gap: .4rem; padding: .3rem .5rem; border: 0; border-radius: var(--sp-radius-control); background: transparent; color: var(--sp-muted); font: inherit; font-size: var(--sp-type-help); text-align: start; cursor: pointer; }
+.sp-theme .sp-nav-more:hover { background: var(--sp-wash); color: var(--sp-text); }
+.sp-theme .sp-nav-more > svg { flex: none; inline-size: 16px; block-size: 16px; }
+.sp-theme .sp-nav-more-copy { flex: 1; min-inline-size: 0; display: grid; }
+.sp-theme .sp-nav-more-copy > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sp-theme .sp-nav-more-copy > small { font-size: var(--sp-type-meta); }
+.sp-theme .sp-nav-more-count { flex: none; margin-inline-start: .4rem; font-size: var(--sp-type-meta); font-variant-numeric: tabular-nums; }

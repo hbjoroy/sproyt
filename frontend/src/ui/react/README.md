@@ -84,7 +84,8 @@ supplies content, actions, reaction requests, status and timestamp rendering for
 both timelines and the thread parent. `renderGroupActions` receives the original
 group, while `renderConversationAction` receives each original conversation
 including its notification state. Notification subscriptions do not imply a
-muted conversation. `navigationActions`, `contextActions` and `overlays` retain
+muted conversation. `renderGroupMore` also receives whether the group is open, and
+must not read anything before it is. `navigationActions`, `contextActions` and `overlays` retain
 inbox, membership, invitation and media/dialog features. `timeline` and
 `threadTimeline` supply host pagination, errors, retries and viewport hooks.
 The adapter forwards the thread viewport ref and scroll callback to the design

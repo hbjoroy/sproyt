@@ -150,6 +150,9 @@
 }
 .kr-directory .sp-conversation-name { display: block; min-width: 0; text-align: start; }
 .kr-hash { color: var(--sp-muted); font-weight: 400; }
+/* The plus stands under the number signs, and the words under the names. */
+.kr-directory .sp-nav-more { gap: 2px; padding-inline: 13px 8px; }
+.kr-directory .sp-nav-more > svg { inline-size: 14px; block-size: 14px; }
 .kr-excerpt { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px/1.42 "Sproyt Flags", "Segoe UI",sans-serif; color: var(--sp-muted); }
 .kr-shell .kr-layout[data-resizable-panels] { position: relative; grid-template-columns: var(--sp-sidebar-width) minmax(0, 1fr); }
 @container sp-app (600px < width <= 900px) {

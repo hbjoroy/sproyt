@@ -66,7 +66,9 @@ export function ConversationMenu({ snapshot, host, open, close, onDetails, onLat
   if (!channel) return null;
   const isChannel = !channel.is_direct && !channel.is_personal;
   const notifications = snapshot.groups.flatMap(group => group.conversations).find(item => item.id === channel.id)?.notifications;
-  const circleRole = snapshot.circles.find(circle => circle.id === channel.circle_id)?.role;
+  const circle = snapshot.circles.find(item => item.id === channel.circle_id);
+  const circleRole = circle?.role;
+  const finds = isChannel && (!channel.circle_id || !!circle);
   const manages = ["owner", "moderator"].includes(channel.role);
   const managesAgents = !!owner && !!channel.circle_id && (manages
     || (channel.kind !== "private" && channel.role === "member" && ["owner", "moderator"].includes(circleRole ?? "")));
@@ -78,6 +80,8 @@ export function ConversationMenu({ snapshot, host, open, close, onDetails, onLat
   const root = panel.current?.closest(".sp-theme");
   const done = () => setDialog(null);
   return <div ref={panel} className="sp-conversation-menu" role="group" aria-label={`${isChannel ? "Kanalval" : "Samtaleval"}: ${channel.name}`}>
+    {finds && <MenuItem icon={<Icon name="hash" />} aria-label={`Byt eller finn kanal i ${circle?.name ?? "Felles"}`} onClick={act(() => host.navigateView(managementPage({ kind: "community",
+      destination: circle ? { kind: "channels", circleId: circle.id } : { kind: "global-channels" } })))}>Byt eller finn kanal</MenuItem>}
     {onLatest && <MenuItem icon={<Icon name="arrow-down" />} onClick={act(onLatest)}>Gå til siste</MenuItem>}
     {onThreads && <MenuItem icon={<Icon name="messages-square" />} detail={unread > 0 && <span aria-hidden="true">{unread > 99 ? "99+" : unread}</span>}
       aria-label={threadsLabel(unread)} onClick={act(onThreads)}>Trådar</MenuItem>}
@@ -85,7 +89,7 @@ export function ConversationMenu({ snapshot, host, open, close, onDetails, onLat
       aria-label={`${notifications.enabled ? "Slå av" : "Slå på"} varsel for ${channel.name}`} detail={notifications.enabled ? "På" : "Av"}
       onClick={() => { if (!notifications.pending) host.setChannelNotifications(channel.id, !notifications.enabled); }}>Varsel</MenuItem>
       {notifications.error && <Status tone="error">{notifications.error}</Status>}</>}
-    {(onLatest || onThreads || notifications) && <hr className="sp-menu-rule" />}
+    {(finds || onLatest || onThreads || notifications) && <hr className="sp-menu-rule" />}
     {channel.is_direct && <MenuItem icon={<Icon name="users" />} aria-label={`Medlemmer i ${snapshot.title}`} onClick={details("members")}>Om samtalen</MenuItem>}
     {channel.is_personal && <MenuItem icon={<Icon name="settings" />} onClick={details("about")}>Chatlogginnstillingar</MenuItem>}
     {isChannel && <>

@@ -2,8 +2,9 @@ import { Button, Status } from "@sproyt/ui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Reads a list when its page opens, and again when the person returns to the
- * window. A command to read it once more appears only when a reading failed. */
-export function useReading<T>(key: string, capture: () => () => boolean, read: () => Promise<T>) {
+ * window. A command to read it once more appears only when a reading failed.
+ * A list that is not on screen yet passes `null`; every other change of `revision` reads again. */
+export function useReading<T>(key: string, capture: () => () => boolean, read: () => Promise<T>, revision: string | null = "") {
   const [state, setState] = useState<{ key: string; value: T }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -19,11 +20,12 @@ export function useReading<T>(key: string, capture: () => () => boolean, read: (
     finally { if (live()) setBusy(false); }
   }, [key]);
   useEffect(() => {
+    if (revision === null) return;
     const refresh = () => void reload();
     refresh();
     window.addEventListener("focus", refresh);
     return () => { attempt.current++; window.removeEventListener("focus", refresh); };
-  }, [reload]);
+  }, [reload, revision]);
   return {
     value: state?.key === key ? state.value : undefined, reload, busy,
     failure: error && <Status tone="error">{error} <Button variant="quiet" busy={busy} onClick={() => void reload()}>Prøv igjen</Button></Status>

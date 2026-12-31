@@ -40,6 +40,7 @@ import { processTaskId, type ProcessPilotApi } from "../../process-pilot";
 import { ProcessTaskMessage } from "./process-pilot";
 import { ConversationMenu, ConversationToolbar } from "./conversation-actions";
 import { NavigationScopeActions } from "./navigation-scope-actions";
+import { MoreChannels } from "./more-channels";
 import { NewDirectMessage } from "./new-direct-message";
 import { GettingStarted } from "./getting-started";
 import type { CircleChatAgentApi } from "../../chat-agents";
@@ -779,6 +780,9 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
     renderGroupActions: group => group.id === "scope:direct" ? null : <NavigationScopeActions
       key={`${host.community.selfId() ?? ""}:${group.id}`} group={group} host={host.community}
       onNavigate={page => host.navigateView({ kind: "management", page })} />,
+    renderGroupMore: (group, open) => group.id === "scope:direct" || (group.id !== "scope:shared" && !group.circle) ? null : <MoreChannels
+      key={`${host.community.selfId() ?? ""}:${accountEpoch}:${group.id}`} group={group} channels={snapshot.channels} host={host.community} open={open}
+      onNavigate={destination => host.navigateView({ kind: "management", page: { kind: "community", destination } })} />,
     contextActions: <ConversationToolbar snapshot={snapshot} host={host} onDetails={openDetails} onLatest={goToLatest} onThreads={openThreadDirectory} />,
     roomMenu: conversationMenu,
     renderConversationAction: conversation => conversation.notifications ? <ChannelNotificationControl

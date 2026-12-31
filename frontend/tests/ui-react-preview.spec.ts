@@ -127,7 +127,7 @@ test("local React preview follows the existing runtime and returns without recon
 
   await preview.getByRole("textbox", { name: "Skriv melding" }).fill("utkast bevart gjennom førehandsvisinga");
   await (await conversationSearch(preview)).fill("finnst-ikkje");
-  await expect(preview.getByRole("tabpanel", { name: /^Kretsar/ })).toContainText("Ingen kretsar eller kanalar passar søket.");
+  await expect(preview.getByRole("tabpanel", { name: /^Kretsar/ })).toContainText("Ingen av kretsane eller kanalane dine passar søket.");
   await (await conversationSearch(preview)).fill("");
   await expect(preview.getByRole("button", { name: /^# general/i })).toBeVisible();
   await preview.getByRole("button", { name: "Innstillingar", exact: true }).click();

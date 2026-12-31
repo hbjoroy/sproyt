@@ -36,6 +36,7 @@ function setup(overrides: Partial<ConversationSnapshotSource> = {}) {
     runtime, theme: "dark", view: "detail", header: "Sprøyt", onBack() {}, onQueryChange() {}, onSelect() {}, onCloseThread() {},
     navigationActions: "Innboks og oppgåver", contextActions: "Medlemmer",
     renderGroupActions: group => group.conversations[0]?.notifications?.pending ? "Lagrar varsling" : null,
+    renderGroupMore: (group, open) => open ? `Fleire i ${group.name}` : null,
     renderConversationAction: conversation => conversation.notifications?.pending ? "Kanalvarsel ventar" : null,
     message: { formatTime: () => "22:00", renderContent: item => `media-${item.id}`,
       renderActions: item => `reaksjonar-${item.id}`, onReactionRequest() {} },
@@ -59,6 +60,8 @@ test("snapshot adapter preserves scoped composers, notifications, notices, callb
   assert.equal(conversation.unread, 2);
   assert.equal(conversation.muted, undefined);
   assert.equal(group.actions, "Lagrar varsling");
+  assert.equal(group.more?.(false), null);
+  assert.equal(group.more?.(true), `Fleire i ${group.name}`);
   assert.equal(conversation.action, "Kanalvarsel ventar");
   assert.equal(props.navigation.onSelect, host.onSelect);
   assert.equal(props.navigation.onQueryChange, host.onQueryChange);

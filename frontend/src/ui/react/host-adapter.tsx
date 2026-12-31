@@ -38,6 +38,7 @@ export interface ConversationHostBindings {
   readonly navigationFooter?: ReactNode;
   /** Includes circle membership and each channel's notification controls. */
   readonly renderGroupActions?: (group: ConversationSnapshotGroup) => ReactNode;
+  readonly renderGroupMore?: (group: ConversationSnapshotGroup, open: boolean) => ReactNode;
   readonly renderConversationAction?: (conversation: ConversationSnapshotGroup["conversations"][number]) => ReactNode;
   readonly contextActions?: ReactNode;
   readonly roomMenu?: (open: boolean, close: () => void) => ReactNode;
@@ -115,7 +116,8 @@ export function createConversationViewProps(snapshot: ConversationSnapshot, host
           excerpt: item.channel.latest_excerpt && messageExcerpt(item.channel.latest_excerpt), directActivity: item.channel.direct_activity, hidden: item.channel.hidden,
           directGroup: !!item.channel.is_direct && !item.channel.direct_user_id,
           action: host.renderConversationAction?.(item) })),
-        actions: host.renderGroupActions?.(group)
+        actions: host.renderGroupActions?.(group),
+        more: host.renderGroupMore && (open => host.renderGroupMore!(group, open))
       })),
       selectedId: channelId, query: snapshot.query, onQueryChange: host.onQueryChange,
       onSelect: host.onSelect, actions: host.navigationActions, footer: host.navigationFooter, personalShortcut: host.personalShortcut

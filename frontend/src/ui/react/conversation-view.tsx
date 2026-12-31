@@ -23,6 +23,8 @@ export interface ConversationGroup {
   readonly name: string;
   readonly conversations: readonly (Omit<Conversation, "group"> & { readonly action?: ReactNode; readonly directActivity?: import("../../types").DirectActivity | null; readonly excerpt?: string | null; readonly directGroup?: boolean; readonly hidden?: boolean })[];
   readonly actions?: ReactNode;
+  /** What the group holds beyond the conversations listed. It reads nothing until the group is open. */
+  readonly more?: (open: boolean) => ReactNode;
 }
 
 export interface ConversationNavigationProps {

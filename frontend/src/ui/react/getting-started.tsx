@@ -42,7 +42,8 @@ export type DirectoryEmptyStateProps = {
 
 /** Search emptiness does not imply that the directory itself is empty. */
 export function DirectoryEmptyState({ scope, searching, onFindChannels, onNewDirect, onInvitation, onGuide }: DirectoryEmptyStateProps) {
-  if (searching) return <div className="sp-directory-empty" role="status"><p>{scope === "circles" ? "Ingen kretsar eller kanalar passar søket." : "Ingen direktemeldingar passar søket."}</p><p>Prøv eit anna søk.</p></div>;
+  if (searching) return <div className="sp-directory-empty" role="status"><p>{scope === "circles" ? "Ingen av kretsane eller kanalane dine passar søket." : "Ingen direktemeldingar passar søket."}</p>
+    <p>{scope === "circles" ? "Kanalar du ikkje er med i, finn du nedst i kvar krets." : "Prøv eit anna søk."}</p></div>;
   return <div className="sp-directory-empty">
     <p>{scope === "circles" ? "Ingen kretsar eller kanalar enno." : "Ingen direktemeldingar enno. Start ei ny samtale."}</p>
     {scope === "circles" && <p>Ein krets samlar folk. Inne i kretsen finn du kanalar for ulike samtalar. Direktemeldingar går til valde personar.</p>}

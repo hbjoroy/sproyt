@@ -182,7 +182,7 @@ function AccountNavigation(props: NavigationProps) {
         </button>
         {!kretsrom && item.action && <div className="sp-conversation-actions">{item.action}</div>}
       </div>)}
-    </div> : <p className="sp-product-nav-empty">{group.id === directGroupId ? "Ingen direktemeldingar enno." : "Ingen kanalar i denne kretsen enno."}</p>;
+    </div> : <p className="sp-product-nav-empty">{group.id === directGroupId ? "Ingen direktemeldingar enno." : "Du er ikkje med i nokon kanal her enno."}</p>;
   }
 
   function groupSection(group: ConversationGroup) {
@@ -191,7 +191,8 @@ function AccountNavigation(props: NavigationProps) {
     const hiddenOpen = searching || hiddenOpenGroups.has(group.id);
     const preference = preferences.entries.find(entry => entry.id === group.id);
     const isCircle = group.id.startsWith("circle:");
-    const open = searching || revealedGroup === group.id || (preference?.expanded ?? selectedGroup?.id === group.id);
+    // A circle the reader is in, without a channel of theirs, has only its other channels to show.
+    const open = searching || revealedGroup === group.id || (preference?.expanded ?? (selectedGroup?.id === group.id || (!!group.more && !group.conversations.length)));
     const panelId = `${id}-group-${encodeURIComponent(group.id)}`;
     const pinLimit = !preference?.pinned && preferences.entries.filter(entry => entry.pinned).length >= MAX_PINNED_CIRCLES;
     const saving = saved.ownerId === props.ownerId && saved.pending.includes(group.id.slice("circle:".length));
@@ -217,7 +218,7 @@ function AccountNavigation(props: NavigationProps) {
           <GroupFavoriteContext.Provider value={isCircle && kretsrom ? favorite : null}>{group.actions}</GroupFavoriteContext.Provider></div>}
       </div>
       <div id={panelId} hidden={!open}>
-        {(visible.conversations.length > 0 || hidden.conversations.length === 0) && rows(visible)}
+        {(visible.conversations.length > 0 || (hidden.conversations.length === 0 && (searching || !group.more))) && rows(visible)}
         {hidden.conversations.length > 0 && <div className="sp-product-nav-others">
           <button type="button" className="sp-product-nav-disclosure" aria-expanded={hiddenOpen} aria-controls={`${panelId}-hidden`}
             aria-disabled={searching || undefined}
@@ -231,6 +232,7 @@ function AccountNavigation(props: NavigationProps) {
           </button>
           <div id={`${panelId}-hidden`} hidden={!hiddenOpen}>{rows(hidden)}</div>
         </div>}
+        {group.more?.(open && !searching)}
       </div>
     </section>;
   }
@@ -321,7 +323,8 @@ function AccountNavigation(props: NavigationProps) {
       {sharedGroups.length + circles.length === 0 && hiddenCount === 0 && <DirectoryEmptyState scope="circles" searching={searching} onFindChannels={props.onFindChannels} onInvitation={props.onInvitation}
         onGuide={kretsrom ? props.onGuide : undefined} />}
       {sharedGroups.length + circles.length > 0 && hiddenCount === 0 && !searching && [...sharedGroups, ...circles].every(group => !group.conversations.length)
-        && <p className="sp-product-nav-empty">Ingen kanalar enno. Opne menyen ved ein krets for å finne eller opprette ein kanal.</p>}
+        && ![...sharedGroups, ...circles].some(group => group.more)
+        && <p className="sp-product-nav-empty">Du er ikkje med i nokon kanal enno. Opne menyen ved ein krets for å finne eller opprette ein kanal.</p>}
       </>}
     </div>
     <div role="tabpanel" id={`${id}-direct-panel`} aria-labelledby={`${id}-direct-tab`} hidden={scope !== "direct"}>
