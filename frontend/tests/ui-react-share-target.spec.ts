@@ -222,7 +222,7 @@ test("worker never acknowledges failed file storage and rejects unsupported shar
     expect(await staleCapture).toContain("Innlogginga vart endra");
     expect(await page.evaluate(async () => (await globalThis.SproytShareInbox.list("actor")).some(item => item.text === "Before failed logout cleanup"))).toBe(false);
     expect(await page.evaluate(() => globalThis.SproytShareInbox.list("another-account"))).toEqual([]);
-  } finally { await page.goto("about:blank"); await new Promise<void>(resolve => server.close(() => resolve())); }
+  } finally { await page.goto("about:blank"); await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }); }
 });
 
 async function conversations(page: Page, actor: () => string, sends: any[], acknowledgements: Array<() => void>) {
@@ -375,5 +375,5 @@ test("real share worker persists multipart through login, preserves drafts, isol
     expect(await page.evaluate(() => (globalThis as any).pendingCapture)).toBe(503);
     expect(await second.evaluate(async helperUrl => { const { shareInbox } = await import(helperUrl); return await shareInbox.list("actor"); }, helperUrl)).toEqual([]);
     await second.close();
-  } finally { held.forEach(response => response.end()); await page.goto("about:blank"); await new Promise<void>(resolve => server.close(() => resolve())); }
+  } finally { held.forEach(response => response.end()); await page.goto("about:blank"); await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }); }
 });

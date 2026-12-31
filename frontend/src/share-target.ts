@@ -40,6 +40,7 @@ export function createShareTarget(options: {
   const localDrafts = new Map<string, { text: string; channelId: string }>();
   const editWrites = new Map<string, Promise<void>>();
   let shareIds = new Set<string>();
+  const confirmed = new Set<string>();
   const listeners = new Set<() => void>();
   const publish = (next: Partial<ShareState>) => { state = { ...state, ...next }; listeners.forEach(listener => listener()); };
   const refresh = async () => {
@@ -80,7 +81,7 @@ export function createShareTarget(options: {
     canReplay(requestId: string) { return !state.receipts.some(item => item.id === requestId && item.rejected); },
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     refresh,
-    clear() { epoch++; identityEpoch++; shareIds.clear(); localDrafts.clear(); publish({ receipts: [], busy: false, error: "", notice: "", loading: false, loadError: "" }); },
+    clear() { epoch++; identityEpoch++; shareIds.clear(); confirmed.clear(); localDrafts.clear(); publish({ receipts: [], busy: false, error: "", notice: "", loading: false, loadError: "" }); },
     edit(id: string, channelId: string, text: string): Promise<void> {
       const user = options.user(); if (!user) return Promise.resolve();
       const writeEpoch = identityEpoch;
@@ -140,12 +141,15 @@ export function createShareTarget(options: {
       publish({ receipts: state.receipts.map(item => item.id === id ? { ...item, rejected: false } : item) });
       await inbox.owned(id, user, generation);
       if (user !== options.user()) throw new Error("Innlogginga vart endra. Meldinga er ikkje send frå denne økta.");
+      // An earlier attempt can be confirmed while this one is on its way. It is sent; accepted() tells so.
+      if (confirmed.has(admission.requestId)) { await options.drop(admission.requestId); return; }
       options.dispatch(admission);
       publish({ notice: "Delinga er lagd i sendekøen. Ho blir stadfesta når tenesta svarar." });
     }); },
     async accepted(requestId: string) {
       const item = state.receipts.find(receipt => receipt.admission?.requestId === requestId);
       if (!item || !item.owner) return false;
+      confirmed.add(requestId);
       await inbox.finish(item.id, item.owner, await inbox.generation());
       await refresh(); publish({ notice: "Delinga er send." }); return true;
     },

@@ -10,7 +10,7 @@ function fixture() {
   let generationReads = 0, generationGate: Promise<void> | undefined, resumeGeneration: (() => void) | undefined;
   let item: ShareReceipt = { id: "request", owner: user, generation, createdAt: 1, text: "Delt tekst", file: new File(["image"], "original.png", { type: "image/png" }), admission: null, done: null };
   const enqueued: ShareAdmission[] = [], dispatched: ShareAdmission[] = [];
-  let uploads = 0;
+  let uploads = 0, whileEnqueued: (() => Promise<unknown>) | undefined;
   const inbox = {
     identity: async () => { if (failIdentity) throw new Error("Offline identity"); return user; }, generation: async () => { if (++generationReads === 1) await generationGate; return generation; },
     list: async (owner: string) => { if (failList) throw new Error("Share storage unavailable"); return item.owner === owner ? [item] : []; },
@@ -27,12 +27,13 @@ function fixture() {
     discard: async () => { if (item.admission && !item.rejected) throw new Error("Ambiguous"); item = { ...item, done: 1 }; }, logout: async () => { generation = String(Number(generation) + 1); }
   } as unknown as ShareInbox;
   const make = () => createShareTarget({ user: () => user, upload: async () => { uploads++; await uploadGate; if (switchDuringUpload) user = "other"; return { id: "media", contentType: "image/png", originalFilename: "original.png" }; },
-    enqueue: async admission => { if (failEnqueue) throw new Error("Quota"); enqueued.push(admission); },
+    enqueue: async admission => { if (failEnqueue) throw new Error("Quota"); enqueued.push(admission); await whileEnqueued?.(); },
     drop: async () => { enqueued.length = 0; },
     dispatch: admission => { assert.equal(target.isShare(admission.requestId), true); dispatched.push(admission); }
   }, inbox);
   let target = make();
   return { get target() { return target; }, get item() { return item; }, get uploads() { return uploads; }, enqueued, dispatched,
+    whileEnqueued(action: () => Promise<unknown>) { whileEnqueued = action; },
     failEnqueue(value: boolean) { failEnqueue = value; }, failIdentity(value: boolean) { failIdentity = value; },
     switchDuringUpload() { switchDuringUpload = true; },
     failEdit(value: boolean) { failEdit = value; }, failList(value: boolean) { failList = value; },
@@ -78,6 +79,16 @@ test("share handoff freezes admission before enqueue and preserves the blob on q
   // A receipt retained after outbox-delete failure still identifies a replay
   // as a share and never lets it clear an unrelated channel draft.
   f.reload(); await f.target.refresh(); assert.equal(f.target.isShare("request"), true);
+});
+
+test("an earlier attempt confirmed during a retry stays sent and is not dispatched again", async () => {
+  const f = fixture(); await f.target.refresh();
+  await f.target.send("request", "channel", "Text");
+  assert.match(f.target.getSnapshot().notice, /lagd i sendekøen/); assert.equal(f.dispatched.length, 1);
+  f.whileEnqueued(() => f.target.accepted("request"));
+  await f.target.send("request", "channel", "Text");
+  assert.equal(f.target.getSnapshot().notice, "Delinga er send."); assert.equal(f.target.getSnapshot().receipts.length, 0);
+  assert.equal(f.dispatched.length, 1); assert.equal(f.enqueued.length, 0);
 });
 
 test("identity network failure never becomes anonymous or sends; switching accounts hides the original receipt", async () => {
