@@ -239,3 +239,14 @@ for (const width of [320, 390]) {
     await expect(preview.getByRole("heading", { name: "Innstillingar", exact: true })).toBeVisible();
   });
 }
+
+test("the bell in the channel promises a notification only when this device gets one", async ({ page }) => {
+  await setup(page, { permission: "granted", subscription: true });
+  await page.route("**/api/v1/channels/*/notifications**", route => route.fulfill({ status: 204 }));
+  await page.goto("/?participant=device-owner-a&ui=react");
+  const app = page.locator("#sproyt-react-preview");
+  await expect(app.getByRole("textbox", { name: "Skriv melding", exact: true })).toBeEnabled();
+  await app.getByRole("button", { name: /^Slå på varsel for / }).click();
+  await expect(app.locator(".kr-bell-note")).toHaveText(/^Du får varsel om alle nye meldingar i #/);
+  await expect(app.getByRole("button", { name: "Ordne varsel", exact: true })).toHaveCount(0);
+});

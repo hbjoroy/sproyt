@@ -14,6 +14,13 @@
 .kr-room-name > .sp-line-icon { inline-size: 16px; block-size: 16px; color: var(--sp-muted); }
 .kr-room-name > strong { flex: none; max-width: 16rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .kr-room-name > .kr-room-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kr-bell { flex: none; position: relative; margin-inline-start: -10px; }
+/* The colour and the missing stroke say "on"; a frame would shout beside the name. */
+.sp-theme[data-design=kretsrom] .kr-bell .sp-channel-notification-toggle[aria-pressed=true] { color: var(--kr-leaf); border-color: transparent; box-shadow: none; }
+.kr-bell .sp-channel-notification-toggle[aria-pressed=true] path { fill: currentColor; }
+.kr-bell-note { position: absolute; z-index: 20; inset: calc(100% + 4px) auto auto 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; width: max-content; max-width: min(20rem, calc(100vw - 24px)); padding: 4px 4px 4px 14px; background: var(--sp-canvas); color: var(--sp-ink); border: 1px solid var(--sp-line); border-radius: var(--sp-radius-control); box-shadow: var(--sp-shadow-popover, 0 8px 24px rgb(0 0 0 / .16)); }
+.kr-bell-note p { margin: 0; padding-block: 8px; color: var(--sp-ink); }
+.kr-bell-note > [data-variant=primary] { grid-column: 1 / -1; justify-self: start; margin-block-end: 8px; }
 .kr-room-tabs { display: flex; flex: 1 1 0; justify-content: flex-end; min-width: 0; }
 .kr-room-tabs .sp-channel-navigation { flex: 1 1 0; flex-direction: row-reverse; justify-content: flex-start; padding: 0; border: 0; }
 .kr-room-tabs .sp-channel-tabs > button { min-height: 51px; border-block-end-width: 3px; }
@@ -101,6 +108,8 @@
   .kr-shell[data-view=detail] .kr-directory .sp-product-nav-tabs > button { padding-inline: 10px; }
   .kr-room-header { flex-wrap: wrap; gap: 0; min-height: 48px; padding-inline-start: 4px; }
   .kr-room-heading { flex: 1; }
+  .kr-bell { margin: 0 4px 0 0; }
+  .kr-bell-note { inset-inline: auto 4px; }
   .kr-room-name { display: grid; grid-template-columns: minmax(0, auto) 16px; justify-content: start; gap: 0 6px; min-height: 48px; margin: 0; align-content: center; line-height: 1.25; }
   .kr-room-name > strong { grid-column: 1 / -1; max-width: none; font-size: var(--sp-type-help); }
   .kr-room-name { max-width: 100%; }

@@ -22,6 +22,9 @@
 @media (pointer: coarse) { .sp-status-choice { min-block-size: 44px; } }
 .sp-notification-page, .sp-appearance-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-space-5); max-inline-size: var(--sp-form-width); }
 :is(.sp-notification-page, .sp-appearance-page) > * { margin-block: 0; }
+.sp-notification-page .sp-section > .sp-section { gap: 0; margin-block: var(--sp-space-3) 0; }
+.sp-notification-page .sp-section > .sp-section > h4 { color: var(--sp-text); }
+.sp-mention-option { flex: 1; min-width: 0; text-align: start; overflow-wrap: anywhere; }
 .sp-device-state {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-space-2) var(--sp-space-3);
   padding: var(--sp-space-3) var(--sp-space-4); border-radius: var(--sp-radius-control); background: var(--sp-wash);
@@ -39,7 +42,6 @@
 .sp-conversation-actions { display: contents; }
 .sp-channel-notification-toggle { min-width: var(--sp-target); padding-inline: .55rem; }
 .sp-sproyt-brand-action.sp-button { display: none; }
-.sp-bell-icon { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sp-conversation-row > .sp-conversation-actions > .sp-status {
   grid-column: 1 / -1;
   display: flex;

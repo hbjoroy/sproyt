@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { replyInThread } from "./support/conversation";
 
@@ -130,6 +131,40 @@ test("mention arrows and Enter select before sending, Tab replaces at cursor, Es
   await reply.press("Enter");
   await expect.poll(() => sends).toEqual(["@mention-a", "Svar @mention-brita"]);
   await expect(thread.getByText("Svar @mention-brita", { exact: true })).toBeVisible();
+});
+
+test("somebody outside the channel is marked in the picker and in the draft, and a full stop does not lose the mention", async ({ page, request }) => {
+  const suffix = randomUUID().slice(0, 8), owner = `eigar-${suffix}`, inside = `omtale-inne-${suffix}`, outside = `omtale-borte-${suffix}`;
+  const command = async (participant: string, type: string, payload?: unknown) => {
+    const result = await (await request.post(`/api/v1/commands?participant=${participant}`, {
+      data: { protocol: "sproyt.chat.v1", request_id: randomUUID(), type, ...(payload === undefined ? {} : { payload }) } })).json();
+    expect(result.type, JSON.stringify(result)).not.toBe("error");
+    return result.payload;
+  };
+  for (const participant of [owner, inside, outside]) expect((await request.get(`/api/v1/me/emojis?participant=${participant}`)).ok()).toBeTruthy();
+  const circle = (await command(owner, "create_circle", { slug: `omtale-${suffix}`, name: "Omtalelaget" })).circle.id;
+  const channel = (await command(owner, "create_channel", { slug: `turar-${suffix}`, name: "Turar", kind: "public", circle_id: circle })).channel.id;
+  for (const participant of [inside, outside]) {
+    const invitation = await command(owner, "create_circle_invitation", { circle_id: circle });
+    await command(participant, "accept_circle_invitation", { token: invitation.token ?? invitation.invitation?.token });
+  }
+  await command(inside, "join_channel", { channel: { type: "id", value: channel } });
+  await page.goto(`/?participant=${owner}&ui=react&channel=${channel}`);
+  const preview = page.locator("#sproyt-react-preview"), input = preview.getByRole("textbox", { name: "Skriv melding", exact: true });
+  await expect(input).toBeEnabled();
+  await input.fill("Hei @omtale-");
+  // Those who are told come first; the other one says so before the name is chosen.
+  await expect(preview.getByRole("option")).toHaveText([new RegExp(`^${inside} · @${inside}\\s*$`), new RegExp(`^${outside} · @${outside}\\s+· ikkje med i kanalen$`)]);
+  await preview.getByRole("option").last().click();
+  await expect(input).toHaveValue(`Hei @${outside} `);
+  const notice = preview.getByText(`${outside} er ikkje med i kanalen og får ikkje varsel om dette.`, { exact: true });
+  await expect(notice).toBeVisible();
+  await input.fill(`Dette gjeld (@${inside}).`);
+  await expect(notice).toHaveCount(0);
+  await input.press("Enter");
+  await expect(input).toHaveValue("");
+  await expect.poll(async () => (await command(inside, "list_mentions")).mentions.length).toBe(1);
+  expect((await command(outside, "list_mentions")).mentions).toEqual([]);
 });
 
 test("DM expansion requires confirmation and preserves the original private draft", async ({ page, context }) => {

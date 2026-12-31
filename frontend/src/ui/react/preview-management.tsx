@@ -37,7 +37,7 @@ const processMembershipScope = (snapshot: ConversationSnapshot, circleId: string
 
 /** A single controlled destination, with a local fallback for standalone previews.
  * Opening this directory creates no invitation, credential or process. */
-export function PreviewManagement({ snapshot, capabilities, settings, community, advanced, chatAgents, appUpdate, captureUpdatePosition, target, onNavigate, onBack, onSelectChannel, onRetryDirectory, appearanceContent, appearanceSummary, helpContent, hideTrigger = false, focusMemberAction = false, channelNotificationsFor, threadPreviews, onRetryThreadSummaries, onOpenThread }: {
+export function PreviewManagement({ snapshot, capabilities, settings, community, advanced, chatAgents, appUpdate, captureUpdatePosition, target, onNavigate, onBack, onSelectChannel, onRetryDirectory, appearanceContent, appearanceSummary, helpContent, hideTrigger = false, focusMemberAction = false, channelNotificationsFor, setChannelNotifications, threadPreviews, onRetryThreadSummaries, onOpenThread }: {
   snapshot: ConversationSnapshot;
   capabilities: { agent: boolean; heart: boolean };
   settings: PreviewSettingsHost;
@@ -57,6 +57,7 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
   hideTrigger?: boolean;
   focusMemberAction?: boolean;
   channelNotificationsFor?: (channelId: string) => ChannelNotifications | undefined;
+  setChannelNotifications?: (channelId: string, enabled: boolean) => void;
   threadPreviews?: ThreadPreviewApi;
   onRetryThreadSummaries?: () => void;
   onOpenThread?: (channelId: string, rootId: string) => void;
@@ -283,7 +284,8 @@ export function PreviewManagement({ snapshot, capabilities, settings, community,
         admitted={() => agentScopeCurrent(circle.id, accessEpoch)
           && processMembershipScope(latestSnapshot.current, circle.id) === processMembership} /> : undefined} />}
     {isDirectory && available && <CircleDirectory key={`${selfId}:${activeKey}`} onRetry={onRetryDirectory} invitationOnly={active?.kind === "community" && active.destination.kind === "accept-invitation"} snapshot={snapshot} host={community} onClose={close} row={row} />}
-    {active && available && (active.kind === "profile" || active.kind === "notifications") && <PreviewSettingsPage key={`${selfId}:${active.kind}`} kind={active.kind} host={settings} onClose={close} />}
+    {active && available && (active.kind === "profile" || active.kind === "notifications") && <PreviewSettingsPage key={`${selfId}:${active.kind}`} kind={active.kind} host={settings} onClose={close}
+      {...(setChannelNotifications ? { channels: { groups: snapshot.notificationGroups, onChange: setChannelNotifications } } : {})} />}
     {threadChannelId && available && threadPreviews && selfId &&
       <ThreadDirectory key={`${selfId}:${threadChannelId}`} owner={selfId} channelId={threadChannelId}
         channelName={snapshot.channels.find(channel => channel.id === threadChannelId)?.name ?? "Samtale"}

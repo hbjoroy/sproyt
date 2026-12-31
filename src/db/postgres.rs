@@ -29,6 +29,7 @@ use crate::domain::{
     PrepareEnrollmentInvitation, PresenceLease, RenameCircle, RepositoryError, RepositoryFuture,
     SavedStatus, SendMessage, SetCircleMemberRole, UpdateChannelDescription, User, UserId,
     UserProfile, UserTask, enrollment_email_hash, enrollment_token_hash, generate_enrollment_token,
+    mentioned_handles,
 };
 use crate::integration::{
     AlertState, DeliveryResult, GRAFANA_PROVIDER, IncomingAlert, IncomingReport, IntegrationFuture,
@@ -4470,7 +4471,7 @@ async fn persist_mentions_postgres(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     message: &ChatMessage,
 ) -> Result<(), RepositoryError> {
-    let requested = mention_handles(message.body.as_str());
+    let requested = mentioned_handles(message.body.as_str());
     if requested.is_empty() {
         return Ok(());
     }
@@ -4483,7 +4484,7 @@ async fn persist_mentions_postgres(
     .map_err(sql_error)?;
     for row in rows {
         let handle: Option<String> = row.try_get("handle").map_err(storage)?;
-        if handle.is_some_and(|handle| requested.contains(&mention_handle(&handle))) {
+        if handle.is_some_and(|handle| requested.contains(&handle.to_lowercase())) {
             sqlx::query("insert into message_mentions(message_id,mentioned_user_id) values($1,$2) on conflict(message_id,mentioned_user_id) do nothing")
                 .bind(*message.id.as_uuid())
                 .bind(row.try_get::<uuid::Uuid, _>("id").map_err(storage)?)
@@ -4493,22 +4494,6 @@ async fn persist_mentions_postgres(
         }
     }
     Ok(())
-}
-
-fn mention_handles(body: &str) -> std::collections::HashSet<String> {
-    body.split_whitespace()
-        .filter_map(|word| word.strip_prefix('@'))
-        .map(mention_handle)
-        .filter(|handle| !handle.is_empty())
-        .collect()
-}
-
-fn mention_handle(value: &str) -> String {
-    value
-        .chars()
-        .filter(|character| character.is_alphanumeric() || matches!(character, '_' | '-' | '.'))
-        .flat_map(char::to_lowercase)
-        .collect()
 }
 
 fn inbox_mention(row: PgRow) -> Result<InboxMention, RepositoryError> {

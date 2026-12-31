@@ -18,6 +18,8 @@ import type { ChannelEvent } from "../../channel-events";
 import { eventContextWhen, messageWithEventContext } from "./event-composer-context";
 import eventContextCss from "./event-composer-context.css";
 import { emojiToken, findEmoji, type EmojiChoice } from "../../emoji-completion";
+import { mentionedHandles } from "../../mentions";
+import { useReading } from "./use-reading";
 
 export interface PreviewMention {
   readonly id: string;
@@ -43,10 +45,18 @@ export interface PreviewComposerHost {
   readonly agentLocations: AgentLocationApi;
 }
 
+function unreachedText(names: readonly string[]): string {
+  const people = names.length > 3 ? `${names.slice(0, 2).join(", ")} og ${names.length - 2} til`
+    : names.length > 1 ? `${names.slice(0, -1).join(", ")} og ${names.at(-1)}` : names[0]!;
+  return `${people} er ikkje med i kanalen og får ikkje varsel om dette.`;
+}
+
 /** Host state owns drafts and delivery; selection and transient suggestions
  * belong to the visible field. Hidden legacy fields never receive key events. */
-export function PreviewComposer({ host, target }: {
+export function PreviewComposer({ host, target, members: readMembers }: {
   host: PreviewComposerHost; target: ComposerTarget;
+  /** The people in the channel. Only they are told when somebody mentions them. */
+  members?: (channelId: string) => Promise<readonly { readonly id: string }[]>;
 }) {
   const eventReferences = useEventReferences();
   const circleEmoji = useCircleEmoji();
@@ -125,8 +135,15 @@ export function PreviewComposer({ host, target }: {
     setCaret(element.selectionStart === element.selectionEnd ? element.selectionStart : null);
   };
   const match = !dismissed && !composing.current && caret !== null
-    ? state.value.slice(0, caret).match(/(?:^|\s)@([\p{L}\p{N}_.-]*)$/u) : null;
+    ? state.value.slice(0, caret).match(/(?:^|[\s(["'«*])@([\p{L}\p{N}_.-]*)$/u) : null;
   const query = match?.[1]?.toLocaleLowerCase();
+  // Read when the first "@" appears in a draft. Until the answer is here nobody is said to be missing.
+  const channelId = useRef(target.channelId); channelId.current = target.channelId;
+  const members = useReading(target.channelId, () => { const id = target.channelId; return () => channelId.current === id; },
+    async () => new Set((await readMembers!(target.channelId)).map(person => person.id)), readMembers && state.value.includes("@") ? "" : null).value;
+  const absent = (person: PreviewMention) => !!members && !person.expandsDirect && !person.eventCode && !members.has(person.id);
+  const handles = members && mentionedHandles(state.value);
+  const unreached = handles?.size ? host.mentionCandidates(target).filter(person => absent(person) && handles.has(person.handle.toLowerCase())) : [];
   const emojiFound = !dismissed && !composing.current ? emojiToken(state.value, caret) : null;
   // A name written in full is already the circle's emoji, so Enter sends it.
   const emojiWritten = emojiFound && state.value.slice(emojiFound.start, emojiFound.end);
@@ -153,8 +170,8 @@ export function PreviewComposer({ host, target }: {
       .sort((left, right) => left.title.localeCompare(right.title)).slice(0, 12)
       .map(event => ({ id: event.id, name: event.title, handle: event.code, eventCode: event.code, expandsDirect: false }))
     : query === undefined ? [] : host.mentionCandidates(target)
-    .filter(person => person.handle.toLocaleLowerCase().startsWith(query))
-    .sort((left, right) => left.name.localeCompare(right.name));
+    .filter(person => [person.handle, person.name, ...person.name.split(/[\s-]+/u)].some(name => name.toLocaleLowerCase().startsWith(query)))
+    .sort((left, right) => Number(absent(left)) - Number(absent(right)) || left.name.localeCompare(right.name));
   const suggestionCount = emojiMatches.length || matches.length;
   const selectedIndex = Math.min(selected, Math.max(0, suggestionCount - 1));
   const restoreCaret = () => {
@@ -325,9 +342,11 @@ export function PreviewComposer({ host, target }: {
           {matches.map((person, index) => <Button key={person.id} id={`${listId}-${index}`} role="option"
             aria-selected={index === selectedIndex} onPointerDown={event => event.preventDefault()}
             onClick={() => selectMention(person)}>
-            {person.name} · {person.eventCode ? "#arr:" : "@"}{person.handle}{person.expandsDirect ? " · Ny gruppesamtale" : ""}
+            <span className="sp-mention-option">{person.name} · {person.eventCode ? "#arr:" : "@"}{person.handle}{person.expandsDirect ? " · Ny gruppesamtale" : ""}
+              {absent(person) && <span className="sp-muted"> · ikkje med i kanalen</span>}</span>
           </Button>)}
         </div>}
+        {unreached.length > 0 && matches.length === 0 && <Status>{unreachedText(unreached.map(person => person.name))}</Status>}
         {(state.media.length > 0 || state.uploadStatus) && <PreviewAttachments reviews={reviews.results} media={state.media} status={state.uploadStatus}
           busy={state.busy || state.disabled} onRemove={id => host.removeMedia(target, id)} />}
       </>}

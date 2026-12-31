@@ -8,6 +8,7 @@ import type { ViewTarget } from "../../view-history";
 import { useActionMenu } from "./action-menu";
 import { AgentLocationSharingDialog } from "./agent-location-sharing";
 import { LeaveChannel } from "./channel-page";
+import { channelNotification } from "./channel-bell";
 import { Icon } from "./icons";
 import { PreviewCommunity, type CommunityHost } from "./preview-community";
 import { ProcessPilotChannelAction } from "./process-pilot";
@@ -65,7 +66,7 @@ export function ConversationMenu({ snapshot, host, open, close, onDetails, onLat
   useEffect(() => { setDialog(null); }, [owner, channel?.id, channel?.role]);
   if (!channel) return null;
   const isChannel = !channel.is_direct && !channel.is_personal;
-  const notifications = snapshot.groups.flatMap(group => group.conversations).find(item => item.id === channel.id)?.notifications;
+  const notifications = channelNotification(snapshot, channel.id);
   const circle = snapshot.circles.find(item => item.id === channel.circle_id);
   const circleRole = circle?.role;
   const finds = isChannel && (!channel.circle_id || !!circle);

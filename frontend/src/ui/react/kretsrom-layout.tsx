@@ -15,6 +15,7 @@ interface Props {
   roomId?: string | null;
   backLabel: string;
   onBack(): void;
+  action?: ReactNode;
   menu?: (open: boolean, close: () => void) => ReactNode;
   children: ReactNode;
 }
@@ -49,6 +50,7 @@ export function KretsromLayout(props: Props) {
         </h1>
         <div ref={menu.panel} id={menuId} popover="auto" className="sp-menu sp-action-menu" onKeyDown={menu.onKeyDown}
           onToggle={menu.onToggle}>{props.menu?.(menu.open, menu.close)}</div>
+        {props.action}
         <div className="kr-room-tabs" ref={setTabs} />
       </header>}><div className="kr-reading-area"><div className="kr-reading-column">{props.children}</div>
         <div className="kr-workshop-host" hidden={!props.showRoom} ref={setWorkshop} /></div></KretsromShell>

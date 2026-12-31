@@ -36,7 +36,12 @@ test("notification priority is stable within each scope, independent of unread a
     [["shared-on", "shared-muted"], ["one-on-a", "one-on-b", "one-muted"], ["two-muted"], ["orphan-on", "orphan-muted"], ["dm-a", "dm-b"]]);
   assert.equal(snapshot.selection.channelId, "one-muted");
   assert.deepEqual(channels.map(item => item.id), before);
-  assert.deepEqual(projectConversationSnapshot({ ...state, query: "one-on-b" }).groups.flatMap(group => group.conversations.map(item => item.id)), ["one-on-b"]);
+  const searched = projectConversationSnapshot({ ...state, query: "one-on-b" });
+  assert.deepEqual(searched.groups.flatMap(group => group.conversations.map(item => item.id)), ["one-on-b"]);
+  // The page with every switch keeps its order and is not narrowed by the search in the side list.
+  for (const listed of [snapshot, searched]) assert.deepEqual(listed.notificationGroups.map(group => [group.id, group.channels.map(item => `${item.id}:${item.enabled}`)]),
+    [["scope:shared", ["shared-muted:false", "shared-on:true"]], ["circle:one", ["one-muted:false", "one-on-a:true", "one-on-b:true"]],
+      ["circle:two", ["two-muted:false"]], ["circle:orphan", ["orphan-muted:false", "orphan-on:true"]]]);
 });
 
 test("deleted roots keep tombstones internally and retain navigation until loaded replies prove it empty", () => {

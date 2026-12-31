@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { useEditorialEdition } from "./support/edition";
 import { openChannelMenu } from "./support/channel-menu";
+import { destinationSurface } from "./support/destination-surface";
 
 test("quiet bells reorder only their scope after success while preserving focus, selection and draft", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -52,7 +53,7 @@ test("quiet bells reorder only their scope after success while preserving focus,
     expect(await enabled.evaluate(style)).toEqual(await muted.evaluate(style));
     expect(await enabled.evaluate(element => getComputedStyle(element).boxShadow)).toBe("none");
   }
-  expect(await enabled.locator("path").count()).toBe(1); expect(await muted.locator("path").count()).toBe(2);
+  expect(await enabled.locator("path").count()).toBe(2); expect(await muted.locator("path").count()).toBe(4);
   const subscriptions = commands.filter(command => command === "subscribe_channel").length;
   await enabled.click();
   await expect(group.getByRole("alert")).toContainText("Try again");
@@ -99,7 +100,8 @@ for (const edition of ["Kretsrom", "editorial"] as const) test(`${edition} chang
   } else if (await preview.locator(".sp-sproyt-brand-action").isVisible()) {
     await preview.getByRole("button", { name: "Samtalar", exact: true }).click();
   }
-  const toggle = preview.getByRole("button", { name: /Slå (?:på|av) varsel for general/i });
+  const toggle = (edition === "Kretsrom" ? preview.getByRole("group", { name: /^Kanalval:/ }) : preview)
+    .getByRole("button", { name: /Slå (?:på|av) varsel for general/i });
   await expect(toggle).toBeVisible();
   const initial = await toggle.getAttribute("aria-pressed");
   const expectedMethod = initial === "true" ? "DELETE" : "PUT";
@@ -119,4 +121,49 @@ for (const edition of ["Kretsrom", "editorial"] as const) test(`${edition} chang
   await expect(error).toHaveCount(0);
   await expect(toggle).toHaveAttribute("aria-pressed", initial === "true" ? "false" : "true");
   expect(methods).toEqual([expectedMethod, expectedMethod]);
+});
+
+for (const [size, width] of [["phone", 390], ["desktop", 1280]] as const) test(`the bell beside the channel name takes one tap and says what is still missing on a ${size}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  const participant = `channel-bell-${size}-${Date.now()}`, methods: string[] = [];
+  await page.route("**/api/v1/channels/*/notifications**", route => {
+    methods.push(route.request().method());
+    return methods.length === 1 ? route.fulfill({ status: 503, contentType: "text/plain", body: "Mellombels utilgjengeleg" }) : route.continue();
+  });
+  await page.goto(`/?participant=${participant}&ui=react`);
+  const preview = page.locator("#sproyt-react-preview"), composer = preview.getByRole("textbox", { name: "Skriv melding", exact: true });
+  await expect(composer).toBeEnabled();
+  await composer.fill("utkastet står");
+  const bell = preview.getByRole("button", { name: /^Slå (på|av) varsel for general$/i }), note = preview.locator(".kr-bell-note");
+  await expect(bell).toHaveAttribute("aria-pressed", "false");
+  await bell.click();
+  await expect(note).toContainText("Mellombels utilgjengeleg");
+  await expect(bell).toHaveAttribute("aria-pressed", "false");
+  await note.getByRole("button", { name: "Prøv igjen", exact: true }).click();
+  await expect(bell).toHaveAttribute("aria-pressed", "true");
+  // The channel is on, but this browser is not signed up, so silence would be a riddle.
+  await expect(note).toContainText("men denne eininga får ikkje varsel enno");
+  const box = (await note.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(width);
+  await note.getByRole("button", { name: "Ordne varsel", exact: true }).click();
+  const settings = destinationSurface(preview, "Varsel", true), general = settings.getByRole("region", { name: "Felles", exact: true }).getByRole("switch", { name: /^#general$/i });
+  await expect(general).toBeChecked();
+  await general.click();
+  await expect(general).not.toBeChecked();
+  await settings.getByRole("switch", { name: "Varsel frå Sprøyt", exact: true }).click();
+  await expect(general).toBeDisabled();
+  await page.goto(`/?participant=${participant}&ui=react`);
+  await expect(composer).toBeEnabled();
+  await expect(bell).toHaveAttribute("aria-pressed", "false");
+  await bell.click();
+  await expect(note).toContainText("men varsel frå Sprøyt er slått av på kontoen din");
+  await note.getByRole("button", { name: "Lukk meldinga om varsel", exact: true }).click();
+  await expect(note).toHaveCount(0);
+  await bell.click();
+  await expect(note).toContainText("Du får ikkje lenger varsel om alle meldingar i #");
+  await expect(bell).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(note).toHaveCount(0);
+  await expect(composer).toHaveValue("utkastet står");
+  expect(methods).toEqual(["PUT", "PUT", "DELETE", "PUT", "DELETE"]);
 });

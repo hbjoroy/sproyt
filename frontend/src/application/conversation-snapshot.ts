@@ -51,6 +51,14 @@ export interface ConversationSnapshotGroup {
   readonly conversations: readonly ConversationEntry[];
 }
 
+/** The channels a person can be notified about, by circle. The order never follows the choice,
+ * so a switch stays where it was, and the search in the side list does not hide any. */
+export interface NotificationGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly channels: readonly (NonNullable<ConversationEntry["notifications"]> & { readonly id: string; readonly name: string })[];
+}
+
 function copyMessage(message: ChatMessage): Readonly<ChatMessage> {
   return Object.freeze({ ...message });
 }
@@ -78,6 +86,7 @@ export function projectConversationSnapshot(source: ConversationSnapshotSource) 
   const matches = (text: string) => !query || text.toLocaleLowerCase().includes(query);
   const groups: ConversationSnapshotGroup[] = [];
   const channelChoices: Readonly<{ id: string; name: string; role: Channel["role"] }>[] = [];
+  const notificationGroups: NotificationGroup[] = [];
   const appendGroup = (id: string, name: string, circle: Readonly<Circle> | null, members: readonly Channel[]) => {
     const allConversations = members.map(channel => {
       const label = channel.is_direct ? source.directChannelLabel(channel) : `# ${channel.name}`;
@@ -92,6 +101,9 @@ export function projectConversationSnapshot(source: ConversationSnapshotSource) 
     });
     // Destination pickers must not inherit the sidebar's current search.
     channelChoices.push(...allConversations.map(item => Object.freeze({ id: item.id, name: `${name} · ${item.name}`, role: item.channel.role })));
+    const notified = allConversations.flatMap(({ channel, notifications }) => notifications && !channel.is_personal
+      ? [Object.freeze({ id: channel.id, name: channel.name, ...notifications })] : []);
+    if (notified.length) notificationGroups.push(Object.freeze({ id, name, channels: Object.freeze(notified) }));
     const conversations = allConversations.filter(item => matches(`${item.name} ${name}`))
       // Stable partition within the existing scope. Notification preference is
       // independent of unread counts, selection, pending commands and direct chat.
@@ -142,7 +154,7 @@ export function projectConversationSnapshot(source: ConversationSnapshotSource) 
 
   return Object.freeze({
     directory: Object.freeze({ ready: source.directoryReady ?? true, error: source.directoryError ?? "" }),
-    channels, circles, groups: Object.freeze(groups), channelChoices: Object.freeze(channelChoices), query: source.query,
+    channels, circles, groups: Object.freeze(groups), channelChoices: Object.freeze(channelChoices), notificationGroups: Object.freeze(notificationGroups), query: source.query,
     selection: Object.freeze({ channelId: source.activeChannelId, circleId: source.activeCircleId,
       rootScope: source.activeRootScope, inboxKind: source.activeInboxKind }),
     activeChannel,

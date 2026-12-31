@@ -24,6 +24,7 @@ use crate::domain::{
     PrepareEnrollmentInvitation, RenameCircle, RepositoryError, RepositoryFuture, SavedStatus,
     SendMessage, SetCircleMemberRole, UpdateChannelDescription, User, UserId, UserProfile,
     UserTask, enrollment_email_hash, enrollment_token_hash, generate_enrollment_token,
+    mentioned_handles,
 };
 use crate::integration::{
     AlertState, DeliveryResult, GRAFANA_PROVIDER, IncomingAlert, IncomingReport, IntegrationFuture,
@@ -4170,7 +4171,7 @@ async fn persist_mentions_sqlite(
     transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     message: &ChatMessage,
 ) -> Result<(), RepositoryError> {
-    let requested = mention_handles(message.body.as_str());
+    let requested = mentioned_handles(message.body.as_str());
     if requested.is_empty() {
         return Ok(());
     }
@@ -4183,7 +4184,7 @@ async fn persist_mentions_sqlite(
     .map_err(sql_error)?;
     for row in rows {
         let handle: Option<String> = row.try_get("handle").map_err(storage)?;
-        if handle.is_some_and(|handle| requested.contains(&mention_handle(&handle))) {
+        if handle.is_some_and(|handle| requested.contains(&handle.to_lowercase())) {
             sqlx::query("insert into message_mentions(message_id, mentioned_user_id) values(?, ?) on conflict(message_id, mentioned_user_id) do nothing")
                 .bind(message.id.as_uuid().to_string())
                 .bind(row.try_get::<String, _>("id").map_err(storage)?)
@@ -4193,22 +4194,6 @@ async fn persist_mentions_sqlite(
         }
     }
     Ok(())
-}
-
-fn mention_handles(body: &str) -> std::collections::HashSet<String> {
-    body.split_whitespace()
-        .filter_map(|word| word.strip_prefix('@'))
-        .map(mention_handle)
-        .filter(|handle| !handle.is_empty())
-        .collect()
-}
-
-fn mention_handle(value: &str) -> String {
-    value
-        .chars()
-        .filter(|character| character.is_alphanumeric() || matches!(character, '_' | '-' | '.'))
-        .flat_map(char::to_lowercase)
-        .collect()
 }
 
 fn inbox_mention(row: sqlx::sqlite::SqliteRow) -> Result<InboxMention, RepositoryError> {
@@ -5844,7 +5829,7 @@ mod tests {
                 actor: alice.clone(),
                 channel_id: general.id,
                 parent_message_id: Some(root.id),
-                body: MessageBody::new("@BobBuilder kan du ordne dette?").unwrap(),
+                body: MessageBody::new("Kan du ordne dette, (**@BobBuilder**).").unwrap(),
             })
             .await
             .unwrap();

@@ -438,6 +438,8 @@ export interface ConversationViewProps {
   readonly context?: string;
   readonly contextActions?: ReactNode;
   /** Kretsrom gathers the actions under the name; the menu keeps its dialogs mounted while closed. */
+  /** One choice about the conversation that stays in sight beside its name. */
+  readonly roomAction?: ReactNode;
   readonly roomMenu?: (open: boolean, close: () => void) => ReactNode;
   readonly personCards?: PersonCardScope;
   readonly personalSpace?: PersonalSpaceLayout;
@@ -483,7 +485,7 @@ export function ConversationView(props: ConversationViewProps) {
   return <Theme mode={props.theme} accent="citron" design={props.kretsrom ? "kretsrom" : "editorial"} style={{ height: "100%", minHeight: 0 }}>
     <PersonCards scope={props.personCards}><WorkspacePageProvider pageKey={props.pageKey}>
     {props.kretsrom ? <KretsromLayout view={view} masthead={masthead} directory={directory}
-      roomId={props.timeline.channelId} title={props.title} context={props.context} menu={props.roomMenu}
+      roomId={props.timeline.channelId} title={props.title} context={props.context} menu={props.roomMenu} action={props.roomAction}
       showRoom={!props.emptyContent && !props.pageKey} backLabel={props.navigation.directoryScope === "direct" ? "Tilbake til direktemeldingane" : "Tilbake til kretsane"}
       onBack={props.onBack}>{room}<PanelResizers discussion={discussion} threadOpen={Boolean(props.thread) && !props.pageKey} /></KretsromLayout>
       : <AppShell view={view} navigationLabel="Samtalar" navigation={directory} header={masthead}>

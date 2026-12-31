@@ -10,6 +10,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { NotificationPreferences, NotificationSettings } from "../../api";
 import type { UserProfile } from "../../types";
 import type { SavedStatus } from "../../saved-statuses";
+import type { NotificationGroup } from "../../application/conversation-snapshot";
+import { ChannelNotificationList } from "./channel-bell";
 
 export interface PreviewSettingsHost {
   readonly avatars?: AvatarActions;
@@ -183,7 +185,10 @@ const deviceText: Record<DeviceState, readonly [title: string, detail: string]> 
   unavailable: ["Varsel er ikkje sette opp på denne serveren", "Vala under gjeld når det er på plass."]
 };
 
-export function PreviewNotifications({ host }: { host: PreviewSettingsHost }) {
+/** The channels of this account, and the switch each of them has in its own header. */
+export interface ChannelNotificationChoices { readonly groups: readonly NotificationGroup[]; readonly onChange: (channelId: string, enabled: boolean) => void }
+
+export function PreviewNotifications({ host, channels }: { host: PreviewSettingsHost; channels?: ChannelNotificationChoices }) {
   const [settings, setSettings] = useState<NotificationSettings>();
   const [device, setDevice] = useState<DeviceState>();
   const [busy, setBusy] = useState(true);
@@ -236,13 +241,17 @@ export function PreviewNotifications({ host }: { host: PreviewSettingsHost }) {
       <CheckField toggle label="Direktemeldingar" checked={on && directMessages} disabled={busy || !on} onChange={event => choose({ directMessages: event.target.checked })} />
       <CheckField toggle label="Når nokon nemner deg" checked={on && mentions} disabled={busy || !on} onChange={event => choose({ mentions: event.target.checked })} />
     </Section>
-    <p className="sp-help">Vil du ha varsel om alle meldingar i ein kanal, slår du det på under «Om kanalen».
-      {others > 0 && ` ${others === 1 ? "Éi anna eining" : `${others} andre einingar`} på kontoen din får også varsel.`}</p>
+    {channels && channels.groups.length > 0 && <Section title="Kanalane dine" description={on
+      ? "Ein kanal er stille til du slår han på. Då får du varsel om alle nye meldingar der. Bjølla ved namnet på kanalen gjer det same."
+      : "Slå på «Varsel frå Sprøyt» for å velje kanalar."}>
+      <ChannelNotificationList groups={channels.groups} on={on} onChange={channels.onChange} />
+    </Section>}
+    {others > 0 && <p className="sp-help">{others === 1 ? "Éi anna eining" : `${others} andre einingar`} på kontoen din får også varsel.</p>}
     {error && <Status tone="error">Fekk ikkje lagra. {error}</Status>}
   </div>;
 }
 
-async function deviceState(host: PreviewSettingsHost, settings: NotificationSettings): Promise<DeviceState> {
+export async function deviceState(host: PreviewSettingsHost, settings: NotificationSettings): Promise<DeviceState> {
   if (!settings.enabled) return "unavailable";
   if (!("Notification" in window && "PushManager" in window && "serviceWorker" in navigator)) return "unsupported";
   if (Notification.permission === "denied") return "blocked";
@@ -250,9 +259,9 @@ async function deviceState(host: PreviewSettingsHost, settings: NotificationSett
   return Notification.permission === "granted" && await host.deviceRegistered().catch(() => false) ? "on" : "off";
 }
 
-export function PreviewSettingsPage({ kind, host, onClose }: { kind: "profile" | "notifications"; host: PreviewSettingsHost; onClose(): void }) {
+export function PreviewSettingsPage({ kind, host, channels, onClose }: { kind: "profile" | "notifications"; host: PreviewSettingsHost; channels?: ChannelNotificationChoices; onClose(): void }) {
   return <DestinationPage open title={kind === "profile" ? "Profil og status" : "Varsel"} closeLabel="Tilbake til menyen" onClose={onClose}>
-    {kind === "profile" ? <PreviewProfile host={host} /> : <PreviewNotifications host={host} />}
+    {kind === "profile" ? <PreviewProfile host={host} /> : <PreviewNotifications host={host} {...(channels ? { channels } : {})} />}
   </DestinationPage>;
 }
 

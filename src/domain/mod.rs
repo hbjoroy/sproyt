@@ -1,6 +1,7 @@
 mod circle_emoji;
 pub(crate) mod direct_activity;
 mod emoji_use;
+mod mention;
 mod onboarding;
 mod policy;
 mod repository;
@@ -11,6 +12,7 @@ pub use circle_emoji::{
 #[cfg(test)]
 pub use emoji_use::EMOJI_USE_MAX;
 pub use emoji_use::{count_emoji_use, rank_emoji_use};
+pub(crate) use mention::mentioned_handles;
 pub use onboarding::{
     AcceptEnrollmentInvitation, ActivateEnrollmentInvitation, EnrollmentInvitation,
     EnrollmentInvitationState, IssuedEnrollmentInvitation, PrepareEnrollmentInvitation,

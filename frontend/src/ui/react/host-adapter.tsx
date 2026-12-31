@@ -41,6 +41,7 @@ export interface ConversationHostBindings {
   readonly renderGroupMore?: (group: ConversationSnapshotGroup, open: boolean) => ReactNode;
   readonly renderConversationAction?: (conversation: ConversationSnapshotGroup["conversations"][number]) => ReactNode;
   readonly contextActions?: ReactNode;
+  readonly roomAction?: ReactNode;
   readonly roomMenu?: (open: boolean, close: () => void) => ReactNode;
   readonly personalSpace?: ConversationViewProps["personalSpace"];
   readonly emptyContent?: ReactNode;
@@ -94,7 +95,7 @@ export function createConversationViewProps(snapshot: ConversationSnapshot, host
   return {
     kretsrom: host.kretsrom, runtime: host.runtime, theme: host.theme, view: host.view, pageKey: host.pageKey, header: host.header,
     title: snapshot.title, context, emptyContent: host.emptyContent,
-    personCards: host.personCards, contextActions: host.contextActions, roomMenu: host.roomMenu, onBack: host.onBack, personalSpace: host.personalSpace, isPersonal: channel?.is_personal,
+    personCards: host.personCards, contextActions: host.contextActions, roomMenu: host.roomMenu, roomAction: host.roomAction, onBack: host.onBack, personalSpace: host.personalSpace, isPersonal: channel?.is_personal,
     navigation: {
       markAllRead: host.markAllRead,
       hasUnread: snapshot.channels.some(channel => channel.has_unread_thread_replies ||

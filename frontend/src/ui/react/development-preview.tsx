@@ -26,6 +26,7 @@ import { CircleEmojiProvider, circleEmojiTools } from "./circle-emoji";
 import { everywhere } from "../../circle-emojis";
 import { EmojiWorkshop } from "./emoji-workshop";
 import { MessageProfileStatus, type PreviewSettingsHost } from "./preview-settings";
+import { ChannelBell, NotificationToggle, channelNotification, type ChannelNotificationState } from "./channel-bell";
 import type { CommunityHost } from "./preview-community";
 import type { AdvancedHost } from "../../application/advanced-host";
 import { PreviewGrafana } from "./preview-advanced";
@@ -156,41 +157,10 @@ interface DevelopmentPreviewHost extends PreviewReactionHost, PreviewComposerHos
   readonly shares: ShareTarget;
 }
 
-function ChannelNotificationControl({ channelId, channelName, enabled, pending, error, onChange }: {
-  readonly channelId: string; readonly channelName: string; readonly enabled: boolean; readonly pending: boolean;
-  readonly error?: string; readonly onChange: (channelId: string, enabled: boolean) => void;
-}) {
-  const button = useRef<HTMLButtonElement>(null);
-  const restoreFocus = useRef(false);
-  useEffect(() => {
-    if (pending || !restoreFocus.current) return;
-    restoreFocus.current = false;
-    // Disabling or moving a keyed DOM button can drop focus to the body.
-    // Never take focus back from another control the user moved to meanwhile.
-    if (document.activeElement === document.body || document.activeElement === button.current) {
-      button.current?.focus({ preventScroll: true });
-    }
-  }, [pending, enabled]);
-  const label = `${enabled ? "Slå av" : "Slå på"} varsel for ${channelName}`;
-  return <>
-    <Button ref={button} className="sp-channel-notification-toggle" variant="symbol" busy={pending}
-      aria-label={label} title={label} aria-pressed={enabled}
-      onClick={event => {
-        event.currentTarget.focus({ preventScroll: true });
-        restoreFocus.current = true;
-        onChange(channelId, !enabled);
-      }}>
-      <BellIcon muted={!enabled} />
-    </Button>
-    {error && <Status tone="error"><span>{error}</span> <Button onClick={() => onChange(channelId, !enabled)}>Prøv igjen</Button></Status>}
-  </>;
-}
-
-function BellIcon({ muted = false }: { readonly muted?: boolean }) {
-  return <svg className="sp-bell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
-    {muted && <path d="M4 4l16 16" />}
-  </svg>;
+function ChannelNotificationControl({ channel, onChange }: { readonly channel: ChannelNotificationState; readonly onChange: (channelId: string, enabled: boolean) => void }) {
+  const toggle = () => onChange(channel.id, !channel.enabled);
+  return <><NotificationToggle channel={channel} onToggle={toggle} />
+    {channel.error && <Status tone="error"><span>{channel.error}</span> <Button onClick={toggle}>Prøv igjen</Button></Status>}</>;
 }
 
 function ThreadIcon() {
@@ -687,6 +657,7 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
       canOpenOrigin={id => host.snapshot().channels.some(channel => channel.id === id && channel.role !== "observer")}
       processPilot={host.processPilot} workItems={host.workItems}
       onOpenChannel={id => host.navigateView({ kind: "conversation", channelId: id })} />;
+    const bell = channelNotification(snapshot, snapshot.activeChannel?.id);
     return createConversationViewProps(snapshot, {
     kretsrom, runtime: host.runtime, theme: host.theme(), view, pageKey,
     navigationFooter: <ViewHistoryControls inMenu history={host.viewHistory} snapshot={snapshot}
@@ -741,7 +712,7 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
           unreadThreadReplies: snapshot.threadSummaryStatus.ready ? snapshot.threadSummaries.reduce((sum, item) => sum + item.unread_count, 0) : 0
         } : undefined}>
       {explicitPreview && <Status>Førehandsvising for utvikling. Meldingar, vedlegg, trådar og reaksjonar er tilgjengelege her.</Status>}
-      <PreviewManagement channelNotificationsFor={channelNotificationsFor} hideTrigger snapshot={snapshot} onRetryDirectory={host.retryDirectory} capabilities={host.managementCapabilities()} settings={host.settings} advanced={host.advanced} chatAgents={host.chatAgents} appUpdate={host.appUpdate}
+      <PreviewManagement channelNotificationsFor={channelNotificationsFor} setChannelNotifications={host.setChannelNotifications} hideTrigger snapshot={snapshot} onRetryDirectory={host.retryDirectory} capabilities={host.managementCapabilities()} settings={host.settings} advanced={host.advanced} chatAgents={host.chatAgents} appUpdate={host.appUpdate}
         threadPreviews={host.threadPreviews} onRetryThreadSummaries={host.retryThreadSummaries}
         onOpenThread={(channelId, rootId) => {
           if (disposed || !owner || host.community.selfId() !== owner || host.viewHistory.getSnapshot().entryId !== historyState.entryId
@@ -786,9 +757,9 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
     contextActions: <ConversationToolbar snapshot={snapshot} host={host} onDetails={openDetails} onLatest={goToLatest} onThreads={openThreadDirectory} />,
     roomMenu: conversationMenu,
     renderConversationAction: conversation => conversation.notifications ? <ChannelNotificationControl
-      channelId={conversation.id} channelName={conversation.channel.name}
-      enabled={conversation.notifications.enabled} pending={conversation.notifications.pending}
-      error={conversation.notifications.error} onChange={host.setChannelNotifications} /> : null,
+      channel={{ ...conversation.notifications, id: conversation.id, name: conversation.channel.name }} onChange={host.setChannelNotifications} /> : null,
+    roomAction: bell && <ChannelBell key={`${owner ?? ""}:${accountEpoch}:${bell.id}`} channel={bell} settings={host.settings} onChange={host.setChannelNotifications}
+      onOpenSettings={() => host.navigateView({ kind: "management", page: { kind: "notifications" } })} />,
     onBack: backToConversations,
     onQueryChange(query) { host.search(query); update(); },
     onSelect(channelId) { reactionPicker.close(); host.navigateView({ kind: "conversation", channelId,
@@ -910,7 +881,8 @@ export function mountDevelopmentPreview(host: DevelopmentPreviewHost) {
     },
     renderComposer: target => <div className="sp-composer-dock" key={`${target.channelId}:${target.parentMessageId ?? ""}`}>
       {Boolean(target.parentMessageId) === Boolean(snapshot.thread) && <PreviewImageGeneration owner={host.imageGeneration} channelId={snapshot.selection.channelId} showResume={kretsrom} threadId={target.parentMessageId} />}
-      <PreviewComposer host={host} target={target} /></div>,
+      <PreviewComposer host={host} target={target}
+        {...(pageKey ? {} : { members: host.community.members }) /* Somebody may be added on a page, so coming back reads again. */} /></div>,
     overlays: workshop && workshop.owner === owner && <EmojiWorkshop key={`${owner}:${accountEpoch}:${workshop.circleId}`} store={host.circleEmojis}
       circleId={workshop.circleId} circleName={snapshot.circles.find(circle => circle.id === workshop?.circleId)?.name ?? "kretsen"}
       onDone={workshop.done} onClose={() => { workshop = null; update(); }} />
