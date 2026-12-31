@@ -154,6 +154,8 @@ test("Kretsrom shows the fixed four and the pinned ones, and keeps counts beside
   const pane = page.locator(".kr-shell .sp-channel-pane");
   const composer = pane.getByRole("textbox", { name: "Skriv melding" });
   const body = `Reaksjonar i Kretsrom ${Date.now()}`;
+  // Until the conversation can be written in, the file field is there but takes nothing.
+  await expect(composer).toBeEnabled({ timeout: 15_000 });
   await pane.locator('input[type="file"]').setInputFiles({
     name: "test.png", mimeType: "image/png",
     buffer: Buffer.from(await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]!), "base64"),
