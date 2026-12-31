@@ -68,6 +68,7 @@ test("a failed WebSocket candidate preserves healthy SSE inbox cache and its pen
       case "list_my_circles": await reply(route, "circles_listed", command.request_id, { circles: [] }); break;
       case "list_my_channels": await reply(route, "channels_listed", command.request_id, { channels: [{ id: channelId, slug: "prat", name: "Prat", circle_id: null,
         kind: "public", direct_user_id: null, is_direct: false, description: "", role: "member", last_read_sequence: 2, latest_sequence: 2 }] }); break;
+      case "list_joinable_channels": await reply(route, "joinable_channels_listed", command.request_id, { channels: [] }); break;
       case "list_mentions":
         mentionReads++;
         if (holdMentions) heldRead = { route, requestId: command.request_id };
