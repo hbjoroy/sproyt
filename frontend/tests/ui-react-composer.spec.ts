@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { replyInThread } from "./support/conversation";
+import { openChannelMenu } from "./support/channel-menu";
 
 // Development participants have no public handles. Supply handles on their
 // genuine server profiles so the tests exercise the normal suggestion policy.
@@ -159,9 +160,18 @@ test("somebody outside the channel is marked in the picker and in the draft, and
   await expect(input).toHaveValue(`Hei @${outside} `);
   const notice = preview.getByText(`${outside} er ikkje med i kanalen og får ikkje varsel om dette.`, { exact: true });
   await expect(notice).toBeVisible();
-  await input.fill(`Dette gjeld (@${inside}).`);
+  // Adding the person on the member page settles it. The draft is still there, without the notice.
+  await openChannelMenu(preview).then(menu => menu.getByRole("button", { name: "Medlemmer i Turar", exact: true }).click());
+  await expect(preview.locator("[data-workspace-page]")).toBeVisible();
+  await command(owner, "add_channel_member", { channel_id: channel, user_id: (await command(owner, "list_users")).users.find((user: { display_name: string }) => user.display_name === outside).id });
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveValue(`Hei @${outside} `);
   await expect(notice).toHaveCount(0);
-  await input.press("Enter");
+  await input.fill("Dette gjeld (@omtale-i");
+  await preview.getByRole("option", { name: inside }).click();
+  await expect(input).toHaveValue(`Dette gjeld (@${inside} `);
+  await input.fill(`Dette gjeld (@${inside}).`);
+  await preview.getByRole("button", { name: "Send ↑", exact: true }).click(); // Enter is a new line on a phone.
   await expect(input).toHaveValue("");
   await expect.poll(async () => (await command(inside, "list_mentions")).mentions.length).toBe(1);
   expect((await command(outside, "list_mentions")).mentions).toEqual([]);
