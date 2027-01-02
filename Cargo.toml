@@ -47,7 +47,7 @@ uuid = { version = "1", features = ["serde", "v5", "v7"] }
 unicode-normalization = "0.1"
 unicode-segmentation = "1.12"
 zeroize = "1"
-rustface = { version = "=0.1.7", default-features = false }
+rustface = { version = "=0.2.0", default-features = false }
 
 [dev-dependencies]
 sproyt-media = { path = "crates/sproyt-media", features = ["consumer"] }
